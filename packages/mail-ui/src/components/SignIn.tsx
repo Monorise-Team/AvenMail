@@ -1,8 +1,8 @@
 "use client";
 
 import type { Me } from "@aven/contracts";
-import { AppBackdrop, Banner, Button, Card, Skeleton } from "@monorise-team/ui";
-import { LogOut, Mail, RefreshCw } from "lucide-react";
+import { AppBackdrop, Banner, Button, Card, ProductIcon, Skeleton } from "@monorise-team/ui";
+import { LogOut, RefreshCw } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { AUTH_ERROR_MESSAGES, sanitizeReturnTo } from "../lib/access.js";
 import { useMailClient } from "../lib/context.js";
@@ -15,7 +15,7 @@ function CenteredCardLayout({ children }: { children: ReactNode }) {
       <main className="flex min-h-dvh items-center justify-center p-6">
         <Card surface="float" className="mr-enter flex w-full max-w-md flex-col gap-4 p-8">
           <div className="flex items-center gap-2 text-sm font-semibold tracking-wide text-text-secondary uppercase">
-            <Mail className="size-4 text-accent" aria-hidden />
+            <ProductIcon product="avenmail" size={20} alt="" />
             AvenMail
           </div>
           {children}

@@ -1,5 +1,5 @@
-import { AppBackdrop, Badge, Button, Card } from "@monorise-team/ui";
-import { Inbox, Keyboard, Laptop, Lock, Mail, MonitorSmartphone, Smartphone, Sparkles } from "lucide-react";
+import { AppBackdrop, Badge, Button, Card, ProductIcon } from "@monorise-team/ui";
+import { Inbox, Keyboard, Laptop, Lock, MonitorSmartphone, Smartphone, Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
 
 const MAIL_URL = process.env.AVEN_MAIL_URL ?? "https://aven-mail.monorise.studio";
@@ -39,9 +39,7 @@ export default function ProductPage() {
       <AppBackdrop />
       <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-6">
         <a href="/" className="flex items-center gap-2 text-sm font-semibold tracking-wide uppercase">
-          <span className="mr-glow flex size-8 items-center justify-center rounded-xl bg-accent text-accent-fg">
-            <Mail className="size-4" aria-hidden />
-          </span>
+          <ProductIcon product="avenmail" size={32} alt="" className="mr-glow rounded-xl" />
           AvenMail
         </a>
         <nav aria-label="Strona" className="hidden gap-6 text-sm text-text-secondary sm:flex">
