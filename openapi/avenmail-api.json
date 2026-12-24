@@ -4,7 +4,7 @@
     "title": "AvenMail API",
     "version": "0.0.0",
     "summary": "API klienta poczty AvenMail (IMAP i SMTP): skrzynki, foldery, wiadomości i wysyłka.",
-    "description": "Opis API AvenMail (`/api/v1/*`) wygenerowany automatycznie z kodu (katalog ścieżek i schematy Zod). Wszystkie odpowiedzi ustawiają nagłówek `Cache-Control: no-store` i używają koperty `{ data, meta, error }` (ADR-0044). Tożsamość osoby i firmy zawsze wynika z tokenu albo sesji MonoriseCore (ADR-0037).",
+    "description": "Opis API AvenMail (`/api/v1/*`) wygenerowany automatycznie z kodu (katalog ścieżek i schematy Zod). Wszystkie odpowiedzi ustawiają nagłówek `Cache-Control: no-store` i używają koperty `{ data, meta, error }` (ADR-0044). Tożsamość osoby i firmy zawsze wynika z tokenu albo sesji MonoriseCore (ADR-0037). Aplikacja na telefon podaje w każdym żądaniu swoją wersję (`X-Monorise-Client: avenmail-mobile/1.2.0`), a każda trasa odpowiada za starej wersji `426 CLIENT_VERSION_UNSUPPORTED` (ADR-0047).",
     "license": {
       "name": "Proprietary, all rights reserved",
       "identifier": "LicenseRef-Proprietary"
@@ -27,7 +27,7 @@
     },
     {
       "name": "Session",
-      "description": "Dane zalogowanej osoby, firmy i możliwości widoczne w przeglądarce (BFF)."
+      "description": "Dane zalogowanej osoby, firmy i możliwości widoczne w aplikacjach."
     },
     {
       "name": "Accounts",
@@ -1561,6 +1561,86 @@
           }
         }
       }
+    },
+    "/api/v1/me/capabilities": {
+      "get": {
+        "tags": [
+          "Session"
+        ],
+        "operationId": "getMyCapabilities",
+        "summary": "Możliwości zalogowanej osoby w AvenMail",
+        "description": "Zwraca `capabilities` wyliczone z migawki uprawnień produktu `avenmail`, takie same jak w `GET /api/v1/me`. Dla aplikacji na telefon, która profil osoby i firmy pobiera bezpośrednio z Core API. Osoba bez włączonego AvenMail dostaje `hasProductAccess: false`.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Możliwości osoby w interfejsie.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapabilitiesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Brak albo nieważny token dostępu albo wygasła sesja (UNAUTHENTICATED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Brak dostępu do produktu albo brak uprawnienia (PERMISSION_DENIED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Wersja aplikacji na telefon wymaga aktualizacji (CLIENT_VERSION_UNSUPPORTED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Wewnętrzny błąd serwera (INTERNAL_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Usługa zależna (MonoriseCore) chwilowo niedostępna (INTERNAL_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1714,6 +1794,25 @@
           "manageMailboxes"
         ]
       },
+      "CapabilitiesResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Capabilities"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ApiMeta"
+          },
+          "error": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "data",
+          "meta",
+          "error"
+        ]
+      },
       "DeleteMessageResponse": {
         "type": "object",
         "properties": {
@@ -1776,6 +1875,7 @@
           "VALIDATION_FAILED",
           "CONFLICT",
           "RATE_LIMITED",
+          "CLIENT_VERSION_UNSUPPORTED",
           "MAIL_AUTH_FAILED",
           "MAIL_CONNECTION_FAILED",
           "MAIL_HOST_NOT_ALLOWED",

@@ -48,7 +48,7 @@ AvenMail jest klientem poczty Monorise (ADR-0095) działającym w przeglądarce,
   - Pamięć podręczna `createPermissionCache` (maks. 5 minut, jedna instancja na proces w `globalThis.__avenmailPermissionCache`, odświeżana natychmiast po wzroście `authz_rev`).
   - `assertProductAccess` zwraca `403 PRODUCT_ACCESS_REQUIRED`, gdy `"avenmail"` nie ma w `snapshot.products`.
   - `assertPermission`, `assertPermissionScope` i `requireAuthorizedSnapshot` sprawdzają dostęp do produktu oraz wymagane uprawnienia przed warstwą bazy i serwerem poczty.
-  - `capabilitiesFromSnapshot` wylicza `Capabilities` (`hasProductAccess`, `readMail`, `sendMail`, `manageMailboxes`) dla `GET /api/v1/me`.
+  - `capabilitiesFromSnapshot` wylicza `Capabilities` (`hasProductAccess`, `readMail`, `sendMail`, `manageMailboxes`) dla `GET /api/v1/me` i `GET /api/v1/me/capabilities`.
 - **Kanał zdarzeń Core (`src/server/event-feed.ts` i `src/instrumentation.ts`, ADR-0100):**
   - W środowisku Node.js `register()` uruchamia `startCoreEventPolling()`, gdy `AVEN_EVENT_FEED_INTERVAL_MS > 0` (domyślnie `5000` w `development`, `0` poza nim).
   - Po odebraniu `organization.permissions.changed` natychmiast wywołuje `invalidatePermissionCache({ organizationId, accountId })`.

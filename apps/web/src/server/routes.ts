@@ -7,6 +7,7 @@
  */
 import {
   API_PREFIX,
+  Capabilities,
   DeleteMessageResult,
   EmptyResult,
   FlagsRequest,
@@ -45,13 +46,13 @@ export interface TagDefinition {
 
 export const TAGS: readonly TagDefinition[] = [
   { name: "System", description: "Stan usługi AvenMail." },
-  { name: "Session", description: "Dane zalogowanej osoby, firmy i możliwości widoczne w przeglądarce (BFF)." },
+  { name: "Session", description: "Dane zalogowanej osoby, firmy i możliwości widoczne w aplikacjach." },
   { name: "Accounts", description: "Podłączone skrzynki pocztowe osoby (IMAP i SMTP)." },
   { name: "Mail", description: "Foldery, wiadomości i wysyłka poczty przez serwer AvenMail." },
 ];
 
 export type SuccessStatus = 200 | 201 | 204;
-export type ErrorStatus = 401 | 403 | 404 | 409 | 422 | 429 | 500 | 502 | 503 | 504;
+export type ErrorStatus = 401 | 403 | 404 | 409 | 422 | 426 | 429 | 500 | 502 | 503 | 504;
 export type RouteErrors = Partial<Record<ErrorStatus, readonly ErrorCode[]>>;
 
 export interface ParameterDefinition {
@@ -160,6 +161,32 @@ export const ROUTES = {
     errors: {
       401: ["UNAUTHENTICATED"],
       403: ["PERMISSION_DENIED"],
+      500: ["INTERNAL_ERROR"],
+      503: ["INTERNAL_ERROR"],
+    },
+  },
+
+  getMyCapabilities: {
+    method: "GET",
+    path: `${API_PREFIX}/me/capabilities`,
+    operationId: "getMyCapabilities",
+    tag: "Session",
+    summary: "Możliwości zalogowanej osoby w AvenMail",
+    description:
+      "Zwraca `capabilities` wyliczone z migawki uprawnień produktu `avenmail`, takie same jak w `GET /api/v1/me`. " +
+      "Dla aplikacji na telefon, która profil osoby i firmy pobiera bezpośrednio z Core API. Osoba bez włączonego " +
+      "AvenMail dostaje `hasProductAccess: false`.",
+    auth: "user",
+    successStatus: 200,
+    envelope: true,
+    dataSchemaName: "Capabilities",
+    dataSchema: Capabilities,
+    responseSchemaName: "CapabilitiesResponse",
+    responseDescription: "Możliwości osoby w interfejsie.",
+    errors: {
+      401: ["UNAUTHENTICATED"],
+      403: ["PERMISSION_DENIED"],
+      426: ["CLIENT_VERSION_UNSUPPORTED"],
       500: ["INTERNAL_ERROR"],
       503: ["INTERNAL_ERROR"],
     },

@@ -30,6 +30,17 @@ describe("klient API", () => {
     expect(seen.init?.credentials).toBe("omit");
   });
 
+  it("aplikacja na telefon podaje swoją wersję, a przeglądarka nie", async () => {
+    const seen: { url?: string; init?: RequestInit } = {};
+    const answer = fakeFetch(200, { data: { status: "ok", version: null }, meta: {}, error: null }, seen);
+    await createClient({ mobileVersion: "1.2.0", fetch: answer }).health();
+    expect(seen.url).toBe("/api/v1/health");
+    expect((seen.init?.headers as Record<string, string>)["X-Monorise-Client"]).toBe("avenmail-mobile/1.2.0");
+    await createClient({ fetch: answer }).session.capabilities();
+    expect(seen.url).toBe("/api/v1/me/capabilities");
+    expect((seen.init?.headers as Record<string, string>)["X-Monorise-Client"]).toBeUndefined();
+  });
+
   it("w przeglądarce używa ciasteczka zamiast tokenu", async () => {
     const seen: { url?: string; init?: RequestInit } = {};
     const client = createClient({ fetch: fakeFetch(200, { data: [], meta: {}, error: null }, seen) });

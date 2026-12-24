@@ -9,6 +9,7 @@ const MESSAGES: Record<string, string> = {
   VALIDATION_FAILED: "Sprawdź wpisane dane.",
   CONFLICT: "Operacja jest w konflikcie z bieżącym stanem danych.",
   RATE_LIMITED: "Za dużo prób. Spróbuj ponownie za kilka minut.",
+  CLIENT_VERSION_UNSUPPORTED: "Ta wersja aplikacji jest za stara. Zaktualizuj AvenMail, aby dalej korzystać.",
   MAIL_AUTH_FAILED:
     "Serwer poczty odrzucił login albo hasło. Sprawdź hasło (u części dostawców potrzebne jest hasło aplikacji).",
   MAIL_CONNECTION_FAILED: "Nie udało się połączyć z serwerem poczty. Sprawdź adres serwera i port.",

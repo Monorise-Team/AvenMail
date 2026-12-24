@@ -6,6 +6,12 @@ import { z } from "zod";
 
 export const API_PREFIX = "/api/v1";
 
+/** Klient OAuth aplikacji na telefon w MonoriseCore (ADR-0089). */
+export const MOBILE_CLIENT_ID = "avenmail-mobile";
+
+/** Aplikacja na telefon podaje tu siebie i swoją wersję, np. `avenmail-mobile/1.2.0` (ADR-0047). */
+export const CLIENT_VERSION_HEADER = "X-Monorise-Client";
+
 // ── Odpowiedzi i błędy ──────────────────────────────────────────────────────
 
 export const ERROR_CODES = [
@@ -16,6 +22,7 @@ export const ERROR_CODES = [
   "VALIDATION_FAILED",
   "CONFLICT",
   "RATE_LIMITED",
+  "CLIENT_VERSION_UNSUPPORTED",
   "MAIL_AUTH_FAILED",
   "MAIL_CONNECTION_FAILED",
   "MAIL_HOST_NOT_ALLOWED",
