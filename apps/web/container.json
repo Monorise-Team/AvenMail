@@ -1,0 +1,19 @@
+{
+  "env": {
+    "AVEN_MAIL_URL": "https://app.smoke.test",
+    "AVEN_API_URL": "https://api.smoke.test",
+    "AVEN_OAUTH_CLIENT_ID": "avenmail-web",
+    "AVEN_OAUTH_CLIENT_SECRET": "{clientSecret}",
+    "AVEN_SESSION_SECRET": "{random}",
+    "AVEN_SITE_URL": "https://api.smoke.test",
+    "AVEN_CREDENTIALS_KEY": "{random}"
+  },
+  "page": "/",
+  "health": "/api/v1/health",
+  "product": {
+    "key": "avenmail",
+    "clientId": "avenmail-web",
+    "database": "aven_mail",
+    "read": "/api/v1/accounts"
+  }
+}

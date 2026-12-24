@@ -85,7 +85,7 @@ Następnie w Core API (`http://localhost:3200/core/v1`, z tokenem Ownera firmy) 
 
 ### Kanał zdarzeń Core, powiadomienia i baza danych
 
-- **Kanał zdarzeń Core (ADR-0100):** `apps/web/src/instrumentation.ts` uruchamia odpytywanie `GET /core/v1/products/avenmail/events` (`AVEN_EVENT_FEED_INTERVAL_MS`, domyślnie `5000` ms w `development`, `0` poza nim). Zdarzenie `organization.permissions.changed` natychmiast unieważnia pamięć podręczną uprawnień dla wskazanej firmy i konta, a `organization.account.deactivated` dodatkowo usuwa sesje BFF tego konta z bazy.
+- **Kanał zdarzeń Core (ADR-0100):** `apps/web/src/instrumentation.ts` uruchamia odpytywanie `GET /core/v1/products/avenmail/events` (`AVEN_EVENT_FEED_INTERVAL_MS`, domyślnie `5000` ms, `0` wyłącza). Zdarzenie `organization.permissions.changed` natychmiast unieważnia pamięć podręczną uprawnień dla wskazanej firmy i konta, a `organization.account.deactivated` dodatkowo usuwa sesje BFF tego konta z bazy.
 - **Alerty skrzynek (ADR-0048):** gdy serwer wykryje odrzucone logowanie do podłączonej skrzynki (`MAIL_AUTH_FAILED`), zleca best-effort powiadomienie e-mail w Core (`avenmail.alerts`) z linkiem do tej skrzynki i deterministycznym `Idempotency-Key`.
 - **Baza danych:** PostgreSQL na porcie `5434` (kontener `aven-mail-database`). Serwer łączy się rolą `aven_mail_app`, którą obowiązuje wymuszone RLS na `mail_accounts` (skrzynkę widzi tylko jej właściciel w swojej firmie, ADR-0037). Baza zawiera także tabele techniczne (`auth.sessions`, `public.event_feed_cursors`, `public.processed_events`).
 
@@ -99,6 +99,14 @@ pnpm openapi:check                         # sprawdza aktualność openapi/avenm
 AVEN_TEST_IMAP_HOST=127.0.0.1 pnpm check   # formatowanie, wersje, OpenAPI, lint, typy, testy i build (wymaga bazy i GreenMail)
 AVEN_TEST_IMAP_HOST=127.0.0.1 pnpm test    # testy silnika i API na GreenMail
 ```
+
+## Kontener dla serwerów
+
+Aplikacja działa na serwerach jako obraz kontenera (ADR-0125). Workflow `Containers` buduje go wspólnym przepisem z [Monorise-Team/.github](https://github.com/Monorise-Team/.github/tree/main/containers) i uruchamia z pustą bazą oraz atrapą Core. Ustawienia próby są w `apps/web/container.json`.
+
+- Obraz nie zawiera adresów ani sekretów: serwer bierze je ze zmiennych środowiskowych. Nazwę, pod którą działa aplikacja, poznaje z `AVEN_MAIL_URL`.
+- Wymagane ustawienia wymienia `apps/web/src/server/required-settings.ts`. Gdy na serwerze któregoś brakuje, `/api/v1/health` zwraca błąd, a jego nazwa jest w logach. Nowe wymagane ustawienie dopisz tam i do `container.json`.
+- Obraz `tools` służy do migracji (`pnpm --filter "./packages/db" run migrate:deploy`) i rejestracji uprawnień (`pnpm --filter "./apps/web" run permissions:register`).
 
 ## Wersje
 
