@@ -8,8 +8,21 @@
  */
 export const DEFAULT_MAIL_HOSTS = ["aven-mail.monorise.studio", "aven-mail.localhost"];
 
-export function mailHosts(env: string | undefined = process.env.AVEN_MAIL_HOSTS): string[] {
-  return (env ? env.split(",") : DEFAULT_MAIL_HOSTS).map((host) => host.trim().toLowerCase()).filter(Boolean);
+/**
+ * Nazwy, pod którymi działa aplikacja: domyślne i ta z `AVEN_MAIL_URL`.
+ * `AVEN_MAIL_HOSTS` zastępuje całą listę.
+ */
+export function mailHosts(
+  env: string | undefined = process.env.AVEN_MAIL_HOSTS,
+  appUrl: string | undefined = process.env.AVEN_MAIL_URL,
+): string[] {
+  if (env) {
+    return env
+      .split(",")
+      .map((host) => host.trim().toLowerCase())
+      .filter(Boolean);
+  }
+  return appUrl && URL.canParse(appUrl) ? [...DEFAULT_MAIL_HOSTS, new URL(appUrl).hostname] : DEFAULT_MAIL_HOSTS;
 }
 
 /** Nazwa hosta bez portu, małymi literami. */

@@ -50,7 +50,7 @@ AvenMail jest klientem poczty Monorise (ADR-0095) działającym w przeglądarce,
   - `assertPermission`, `assertPermissionScope` i `requireAuthorizedSnapshot` sprawdzają dostęp do produktu oraz wymagane uprawnienia przed warstwą bazy i serwerem poczty.
   - `capabilitiesFromSnapshot` wylicza `Capabilities` (`hasProductAccess`, `readMail`, `sendMail`, `manageMailboxes`) dla `GET /api/v1/me` i `GET /api/v1/me/capabilities`.
 - **Kanał zdarzeń Core (`src/server/event-feed.ts` i `src/instrumentation.ts`, ADR-0100):**
-  - W środowisku Node.js `register()` uruchamia `startCoreEventPolling()`, gdy `AVEN_EVENT_FEED_INTERVAL_MS > 0` (domyślnie `5000` w `development`, `0` poza nim).
+  - W środowisku Node.js `register()` uruchamia `startCoreEventPolling()`, gdy `AVEN_EVENT_FEED_INTERVAL_MS > 0` (domyślnie `5000`, `0` wyłącza).
   - Po odebraniu `organization.permissions.changed` natychmiast wywołuje `invalidatePermissionCache({ organizationId, accountId })`.
   - Po odebraniu `organization.account.deactivated` unieważnia pamięć podręczną uprawnień oraz atomowo usuwa wszystkie sesje BFF tego konta z tabeli `auth.sessions`.
   - Ograniczenie: pamięć podręczna uprawnień działa w pamięci pojedynczego procesu; przed skalowaniem na wiele instancji potrzebna będzie wspólna pamięć podręczna albo osobny kursor na instancję.
