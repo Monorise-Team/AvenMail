@@ -21,4 +21,6 @@ concurrency:
 jobs:
   web:
     name: Web
-    uses: Monorise-Team/.github/.github/workflows/containers.yml@main
+    uses: Monorise-Team/.github/.github/workflows/containers.yml@flow/security/188-migration-certificate
+    with:
+      recipe-ref: flow/security/188-migration-certificate
