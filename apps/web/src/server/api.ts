@@ -1,5 +1,5 @@
 import "server-only";
-import type { ApiErrorBody, ErrorCode } from "@aven/contracts";
+import { CLIENT_VERSION_HEADER, type ApiErrorBody, type ErrorCode } from "@aven/contracts";
 import { MailError } from "@aven/mail-engine";
 import { AuthError, AuthUnavailableError } from "@monorise-team/auth";
 import { PermissionError } from "@monorise-team/permissions";
@@ -11,6 +11,7 @@ import {
 } from "@monorise-team/sdk";
 import { NextResponse, type NextRequest } from "next/server";
 import { ZodError } from "zod";
+import { isUnsupportedMobileClient } from "./client-version";
 import { config } from "./config";
 import { CoreMachineTokenError } from "./core-machine";
 
@@ -117,7 +118,8 @@ export interface Context<P> {
 
 /**
  * Obsługa trasy API: identyfikator żądania, odpowiedź `{ data, meta, error }` (albo `204`), zamiana błędów
- * na kody, ochrona przed CSRF dla ciasteczka sesji i nagłówki CORS dla aplikacji na komputer.
+ * na kody, ochrona przed CSRF dla ciasteczka sesji, blokada za starej aplikacji na telefon i nagłówki CORS dla
+ * aplikacji na komputer.
  */
 export function route<P = Record<string, never>>(
   fn: (context: Context<P>) => Promise<unknown>,
@@ -132,6 +134,7 @@ export function route<P = Record<string, never>>(
     };
     try {
       assertSameOrigin(request);
+      assertClientVersion(request);
       const data = await fn({ request, params: await context.params, requestId: id, cookies });
       const response =
         status === 204
@@ -169,6 +172,13 @@ function assertSameOrigin(request: NextRequest) {
   const host = request.headers.get("host");
   if (!origin || !host || new URL(origin).host !== host) {
     throw new ApiFailure(403, "PERMISSION_DENIED", "Żądanie spoza strony AvenMail");
+  }
+}
+
+/** Aplikacja na telefon w wersji z luką nie dostaje danych, dopóki się jej nie zaktualizuje. */
+function assertClientVersion(request: NextRequest) {
+  if (isUnsupportedMobileClient(request.headers.get(CLIENT_VERSION_HEADER), config.mobileMinVersion)) {
+    throw new ApiFailure(426, "CLIENT_VERSION_UNSUPPORTED", "Zaktualizuj aplikację AvenMail, aby dalej korzystać");
   }
 }
 

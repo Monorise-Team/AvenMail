@@ -4,11 +4,15 @@
  */
 import {
   API_PREFIX,
+  CLIENT_VERSION_HEADER,
+  MOBILE_CLIENT_ID,
   type ApiErrorBody,
   type ApiResponse,
+  type Capabilities,
   type ErrorCode,
   type FlagsRequest,
   type Folder,
+  type Health,
   type MailAccount,
   type MailAccountInput,
   type Me,
@@ -38,17 +42,20 @@ export interface ClientOptions {
   baseUrl?: string;
   /** Token aplikacji na komputer i telefon; przeglądarka go nie ma (ciasteczko). */
   getToken?: () => string | null | Promise<string | null>;
+  /** Wersja aplikacji na telefon, np. `1.2.0`; serwer zatrzymuje wersje z luką (`CLIENT_VERSION_UNSUPPORTED`). */
+  mobileVersion?: string;
   fetch?: typeof fetch;
 }
 
 export type AvenClient = ReturnType<typeof createClient>;
 
-export function createClient({ baseUrl = "", getToken, fetch: fetchImpl = fetch }: ClientOptions = {}) {
+export function createClient({ baseUrl = "", getToken, mobileVersion, fetch: fetchImpl = fetch }: ClientOptions = {}) {
   async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
     const headers: Record<string, string> = { Accept: "application/json" };
     if (body !== undefined) headers["Content-Type"] = "application/json";
     const token = getToken ? await getToken() : null;
     if (token) headers.Authorization = `Bearer ${token}`;
+    if (mobileVersion) headers[CLIENT_VERSION_HEADER] = `${MOBILE_CLIENT_ID}/${mobileVersion}`;
     let response: Response;
     try {
       response = await fetchImpl(`${baseUrl}${API_PREFIX}${path}`, {
@@ -75,8 +82,12 @@ export function createClient({ baseUrl = "", getToken, fetch: fetchImpl = fetch 
     `${account(id)}/messages/${uid}?folder=${encodeURIComponent(folder)}`;
 
   return {
+    /** Stan serwera; za stara aplikacja na telefon dostaje tu `CLIENT_VERSION_UNSUPPORTED` jeszcze przed logowaniem. */
+    health: () => request<Health>("GET", "/health"),
     session: {
       me: () => request<Me>("GET", "/me"),
+      /** Możliwości osoby dla aplikacji na telefon; profil osoby i firmy telefon czyta z Core API. */
+      capabilities: () => request<Capabilities>("GET", "/me/capabilities"),
       /**
        * Wylogowanie w przeglądarce (BFF): serwer kończy sesję i unieważnia token w Core. Odpowiedź to
        * przekierowanie, którego nie śledzimy; potem wystarczy ponownie zapytać o `me`.

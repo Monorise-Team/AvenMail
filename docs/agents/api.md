@@ -6,13 +6,14 @@ API AvenMail działa pod ścieżką `/api/v1/*` na hoście `aven.monorise.studio
 
 - Każda trasa w `apps/web/src/app/api/v1/**/route.ts` jest opakowana w `route()` z `src/server/api.ts`.
 - Każda odpowiedź ustawia `Cache-Control: no-store` i używa koperty `{ data, meta: { requestId }, error }` (ADR-0044); odpowiedzi `204` zwracają puste ciało.
-- Błędy domenowe rzucane są przez `ApiFailure(status, code, message, details)` ze stałymi kodami `ERROR_CODES` z `@aven/contracts` (`UNAUTHENTICATED`, `PRODUCT_ACCESS_REQUIRED`, `PERMISSION_DENIED`, `VALIDATION_FAILED`, `NOT_FOUND`, `CONFLICT`, `RATE_LIMITED`, `MAIL_AUTH_FAILED`, `MAIL_CONNECTION_FAILED`, `MAIL_HOST_NOT_ALLOWED`, `MAIL_TIMEOUT`, `MAIL_REJECTED`, `INTERNAL_ERROR`).
+- Błędy domenowe rzucane są przez `ApiFailure(status, code, message, details)` ze stałymi kodami `ERROR_CODES` z `@aven/contracts` (`UNAUTHENTICATED`, `PRODUCT_ACCESS_REQUIRED`, `PERMISSION_DENIED`, `VALIDATION_FAILED`, `NOT_FOUND`, `CONFLICT`, `RATE_LIMITED`, `CLIENT_VERSION_UNSUPPORTED`, `MAIL_AUTH_FAILED`, `MAIL_CONNECTION_FAILED`, `MAIL_HOST_NOT_ALLOWED`, `MAIL_TIMEOUT`, `MAIL_REJECTED`, `INTERNAL_ERROR`).
 - Błędy `MailError`, `ZodError`, `AuthError`, `PermissionError`, `CoreApiError` i `CoreMachineTokenError` są automatycznie mapowane na spójne kody HTTP i polskie komunikaty bez ujawniania treści maili, haseł ani tokenów.
 - Żądania mutujące z ciasteczkiem sesji (bez nagłówka `Authorization`) przechodzą kontrolę `assertSameOrigin` (CSRF). Dla pochodzeń z `AVEN_ALLOWED_ORIGINS` dokładane są nagłówki CORS.
+- Aplikacja na telefon podaje swoją wersję w nagłówku `X-Monorise-Client` (np. `avenmail-mobile/1.2.0`). `AVEN_MOBILE_MIN_VERSION=1.2.0` na serwerze zatrzymuje starsze wersje: każda trasa odpowiada `426 CLIENT_VERSION_UNSUPPORTED`, także publiczne `GET /api/v1/health` (ADR-0047, `src/server/client-version.ts`). Bez tej zmiennej nic nie blokujemy.
 
 ## Autoryzacja w aplikacji (`apps/web/src/server/permissions.ts`)
 
-Każda chroniona trasa poza `GET /api/v1/me` wymaga obecności produktu `"avenmail"` w migawce uprawnień z MonoriseCore (inaczej zwraca `403 PRODUCT_ACCESS_REQUIRED`) oraz właściwego uprawnienia (inaczej `403 PERMISSION_DENIED`):
+Każda chroniona trasa poza `GET /api/v1/me` i `GET /api/v1/me/capabilities` wymaga obecności produktu `"avenmail"` w migawce uprawnień z MonoriseCore (inaczej zwraca `403 PRODUCT_ACCESS_REQUIRED`) oraz właściwego uprawnienia (inaczej `403 PERMISSION_DENIED`):
 
 - Lista skrzynek (`GET /api/v1/accounts`): dostęp do produktu i co najmniej jedno uprawnienie z zestawu `avenmail.*`.
 - Dodawanie, testowanie i usuwanie skrzynek (`POST /api/v1/accounts`, `POST /api/v1/accounts/test`, `DELETE /api/v1/accounts/{id}`): `avenmail.mailboxes.manage`.
@@ -24,10 +25,11 @@ Każda chroniona trasa poza `GET /api/v1/me` wymaga obecności produktu `"avenma
 
 ### System i sesja
 
-| Metoda i ścieżka     | Uwierzytelnienie            | Opis                                                                                                                                                                                                       |
-| -------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/v1/health` | Publiczna                   | Zwraca `{ status: "ok", version }` bez odpytywania bazy, skrzynek i MonoriseCore.                                                                                                                          |
-| `GET /api/v1/me`     | Sesja BFF (`sessionCookie`) | Pobiera profil osoby i firmy z Core (`GET /core/v1/me`) oraz `capabilities` (`hasProductAccess`, `readMail`, `sendMail`, `manageMailboxes`). Wywołania z tokenem `Bearer` dostają `403 PERMISSION_DENIED`. |
+| Metoda i ścieżka              | Uwierzytelnienie            | Opis                                                                                                                                                                                                       |
+| ----------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/health`          | Publiczna                   | Zwraca `{ status: "ok", version }` bez odpytywania bazy, skrzynek i MonoriseCore.                                                                                                                          |
+| `GET /api/v1/me`              | Sesja BFF (`sessionCookie`) | Pobiera profil osoby i firmy z Core (`GET /core/v1/me`) oraz `capabilities` (`hasProductAccess`, `readMail`, `sendMail`, `manageMailboxes`). Wywołania z tokenem `Bearer` dostają `403 PERMISSION_DENIED`. |
+| `GET /api/v1/me/capabilities` | `user`                      | Te same `capabilities` dla aplikacji na telefon, która profil osoby i firmy czyta bezpośrednio z Core API. Osoba bez produktu dostaje `hasProductAccess: false`.                                           |
 
 Trasy logowania BFF (poza `/api/v1`, bez koperty JSON): `GET /api/auth/sign-in`, `GET /api/auth/callback`, `POST /api/auth/sign-out`.
 
@@ -62,7 +64,7 @@ Trasy logowania BFF (poza `/api/v1`, bez koperty JSON): `GET /api/auth/sign-in`,
 ## Kontrakty i klient
 
 - `packages/contracts`: wspólne schematy Zod, `ERROR_CODES`, `ApiErrorResponse`, `apiSuccessSchema`, `apiErrorSchema`, `Health`, `Capabilities`, `Me`, schematy skrzynek i wiadomości, dostawcy poczty (`MAIL_PROVIDERS`) oraz `permissions.ts` (`AVENMAIL_PERMISSIONS`, `AVENMAIL_PERMISSION_MANIFEST`, `AVENMAIL_ROLE_TEMPLATES`).
-- `packages/client`: `createClient({ baseUrl, getToken, fetch })` z modułami `session`, `accounts` i `mail`, helper `createAppSession` do pojedynczego odświeżania tokenu w aplikacjach oraz `ApiError`.
+- `packages/client`: `createClient({ baseUrl, getToken, mobileVersion, fetch })` z `health()` i modułami `session`, `accounts` i `mail`, helper `createAppSession` do pojedynczego odświeżania tokenu w aplikacjach oraz `ApiError`.
 
 ## Zestawy testów
 
@@ -73,12 +75,12 @@ Testy bez bazy danych i bez serwera poczty (działają z atrapą `createFakeCore
 - `packages/mail-engine/test/hosts.test.ts`: ochrona przed SSRF (`resolveMailHost`).
 - `packages/mail-ui/test/access.test.ts`, `errors.test.ts`, `html.test.ts`: reguły dostępu w interfejsie, komunikaty błędów i bezpieczny dokument HTML.
 - `apps/web/test/contract.test.ts`: kontrakt produktu Monorise (`defineProductContractTests` dla wszystkich tras `/api/v1/*`, spójność OpenAPI 3.1).
-- `apps/web/test/api.test.ts`: `/health`, `/me`, `capabilities`, błędy Core, PKCE `/api/auth/sign-in`, ochrona CSRF, blokada `PRODUCT_ACCESS_REQUIRED` i `PERMISSION_DENIED` oraz odświeżanie po `authz_rev`.
+- `apps/web/test/api.test.ts`: `/health`, `/me`, `/me/capabilities`, blokada za starej aplikacji na telefon, błędy Core, PKCE `/api/auth/sign-in`, ochrona CSRF, blokada `PRODUCT_ACCESS_REQUIRED` i `PERMISSION_DENIED` oraz odświeżanie po `authz_rev`.
 - `apps/web/test/permissions.test.ts`: role (`Użytkownik AvenMail`, `Administrator AvenMail`, `Owner`), brak produktu (`403 PRODUCT_ACCESS_REQUIRED`), pamięć podręczna, `authz_rev` i fail-closed `503`.
 - `apps/web/test/core-machine.test.ts`, `core-registration.test.ts`, `core-resilience.test.ts`: token maszynowy (w tym `core:notifications.send`), rejestracja manifestu i ról, ponawianie żądań i stronicowanie katalogu.
 - `apps/web/test/event-feed.test.ts`: odbiór zdarzeń z Core (`organization.permissions.changed` i `organization.account.deactivated` z usuwaniem sesji BFF), deduplikacja, kursor i konfiguracja `AVEN_EVENT_FEED_INTERVAL_MS`.
 - `apps/web/test/notifications.test.ts`: czysta logika `notifyMailboxAlert` (neutralna treść PL, `actionUrl`, `Idempotency-Key`), wywołanie przez `createFakeCore` (ponawianie, błędy 500/sieci, limit czasu, brak danych osobowych w logach) oraz integracja z `runWithConnectedMailbox`.
-- `apps/web/test/crypto.test.ts`, `hosts.test.ts`: szyfrowanie haseł skrzynek i routing po hoście.
+- `apps/web/test/crypto.test.ts`, `hosts.test.ts`, `client-version.test.ts`: szyfrowanie haseł skrzynek, routing po hoście i porównywanie wersji aplikacji na telefon.
 
 Testy wymagające PostgreSQL (i GreenMail dla poczty):
 

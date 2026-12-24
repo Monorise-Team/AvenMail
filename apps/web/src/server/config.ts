@@ -33,6 +33,11 @@ export const config = {
     return list(process.env.AVEN_ALLOWED_ORIGINS, "tauri://localhost,http://tauri.localhost,http://127.0.0.1:1420");
   },
 
+  /** Najniższa obsługiwana wersja aplikacji na telefon, np. `1.2.0`; pusta niczego nie blokuje (ADR-0047). */
+  get mobileMinVersion() {
+    return (process.env.AVEN_MOBILE_MIN_VERSION ?? "").trim();
+  },
+
   // ── Logowanie przez MonoriseCore (ADR-0095) ────────────────────────────────────────────────────────
   /** Serwer logowania Core (wystawca tokenów), np. https://auth.monorise.studio. */
   get coreAuthUrl() {

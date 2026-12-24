@@ -20,6 +20,7 @@ import * as accountSend from "@/app/api/v1/accounts/[id]/send/route";
 import * as accounts from "@/app/api/v1/accounts/route";
 import * as accountsTest from "@/app/api/v1/accounts/test/route";
 import * as health from "@/app/api/v1/health/route";
+import * as meCapabilities from "@/app/api/v1/me/capabilities/route";
 import * as me from "@/app/api/v1/me/route";
 import { resetAuthForTests } from "@/server/auth";
 import { resetMachineCoreTokenCache } from "@/server/core";
@@ -74,6 +75,7 @@ function adapt<P>(
 const ROUTE_HANDLERS: Readonly<Record<string, AnyNextRouteHandler>> = {
   "GET /api/v1/health": adapt(health.GET),
   "GET /api/v1/me": adapt(me.GET),
+  "GET /api/v1/me/capabilities": adapt(meCapabilities.GET),
   "GET /api/v1/accounts": adapt(accounts.GET),
   "POST /api/v1/accounts": adapt(accounts.POST),
   "POST /api/v1/accounts/test": adapt(accountsTest.POST),

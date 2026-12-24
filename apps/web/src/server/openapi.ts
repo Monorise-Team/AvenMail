@@ -44,6 +44,7 @@ const ERROR_STATUS_SUMMARY: Record<ErrorStatus, string> = {
   404: "Nie znaleziono zasobu",
   409: "Konflikt stanu zasobu",
   422: "Błędne dane wejściowe lub odrzucone przez serwer poczty",
+  426: "Wersja aplikacji na telefon wymaga aktualizacji",
   429: "Przekroczony limit zapytań",
   500: "Wewnętrzny błąd serwera",
   502: "Nie udało się połączyć z serwerem poczty",
@@ -349,7 +350,9 @@ export function buildOpenApiDocument(): OpenApiSpec {
       description:
         "Opis API AvenMail (`/api/v1/*`) wygenerowany automatycznie z kodu (katalog ścieżek i schematy Zod). " +
         "Wszystkie odpowiedzi ustawiają nagłówek `Cache-Control: no-store` i używają koperty `{ data, meta, error }` " +
-        "(ADR-0044). Tożsamość osoby i firmy zawsze wynika z tokenu albo sesji MonoriseCore (ADR-0037).",
+        "(ADR-0044). Tożsamość osoby i firmy zawsze wynika z tokenu albo sesji MonoriseCore (ADR-0037). " +
+        "Aplikacja na telefon podaje w każdym żądaniu swoją wersję (`X-Monorise-Client: avenmail-mobile/1.2.0`), " +
+        "a każda trasa odpowiada za starej wersji `426 CLIENT_VERSION_UNSUPPORTED` (ADR-0047).",
       license: {
         name: "Proprietary, all rights reserved",
         identifier: "LicenseRef-Proprietary",
