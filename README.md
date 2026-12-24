@@ -8,10 +8,10 @@ Klient poczty Monorise (ADR-0095): IMAP i SMTP w przeglądarce, na komputerach i
 | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | [`apps/web`](apps/web)                         | Next.js: strona produktu i API `/api/v1`, a pod drugim adresem poczta w przeglądarce                  | `aven.monorise.studio` (`aven.localhost:3000`), `aven-mail.monorise.studio` (`aven-mail.localhost:3000`) |
 | [`apps/desktop`](apps/desktop)                 | Vite, React i Tauri 2                                                                                 | Windows, macOS, Linux                                                                                    |
-| [`apps/mobile`](apps/mobile)                   | Expo                                                                                                  | iOS, Android                                                                                             |
+| [`apps/mobile`](apps/mobile)                   | Expo (React Native) z `@monorise-team/mobile`: wiadomości, foldery, pisanie, skrzynki i ustawienia    | iOS, Android                                                                                             |
 | [`packages/mail-engine`](packages/mail-engine) | silnik poczty na serwerze: IMAP, SMTP, parsowanie, ochrona przed SSRF                                 |                                                                                                          |
 | [`packages/contracts`](packages/contracts)     | typy i schematy API, dostawcy poczty, manifest uprawnień (`definePermissions`) i gotowe role produktu |                                                                                                          |
-| [`packages/client`](packages/client)           | typowany klient API dla wszystkich aplikacji                                                          |                                                                                                          |
+| [`packages/client`](packages/client)           | typowany klient API oraz teksty i formatowanie wspólne dla wszystkich aplikacji                       |                                                                                                          |
 | [`packages/mail-ui`](packages/mail-ui)         | ekrany poczty wspólne dla przeglądarki i komputera (`@monorise-team/ui`)                              |                                                                                                          |
 | [`packages/db`](packages/db)                   | baza `aven_mail` (PostgreSQL, port 5434): schemat Prisma, migracje z RLS, `withUser`                  |                                                                                                          |
 
@@ -48,10 +48,14 @@ Skrzynka testowa w GreenMail: dowolny adres, dowolne hasło, IMAP `127.0.0.1:314
 
 ```bash
 pnpm dev:desktop        # aplikacja na komputer (łączy się z http://aven.localhost:3000)
-pnpm dev:mobile         # Expo; adres serwera: EXPO_PUBLIC_AVEN_API (symulator iOS: http://127.0.0.1:3000)
+pnpm dev:mobile         # aplikacja na telefon (Expo), łączy się z http://127.0.0.1:3000 (EXPO_PUBLIC_AVEN_API)
 ```
 
 Logowanie w aplikacjach: przycisk „Zaloguj się kontem Monorise” otwiera ekran logowania Core w przeglądarce systemowej. Aplikacja na komputer odbiera powrót na `http://127.0.0.1:<port>/oauth/callback` (RFC 8252), aplikacja na telefon przez `avenmail://` (w Expo Go przez `exp://127.0.0.1:8081`, dlatego Metro startuje z `--localhost`). Tokeny trzymają w systemowym sejfie: Pęk kluczy macOS, Credential Manager, Secret Service, Keychain i Keystore na telefonie. Adresy powrotu rejestruje w lokalnym Core `pnpm oauth:seed`.
+
+### AvenMail na telefonie
+
+Aplikacja na iPhone'a i Androida wygląda i działa jak poczta w przeglądarce: lista folderu, foldery z licznikami, czytanie z ukrytymi obrazami z internetu, odpowiedź, przekazanie, gwiazdka, przeniesienie, usunięcie, pisanie, kilka skrzynek i wybór motywu. Poczta zostaje tylko w pamięci aplikacji i znika po wylogowaniu. Budowanie na symulatorze i emulatorze oraz zasady opisuje [`docs/agents/mobile.md`](docs/agents/mobile.md).
 
 ## Uprawnienia, role i dostęp
 
@@ -102,4 +106,4 @@ Jedna wersja wszystkich części (ADR-0087): Release Please liczy ją z commitó
 
 Wspólne biblioteki `@monorise-team/*` mają w AvenMail zawsze jedną, dokładną wersję. Aktualizacja: Renovate (pull request co tydzień) albo ręcznie `pnpm shared:update` (`latest`, `dev` albo numer wersji).
 
-Szczegóły techniczne dla agentów i programistów: [`docs/agents/architecture.md`](docs/agents/architecture.md), [`docs/agents/database.md`](docs/agents/database.md), [`docs/agents/api.md`](docs/agents/api.md). Zasady pracy: [CONTRIBUTING.md organizacji](https://github.com/Monorise-Team/.github/blob/main/CONTRIBUTING.md).
+Szczegóły techniczne dla agentów i programistów: [`docs/agents/architecture.md`](docs/agents/architecture.md), [`docs/agents/database.md`](docs/agents/database.md), [`docs/agents/api.md`](docs/agents/api.md), [`docs/agents/mobile.md`](docs/agents/mobile.md). Zasady pracy: [CONTRIBUTING.md organizacji](https://github.com/Monorise-Team/.github/blob/main/CONTRIBUTING.md).

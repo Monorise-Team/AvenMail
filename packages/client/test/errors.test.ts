@@ -1,6 +1,6 @@
-import { ApiError } from "@aven/client";
 import { describe, expect, it } from "vitest";
-import { errorMessage } from "../src/lib/errors.js";
+import { errorMessage, NO_CONNECTION_MESSAGE } from "../src/display/index.js";
+import { ApiError } from "../src/index.js";
 
 describe("komunikaty błędów", () => {
   it("tłumaczy INTERNAL_ERROR, PRODUCT_ACCESS_REQUIRED i nieznane błędy na komunikat po polsku", () => {
@@ -10,5 +10,10 @@ describe("komunikaty błędów", () => {
     expect(errorMessage(new ApiError(403, { code: "PRODUCT_ACCESS_REQUIRED", message: "raw", details: [] }))).toBe(
       "AvenMail nie jest włączony dla Twojego konta. Poproś Ownera firmy o dostęp.",
     );
+  });
+
+  it("odróżnia brak sieci od błędu serwera", () => {
+    const offline = new ApiError(0, { code: "INTERNAL_ERROR", message: "raw", details: [] });
+    expect(errorMessage(offline)).toBe(NO_CONNECTION_MESSAGE);
   });
 });

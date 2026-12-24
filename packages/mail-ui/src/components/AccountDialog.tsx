@@ -1,11 +1,11 @@
 "use client";
 
+import { errorMessage } from "@aven/client/display";
 import { detectProvider, guessServers, type MailAccountInput, type Security } from "@aven/contracts";
 import { Button, Dialog, Select, TextField } from "@monorise-team/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { useMailClient } from "../lib/context.js";
-import { errorMessage } from "../lib/errors.js";
 
 interface ServerForm {
   host: string;

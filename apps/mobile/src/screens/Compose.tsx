@@ -1,0 +1,142 @@
+import { draftToSend, type Draft } from "@aven/client/display";
+import { Button, Card, Screen, ScreenHeader, TextField, useMobileTheme } from "@monorise-team/mobile/ui";
+import { usePreventRemove } from "@react-navigation/native";
+import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { useMutation } from "@tanstack/react-query";
+import Send from "lucide-react-native/icons/send";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { Alert, KeyboardAvoidingView, StyleSheet, View, type TextInput, type TextInputProps } from "react-native";
+import { client, describeError } from "../api";
+import type { RootStackParams } from "../navigation";
+import { HeaderField } from "../parts/FormField";
+import { ListBanner } from "../parts/ListStatus";
+import { useAccounts, useRefreshLists } from "../queries";
+
+const ADDRESS_INPUT: TextInputProps = {
+  keyboardType: "email-address",
+  autoCapitalize: "none",
+  autoCorrect: false,
+  autoComplete: "off",
+};
+
+const isChanged = (value: Draft, draft: Draft): boolean =>
+  value.to !== draft.to || value.cc !== draft.cc || value.subject !== draft.subject || value.text !== draft.text;
+
+/** Nowa wiadomość, odpowiedź albo przekazanie dalej; zwykły tekst, jak w przeglądarce. */
+export function Compose({ route, navigation }: NativeStackScreenProps<RootStackParams, "Compose">) {
+  const { accountId, draft } = route.params;
+  const { gap } = useMobileTheme();
+  const account = useAccounts().data?.find((item) => item.id === accountId);
+  const refreshLists = useRefreshLists();
+  const body = useRef<ComponentRef<typeof TextInput>>(null);
+  const placedCursor = useRef(false);
+  const [value, setValue] = useState(draft);
+  const [copyShown, setCopyShown] = useState(draft.cc !== "");
+  const [problem, setProblem] = useState<string | null>(null);
+  const send = useMutation({
+    mutationFn: (input: Parameters<typeof client.mail.send>[1]) => client.mail.send(accountId, input),
+    onSuccess: () => void refreshLists(accountId),
+  });
+  const { isPending: sending, isSuccess: sent } = send;
+
+  const change = (next: Partial<Draft>) => setValue((current) => ({ ...current, ...next }));
+  const submit = () => {
+    const ready = draftToSend(value);
+    if ("problem" in ready) {
+      setProblem(ready.problem);
+      return;
+    }
+    setProblem(null);
+    send.mutate(ready.input);
+  };
+
+  // Szkiców nie zapisujemy, więc wyjście w połowie pisania wymaga potwierdzenia
+  usePreventRemove(!sent && (sending || isChanged(value, draft)), ({ data }) => {
+    if (sending) return;
+    Alert.alert("Odrzucić wiadomość?", "Napisany tekst zniknie.", [
+      { text: "Pisz dalej", style: "cancel" },
+      { text: "Odrzuć", style: "destructive", onPress: () => navigation.dispatch(data.action) },
+    ]);
+  });
+  useEffect(() => {
+    if (sent) navigation.goBack();
+  }, [sent, navigation]);
+
+  const error = problem ?? (send.error ? describeError(send.error) : null);
+  const from = account ? (account.displayName ? `${account.displayName} <${account.email}>` : account.email) : null;
+  return (
+    <Screen>
+      <KeyboardAvoidingView behavior="padding" style={styles.fill}>
+        {/* Osobny odstęp, bo klawiatura zastępuje dolny margines elementu powyżej */}
+        <View style={[styles.fill, { padding: gap, gap }]}>
+          <ScreenHeader
+            title={value.subject || "Nowa wiadomość"}
+            subtitle={from ? `Od: ${from}` : undefined}
+            onBack={() => navigation.goBack()}
+          >
+            <View style={styles.send}>
+              <Button size="sm" icon={Send} label={sending ? "Wysyłanie…" : "Wyślij"} busy={sending} onPress={submit} />
+            </View>
+          </ScreenHeader>
+          <Card fill>
+            {error ? <ListBanner tone="danger" message={error} /> : null}
+            <View style={styles.form}>
+              <HeaderField
+                {...ADDRESS_INPUT}
+                label="Do"
+                placeholder="anna@acme.com"
+                autoFocus={!draft.to}
+                disabled={sending}
+                value={value.to}
+                onChangeText={(to) => change({ to })}
+              >
+                {copyShown ? null : (
+                  <Button size="sm" variant="secondary" label="DW" onPress={() => setCopyShown(true)} />
+                )}
+              </HeaderField>
+              {copyShown ? (
+                <HeaderField
+                  {...ADDRESS_INPUT}
+                  label="DW"
+                  autoFocus={draft.cc === ""}
+                  disabled={sending}
+                  value={value.cc}
+                  onChangeText={(cc) => change({ cc })}
+                />
+              ) : null}
+              <HeaderField
+                label="Temat"
+                disabled={sending}
+                value={value.subject}
+                onChangeText={(subject) => change({ subject })}
+              />
+              <TextField
+                ref={body}
+                label="Treść"
+                placeholder="Treść wiadomości"
+                multiline
+                autoFocus={Boolean(draft.to)}
+                disabled={sending}
+                value={value.text}
+                onChangeText={(text) => change({ text })}
+                onFocus={() => {
+                  // Odpowiedź piszemy nad cytatem, a telefon stawia kursor na końcu tekstu
+                  if (placedCursor.current) return;
+                  placedCursor.current = true;
+                  requestAnimationFrame(() => body.current?.setSelection(0, 0));
+                }}
+                style={styles.fill}
+              />
+            </View>
+          </Card>
+        </View>
+      </KeyboardAvoidingView>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  send: { paddingRight: 6 },
+  form: { flex: 1, padding: 12, gap: 8 },
+});

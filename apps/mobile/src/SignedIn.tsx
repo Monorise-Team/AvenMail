@@ -1,0 +1,148 @@
+import { ApiError } from "@aven/client";
+import { resolveAccessDenialMessage } from "@aven/client/display";
+import { LoadingCard, NoticeCard, Screen, useMobileTheme, type MobileAppearance } from "@monorise-team/mobile/ui";
+import { DarkTheme, DefaultTheme, NavigationContainer } from "@react-navigation/native";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import {
+  focusManager,
+  MutationCache,
+  QueryCache,
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AppState as PhoneState, Platform } from "react-native";
+import { client, coreClient, describeError, isUpdateRequired, personLine } from "./api";
+import { AppStateContext, type AppState } from "./app-state";
+import type { RootStackParams } from "./navigation";
+import { AddAccount } from "./screens/AddAccount";
+import { Compose } from "./screens/Compose";
+import { MessageView } from "./screens/MessageView";
+import { Tabs } from "./screens/Tabs";
+
+const Stack = createNativeStackNavigator<RootStackParams>();
+
+const INBOX = "INBOX";
+
+/** Odmowy (np. brak uprawnienia) ponowna próba nie zmieni; powtarzamy tylko po błędzie sieci albo serwera. */
+const isRefusal = (error: unknown): boolean => error instanceof ApiError && error.status >= 400 && error.status < 500;
+
+function createQueryClient(onUpdateRequired: () => void): QueryClient {
+  const onError = (error: unknown) => {
+    if (isUpdateRequired(error)) onUpdateRequired();
+  };
+  return new QueryClient({
+    queryCache: new QueryCache({ onError }),
+    mutationCache: new MutationCache({ onError }),
+    defaultOptions: {
+      queries: { staleTime: 30_000, retry: (failures, error) => failures < 1 && !isRefusal(error) },
+    },
+  });
+}
+
+export interface SignedInProps {
+  appearance: MobileAppearance;
+  onAppearanceChange: (appearance: MobileAppearance) => void;
+  onSignOut: () => Promise<void>;
+  onUpdateRequired: () => void;
+}
+
+/** Aplikacja po zalogowaniu. Pobrana poczta żyje w `QueryClient` tej osoby i znika razem z nim przy wylogowaniu. */
+export function SignedIn({ onUpdateRequired, ...props }: SignedInProps) {
+  const [queryClient] = useState(() => createQueryClient(onUpdateRequired));
+  useEffect(() => () => queryClient.clear(), [queryClient]);
+
+  // Po powrocie do aplikacji odświeżamy to, co się zestarzało, tak jak przeglądarka po powrocie do karty
+  useEffect(() => {
+    const subscription = PhoneState.addEventListener("change", (state) => focusManager.setFocused(state === "active"));
+    return () => {
+      subscription.remove();
+      focusManager.setFocused(undefined);
+    };
+  }, []);
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <Mail {...props} />
+    </QueryClientProvider>
+  );
+}
+
+/** Sprawdza dostęp do AvenMail, a potem pokazuje ekrany. */
+function Mail({ appearance, onAppearanceChange, onSignOut }: Omit<SignedInProps, "onUpdateRequired">) {
+  const { colors, mode } = useMobileTheme();
+  const { data: me = null } = useQuery({ queryKey: ["me"], queryFn: () => coreClient.getMe() });
+  const access = useQuery({ queryKey: ["capabilities"], queryFn: () => client.session.capabilities() });
+  const [selection, setSelection] = useState<{ accountId: string | null; folder: string }>({
+    accountId: null,
+    folder: INBOX,
+  });
+  const openAccount = useCallback((accountId: string) => setSelection({ accountId, folder: INBOX }), []);
+  const openFolder = useCallback((folder: string) => setSelection((current) => ({ ...current, folder })), []);
+
+  const capabilities = access.data;
+  const denial = capabilities ? resolveAccessDenialMessage(capabilities) : null;
+  const state = useMemo<AppState | null>(
+    () =>
+      capabilities && denial === null
+        ? {
+            me,
+            capabilities,
+            ...selection,
+            openAccount,
+            openFolder,
+            appearance,
+            changeAppearance: onAppearanceChange,
+            signOut: onSignOut,
+          }
+        : null,
+    [me, capabilities, denial, selection, openAccount, openFolder, appearance, onAppearanceChange, onSignOut],
+  );
+  // Tło pod ekranami w kolorze motywu, żeby przejście między nimi nie błysnęło bielą
+  const navigationTheme = useMemo(() => {
+    const base = mode === "dark" ? DarkTheme : DefaultTheme;
+    return { ...base, colors: { ...base.colors, background: colors.screen } };
+  }, [colors, mode]);
+
+  if (state) {
+    return (
+      <AppStateContext value={state}>
+        <NavigationContainer theme={navigationTheme}>
+          <Stack.Navigator screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="Tabs" component={Tabs} />
+            <Stack.Screen name="Message" component={MessageView} />
+            <Stack.Group
+              screenOptions={{
+                presentation: "fullScreenModal",
+                animation: Platform.OS === "android" ? "slide_from_bottom" : "default",
+              }}
+            >
+              <Stack.Screen name="Compose" component={Compose} />
+              <Stack.Screen name="AddAccount" component={AddAccount} />
+            </Stack.Group>
+          </Stack.Navigator>
+        </NavigationContainer>
+      </AppStateContext>
+    );
+  }
+  return (
+    <Screen>
+      {access.isPending ? (
+        <LoadingCard product="avenmail" />
+      ) : (
+        <NoticeCard
+          product="avenmail"
+          heading={denial ? "Brak dostępu do AvenMail" : "Nie udało się wczytać AvenMail"}
+          person={me ? personLine(me) : undefined}
+          tone="warning"
+          message={denial ?? describeError(access.error)}
+          actions={[
+            { label: "Spróbuj ponownie", busy: access.isFetching, onPress: () => void access.refetch() },
+            { label: "Wyloguj", onPress: () => void onSignOut() },
+          ]}
+        />
+      )}
+    </Screen>
+  );
+}

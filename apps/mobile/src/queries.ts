@@ -1,0 +1,143 @@
+import type { Folder, MailAccount, Message, MessagePage, MessageSummary } from "@aven/client";
+import { canReadMail } from "@aven/client/display";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type InfiniteData,
+  type QueryClient,
+} from "@tanstack/react-query";
+import { useCallback, useMemo } from "react";
+import { client } from "./api";
+import { useAppState } from "./app-state";
+import type { MessageRef } from "./navigation";
+
+/*
+ * Poczta w pamięci aplikacji (ADR-0124): nic z tych danych nie trafia do pamięci telefonu, a wylogowanie je usuwa.
+ * Klucze i czasy są takie jak w przeglądarce.
+ */
+const PAGE_SIZE = 50;
+const MESSAGE_STALE_TIME = 5 * 60_000;
+
+type Pages = InfiniteData<MessagePage, number>;
+
+const foldersKey = (accountId: string | undefined) => ["folders", accountId] as const;
+const messagesKey = (accountId: string | undefined, folder?: string) =>
+  folder === undefined ? (["messages", accountId] as const) : (["messages", accountId, folder] as const);
+const messageKey = ({ accountId, folder, uid }: MessageRef) => ["message", accountId, folder, uid] as const;
+
+export const useAccounts = () => useQuery({ queryKey: ["accounts"], queryFn: () => client.accounts.list() });
+
+/** Wybrana skrzynka albo pierwsza z listy. */
+export function useAccount(): MailAccount | undefined {
+  const { accountId } = useAppState();
+  const { data } = useAccounts();
+  return data?.find((account) => account.id === accountId) ?? data?.[0];
+}
+
+export function useFolders(accountId: string | undefined) {
+  const { capabilities } = useAppState();
+  return useQuery({
+    queryKey: foldersKey(accountId),
+    queryFn: () => client.mail.folders(accountId!),
+    enabled: accountId !== undefined && canReadMail(capabilities),
+  });
+}
+
+export function useFolder(accountId: string | undefined, path: string): Folder | undefined {
+  return useFolders(accountId).data?.find((folder) => folder.path === path);
+}
+
+/** Nowa poczta przesuwa strony, więc ta sama wiadomość może przyjść na dwóch; lista pokazuje ją raz. */
+function uniqueMessages(pages: readonly MessagePage[]): MessageSummary[] {
+  const messages = new Map<number, MessageSummary>();
+  for (const page of pages) for (const message of page.messages) messages.set(message.uid, message);
+  return [...messages.values()];
+}
+
+export function useMessages(accountId: string, folder: string) {
+  const queryClient = useQueryClient();
+  const query = useInfiniteQuery({
+    queryKey: messagesKey(accountId, folder),
+    queryFn: ({ pageParam }) => client.mail.messages(accountId, folder, pageParam, PAGE_SIZE),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
+  });
+  const messages = useMemo(() => (query.data ? uniqueMessages(query.data.pages) : null), [query.data]);
+  /** Pobiera od nowa najnowszą stronę; starsze doczytają się przy przewijaniu. */
+  const refresh = useCallback(async () => {
+    queryClient.setQueryData<Pages>(messagesKey(accountId, folder), (data) =>
+      data ? { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) } : data,
+    );
+    await refreshLists(queryClient, accountId);
+  }, [queryClient, accountId, folder]);
+  return { ...query, messages, refresh };
+}
+
+export const useMessage = (ref: MessageRef) =>
+  useQuery({
+    queryKey: messageKey(ref),
+    queryFn: () => client.mail.message(ref.accountId, ref.folder, ref.uid),
+    staleTime: MESSAGE_STALE_TIME,
+  });
+
+async function refreshLists(queryClient: QueryClient, accountId: string): Promise<void> {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: foldersKey(accountId) }),
+    queryClient.invalidateQueries({ queryKey: messagesKey(accountId) }),
+  ]);
+}
+
+/** Zmienia wiadomości wczytanej listy, zanim odpowie serwer poczty. */
+function changeList(
+  queryClient: QueryClient,
+  { accountId, folder }: MessageRef,
+  change: (messages: MessageSummary[]) => MessageSummary[],
+): void {
+  queryClient.setQueryData<Pages>(messagesKey(accountId, folder), (data) =>
+    data ? { ...data, pages: data.pages.map((page) => ({ ...page, messages: change(page.messages) })) } : data,
+  );
+}
+
+export interface MessageFlags {
+  seen?: boolean;
+  flagged?: boolean;
+}
+
+/** Przeczytana albo nie, z gwiazdką albo bez; na ekranie zmienia się od razu, a po błędzie wraca stan z serwera. */
+export function useSetFlags(ref: MessageRef) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (flags: MessageFlags) => client.mail.setFlags(ref.accountId, ref.folder, ref.uid, flags),
+    onMutate: (flags) => {
+      queryClient.setQueryData<Message>(messageKey(ref), (message) => (message ? { ...message, ...flags } : message));
+      changeList(queryClient, ref, (messages) =>
+        messages.map((message) => (message.uid === ref.uid ? { ...message, ...flags } : message)),
+      );
+    },
+    onError: () => queryClient.invalidateQueries({ queryKey: messageKey(ref) }),
+    onSettled: () => refreshLists(queryClient, ref.accountId),
+  });
+}
+
+/** Zabiera wiadomość z folderu: przeniesienie do `to` albo usunięcie (`to` puste). */
+export function useTakeAway(ref: MessageRef) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (to: string | null): Promise<void> => {
+      if (to === null) await client.mail.remove(ref.accountId, ref.folder, ref.uid);
+      else await client.mail.move(ref.accountId, ref.folder, ref.uid, to);
+    },
+    onSuccess: () => {
+      changeList(queryClient, ref, (messages) => messages.filter((message) => message.uid !== ref.uid));
+      // Listy odświeżają się w tle, a osoba od razu wraca do folderu
+      void refreshLists(queryClient, ref.accountId);
+    },
+  });
+}
+
+export const useRefreshLists = () => {
+  const queryClient = useQueryClient();
+  return useCallback((accountId: string) => refreshLists(queryClient, accountId), [queryClient]);
+};

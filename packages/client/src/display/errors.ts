@@ -1,4 +1,6 @@
-import { ApiError } from "@aven/client";
+import { ApiError } from "../index.js";
+
+export const NO_CONNECTION_MESSAGE = "Brak połączenia z AvenMail. Sprawdź internet i spróbuj ponownie.";
 
 /** Komunikaty błędów API po polsku, dla użytkownika (kod błędu jest stały, ADR-0044). */
 const MESSAGES: Record<string, string> = {
@@ -20,8 +22,10 @@ const MESSAGES: Record<string, string> = {
   INTERNAL_ERROR: "Coś poszło nie tak po naszej stronie. Spróbuj ponownie.",
 };
 
+/** Komunikat dla osoby; klient API zgłasza brak sieci jako błąd ze statusem 0. */
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
+    if (error.status === 0) return NO_CONNECTION_MESSAGE;
     const field = error.details[0];
     if (error.code === "VALIDATION_FAILED" && field) return `${MESSAGES.VALIDATION_FAILED} ${field.message}`;
     return MESSAGES[error.code] ?? error.message;

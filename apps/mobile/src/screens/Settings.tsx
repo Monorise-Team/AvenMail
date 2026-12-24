@@ -1,0 +1,134 @@
+import { canManageMailboxes } from "@aven/client/display";
+import {
+  AppearanceControls,
+  AppText,
+  Banner,
+  Button,
+  Card,
+  ListItem,
+  ScreenHeader,
+  Separator,
+  Skeleton,
+  useMobileTheme,
+} from "@monorise-team/mobile/ui";
+import { useNavigation } from "@react-navigation/native";
+import LogOut from "lucide-react-native/icons/log-out";
+import Plus from "lucide-react-native/icons/plus";
+import { useState } from "react";
+import { ScrollView, StyleSheet, View } from "react-native";
+import { describeError, fullName } from "../api";
+import { useAppState } from "../app-state";
+import type { RootNavigation } from "../navigation";
+import { RowAvatar } from "../parts/RowAvatar";
+import { useAccounts } from "../queries";
+import { APP_VERSION } from "../session";
+
+/** Podłączone skrzynki; dotknięcie otwiera skrzynkę. */
+function Accounts({ onOpen }: { onOpen: () => void }) {
+  const { capabilities, openAccount } = useAppState();
+  const navigation = useNavigation<RootNavigation>();
+  const { data: accounts, error, isPending } = useAccounts();
+  const canAdd = canManageMailboxes(capabilities);
+  return (
+    <Card style={styles.list}>
+      <View style={styles.cardHeader}>
+        <AppText variant="heading">Skrzynki</AppText>
+        <AppText variant="muted">
+          AvenMail łączy się z Twoją pocztą przez IMAP i SMTP. Treści maili nie zapisujemy na serwerze ani w telefonie.
+        </AppText>
+        {error ? <Banner tone="danger" message={describeError(error)} /> : null}
+      </View>
+      {isPending ? (
+        <View accessible aria-busy aria-label="Wczytywanie skrzynek" style={styles.skeleton}>
+          <Skeleton style={styles.skeletonRow} />
+        </View>
+      ) : (
+        accounts?.map((account) => (
+          <View key={account.id}>
+            <Separator />
+            <ListItem
+              title={account.displayName ?? account.email}
+              subtitle={account.displayName ? account.email : undefined}
+              leading={<RowAvatar name={account.displayName ?? account.email} seed={account.email} />}
+              onPress={() => {
+                openAccount(account.id);
+                onOpen();
+              }}
+            />
+          </View>
+        ))
+      )}
+      {canAdd ? (
+        <View style={styles.action}>
+          <Button
+            variant="outline"
+            icon={Plus}
+            label="Dodaj skrzynkę"
+            onPress={() => navigation.navigate("AddAccount")}
+          />
+        </View>
+      ) : null}
+    </Card>
+  );
+}
+
+/** Ustawienia: wygląd, skrzynki i konto. */
+export function Settings({ onOpenAccount }: { onOpenAccount: () => void }) {
+  const { me, appearance, changeAppearance, signOut } = useAppState();
+  const { gap, radius } = useMobileTheme();
+  const [signingOut, setSigningOut] = useState(false);
+  return (
+    <>
+      <ScreenHeader title="Ustawienia" />
+      <ScrollView
+        style={[styles.scroll, { borderRadius: radius.card }]}
+        contentContainerStyle={{ gap }}
+        showsVerticalScrollIndicator={false}
+      >
+        <Card>
+          <AppText variant="heading">Wygląd</AppText>
+          <AppearanceControls appearance={appearance} onChange={changeAppearance} />
+        </Card>
+        <Accounts onOpen={onOpenAccount} />
+        <Card style={styles.list}>
+          <View style={styles.cardHeader}>
+            <AppText variant="heading">Konto</AppText>
+          </View>
+          {me ? (
+            <ListItem
+              title={fullName(me)}
+              subtitle={`${me.account.email}\n${me.organization.name}`}
+              leading={<RowAvatar name={fullName(me)} seed={me.account.id} size={40} />}
+            />
+          ) : null}
+          <View style={styles.action}>
+            <Button
+              variant="outline"
+              icon={LogOut}
+              label="Wyloguj się"
+              busy={signingOut}
+              onPress={() => {
+                setSigningOut(true);
+                void signOut().finally(() => setSigningOut(false));
+              }}
+            />
+            <AppText variant="muted" style={styles.version}>
+              Wersja aplikacji: {APP_VERSION}
+            </AppText>
+          </View>
+        </Card>
+      </ScrollView>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  // Przewinięte karty kończą się zaokrągleniem, jak karty na pozostałych ekranach
+  scroll: { flex: 1, overflow: "hidden" },
+  list: { padding: 0, gap: 0 },
+  cardHeader: { padding: 16, paddingBottom: 12, gap: 6 },
+  skeleton: { padding: 16, paddingTop: 0 },
+  skeletonRow: { height: 40 },
+  action: { padding: 16, paddingTop: 4, gap: 12 },
+  version: { textAlign: "center" },
+});

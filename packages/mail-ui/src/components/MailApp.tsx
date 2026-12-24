@@ -1,7 +1,21 @@
 "use client";
 
 import { ApiError, type AvenClient } from "@aven/client";
-import type { Folder, FolderRole, MailAccount, Me, MessageSummary } from "@aven/contracts";
+import {
+  canManageMailboxes,
+  canReadMail,
+  canSendMail,
+  displayName,
+  emptyDraft,
+  errorMessage,
+  folderLabel,
+  forwardDraft,
+  listDate,
+  replyDraft,
+  resolveAccessDenialMessage,
+  type Draft,
+} from "@aven/client/display";
+import type { Folder, FolderRole, MailAccount, Me, Message, MessageSummary } from "@aven/contracts";
 import {
   AppearanceControls,
   AppShell,
@@ -53,18 +67,10 @@ import {
   Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import {
-  canManageMailboxes,
-  canReadMail,
-  canSendMail,
-  readAccountParam,
-  resolveAccessDenialMessage,
-} from "../lib/access.js";
+import { readAccountParam } from "../lib/access.js";
 import { MailContext, useMailClient, type Platform } from "../lib/context.js";
-import { errorMessage } from "../lib/errors.js";
-import { displayName, FOLDER_NAMES, listDate, prefixSubject, quoteForReply } from "../lib/format.js";
 import { AccountDialog } from "./AccountDialog.js";
-import { Composer, emptyDraft, type Draft } from "./Composer.js";
+import { Composer } from "./Composer.js";
 import { Reader } from "./Reader.js";
 import { LoadErrorView, LoadingView, NoAccessView, SignIn } from "./SignIn.js";
 
@@ -216,6 +222,11 @@ function Mailbox({ me, onSignOut }: { me: Me; onSignOut: () => Promise<void> }) 
   const setFlags = useMutation({
     mutationFn: (flags: { uid: number; seen?: boolean; flagged?: boolean }) =>
       client.mail.setFlags(activeId!, selection.folder, flags.uid, { seen: flags.seen, flagged: flags.flagged }),
+    // Otwarta wiadomość żyje osobno od listy, więc bez tego gwiazdka przy niej zostałaby stara
+    onSuccess: (_, { uid, ...flags }) =>
+      queryClient.setQueryData<Message>(["message", activeId, selection.folder, uid], (current) =>
+        current ? { ...current, ...flags } : current,
+      ),
     onSettled: refreshLists,
   });
   const remove = useMutation({
@@ -236,29 +247,14 @@ function Mailbox({ me, onSignOut }: { me: Me; onSignOut: () => Promise<void> }) 
   const reply = useCallback(
     (all: boolean) => {
       if (!allowSend || !opened || !account) return;
-      const others = all
-        ? [...opened.to, ...opened.cc].filter((a) => a.address.toLowerCase() !== account.email.toLowerCase())
-        : [];
-      const recipients = opened.replyTo.length ? opened.replyTo : opened.from ? [opened.from] : [];
-      setDraft({
-        to: recipients.map((a) => a.address).join(", "),
-        cc: others.map((a) => a.address).join(", "),
-        subject: prefixSubject("Re", opened.subject),
-        text: quoteForReply(opened.text, opened.from, opened.date),
-        inReplyTo: opened.messageId ?? undefined,
-        references: [...opened.references, ...(opened.messageId ? [opened.messageId] : [])],
-      });
+      setDraft(replyDraft(opened, account, all));
     },
     [account, allowSend, opened],
   );
 
   const forward = useCallback(() => {
     if (!allowSend || !opened) return;
-    setDraft({
-      ...emptyDraft,
-      subject: prefixSubject("Fwd", opened.subject),
-      text: quoteForReply(opened.text, opened.from, opened.date),
-    });
+    setDraft(forwardDraft(opened));
   }, [allowSend, opened]);
 
   // Skróty klawiszowe jak w desktopowym Aven
@@ -419,7 +415,6 @@ function Mailbox({ me, onSignOut }: { me: Me; onSignOut: () => Promise<void> }) 
 
   const folderList: Folder[] = folders.data ?? [];
   const currentFolder = folderList.find((f) => f.path === selection.folder);
-  const folderLabel = (folder: Folder) => (folder.role ? FOLDER_NAMES[folder.role] : folder.name);
 
   return (
     <AppShell titleBar={titleBar}>

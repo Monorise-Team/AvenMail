@@ -7,7 +7,8 @@ import pkg from "./package.json";
  * kompilacji dla App Store i Google Play wyliczamy z niej: 1.2.3 → 10203, więc zawsze rośnie razem z wersją.
  */
 const [major = 0, minor = 0, patch = 0] = pkg.version.split(/[.-]/).map(Number);
-const build = major * 10_000 + minor * 100 + patch;
+// Android przyjmuje tylko numery od 1, a przed pierwszym wydaniem wersja to 0.0.0
+const build = Math.max(1, major * 10_000 + minor * 100 + patch);
 
 /**
  * Ikona aplikacji z MonoriseAssets przez `@monorise-team/ui` (zmienia się razem z wersją bibliotek): na iOS pełny
@@ -32,6 +33,10 @@ const config: ExpoConfig = {
     buildNumber: String(build),
     supportsTablet: true,
   },
+  plugins: [
+    // Przezroczysty pasek systemu na dole Androida, z przyciskami w kolorze pasującym do trybu
+    ["expo-navigation-bar", { enforceContrast: false }],
+  ],
   android: {
     package: "studio.monorise.avenmail",
     versionCode: build,
@@ -47,6 +52,8 @@ const config: ExpoConfig = {
     apiResource: process.env.EXPO_PUBLIC_AVEN_API_RESOURCE ?? "http://aven.localhost:3000",
     /** Serwer logowania MonoriseCore. */
     coreAuthUrl: process.env.EXPO_PUBLIC_CORE_AUTH_URL ?? "http://localhost:3100",
+    /** Core API (dane osoby i firmy); na produkcji https://api.monorise.studio. */
+    coreApiUrl: process.env.EXPO_PUBLIC_CORE_API_URL ?? "http://localhost:3200",
   },
 };
 

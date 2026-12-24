@@ -1,10 +1,10 @@
 "use client";
 
+import { displayName, formatAddresses, formatSize, readerDate, splitLinks } from "@aven/client/display";
 import type { Message } from "@aven/contracts";
 import { Avatar, Button, Card, CardHeader, EmptyState, Separator, Skeleton, Toolbar, Tooltip } from "@monorise-team/ui";
 import { Forward, Image as ImageIcon, MailOpen, Paperclip, Reply, ReplyAll, Star, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { displayName, formatAddresses, readerDate } from "../lib/format.js";
 import { hasRemoteImages, messageDocument } from "../lib/html.js";
 
 export interface ReaderActions {
@@ -14,12 +14,6 @@ export interface ReaderActions {
   onToggleFlag: () => void;
   onMarkUnread: () => void;
   onDelete: () => void;
-}
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
 /** Treść HTML w ramce bez skryptów i bez dostępu do strony; obrazy z internetu po kliknięciu. */
@@ -145,7 +139,23 @@ export function Reader({
         {message.html ? (
           <HtmlBody html={message.html} />
         ) : (
-          <div className="text-sm leading-relaxed whitespace-pre-wrap text-text-secondary">{message.text ?? ""}</div>
+          <div className="text-sm leading-relaxed whitespace-pre-wrap text-text-secondary">
+            {splitLinks(message.text ?? "").map((part, index) =>
+              part.href ? (
+                <a
+                  key={index}
+                  href={part.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="break-all text-link hover:underline"
+                >
+                  {part.text}
+                </a>
+              ) : (
+                part.text
+              ),
+            )}
+          </div>
         )}
         {attachments.length ? (
           <ul className="flex flex-wrap gap-2" aria-label="Załączniki">
