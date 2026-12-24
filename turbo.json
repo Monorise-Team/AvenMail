@@ -19,6 +19,12 @@
       "dependsOn": ["^build"],
       "cache": false,
       "persistent": true
+    },
+    "@aven/db#typecheck": {
+      "dependsOn": ["^build", "build"]
+    },
+    "@aven/db#lint": {
+      "dependsOn": ["^build", "build"]
     }
   }
 }
