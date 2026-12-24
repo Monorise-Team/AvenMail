@@ -1,4 +1,4 @@
-import type { Address, FolderRole } from "@aven/contracts";
+import type { Address, Folder, FolderRole } from "@aven/contracts";
 
 const time = new Intl.DateTimeFormat("pl-PL", { hour: "2-digit", minute: "2-digit" });
 const dayMonth = new Intl.DateTimeFormat("pl-PL", { day: "numeric", month: "short" });
@@ -48,6 +48,17 @@ export const FOLDER_NAMES: Record<FolderRole, string> = {
   trash: "Kosz",
   all: "Cała poczta",
 };
+
+/** Nazwa folderu: polska dla znanych ról, a dla własnych folderów taka jak na serwerze poczty. */
+export const folderLabel = (folder: Pick<Folder, "name" | "role">): string =>
+  folder.role ? FOLDER_NAMES[folder.role] : folder.name;
+
+/** Rozmiar załącznika, np. „114 KB”. */
+export function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
 
 export function quoteForReply(text: string | null, from: Address | null, date: string): string {
   const header = `${readerDate(date)}, ${displayName(from)} napisał(a):`;

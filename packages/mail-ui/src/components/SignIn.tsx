@@ -1,12 +1,12 @@
 "use client";
 
+import { errorMessage } from "@aven/client/display";
 import type { Me } from "@aven/contracts";
 import { AppBackdrop, Banner, Button, Card, ProductIcon, Skeleton } from "@monorise-team/ui";
 import { LogOut, RefreshCw } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { AUTH_ERROR_MESSAGES, sanitizeReturnTo } from "../lib/access.js";
 import { useMailClient } from "../lib/context.js";
-import { errorMessage } from "../lib/errors.js";
 
 function CenteredCardLayout({ children }: { children: ReactNode }) {
   return (

@@ -1,23 +1,11 @@
 "use client";
 
+import { draftToSend, errorMessage, type Draft } from "@aven/client/display";
 import { Button, Dialog, TextArea, TextField } from "@monorise-team/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Send } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useMailClient } from "../lib/context.js";
-import { errorMessage } from "../lib/errors.js";
-import { parseAddresses } from "../lib/format.js";
-
-export interface Draft {
-  to: string;
-  cc: string;
-  subject: string;
-  text: string;
-  inReplyTo?: string;
-  references?: string[];
-}
-
-export const emptyDraft: Draft = { to: "", cc: "", subject: "", text: "" };
 
 /** Nowa wiadomość, odpowiedź albo przekazanie dalej; zwykły tekst. Ctrl/⌘ + Enter wysyła. */
 export function Composer({
@@ -38,20 +26,9 @@ export function Composer({
 
   const send = useMutation({
     mutationFn: () => {
-      const to = parseAddresses(value.to);
-      const cc = parseAddresses(value.cc);
-      const wrong = [...to.invalid, ...cc.invalid];
-      if (wrong.length || !to.addresses.length) {
-        throw new Error(wrong.length ? `Niepoprawny adres: ${wrong.join(", ")}` : "Podaj co najmniej jednego odbiorcę");
-      }
-      return client.mail.send(accountId, {
-        to: to.addresses,
-        cc: cc.addresses,
-        subject: value.subject,
-        text: value.text,
-        inReplyTo: value.inReplyTo,
-        references: value.references,
-      });
+      const ready = draftToSend(value);
+      if ("problem" in ready) throw new Error(ready.problem);
+      return client.mail.send(accountId, ready.input);
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["folders", accountId] });
