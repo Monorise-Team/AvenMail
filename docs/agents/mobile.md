@@ -1,0 +1,63 @@
+# Aplikacja na telefon (ADR-0088, ADR-0110, ADR-0124)
+
+AvenMail na telefonie to ta sama poczta co w przeglądarce i na komputerze. Przykład: Anna z Acme czyta mail od klienta w tramwaju, odpisuje i przenosi wiadomość do Archiwum.
+
+## Układ aplikacji
+
+`apps/mobile` to Expo (React Native): jeden kod na iPhone'a i Androida. Logowanie, sejf, motyw i elementy ekranów pochodzą z `@monorise-team/mobile`, więc ekrany wyglądają jak AvenMail w przeglądarce (motyw Moonlight, tapeta, szklane karty, ikony lucide).
+
+| Plik                        | Co                                                                                                                                     |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `app.config.ts`             | nazwa, ikona, `studio.monorise.avenmail`, schemat `avenmail://` i adresy serwerów (`EXPO_PUBLIC_*`)                                    |
+| `src/session.ts`            | sesja telefonu: klient `avenmail-mobile`, osobne tokeny dla API AvenMail i Core API                                                    |
+| `src/api.ts`                | klient AvenMail z wersją aplikacji, klient Core i komunikaty błędów                                                                    |
+| `src/App.tsx`               | wybór ekranu: aktualizacja, wczytywanie, logowanie albo aplikacja; motyw i tryb zapamiętane w telefonie                                |
+| `src/SignedIn.tsx`          | dostęp do AvenMail, pamięć poczty tej osoby (`QueryClient`), wspólny stan (`useAppState()`) i stos ekranów (React Navigation)          |
+| `src/queries.ts`            | skrzynki, foldery, lista i wiadomość z TanStack Query (klucze i czasy jak w przeglądarce) oraz zmiany: flagi, przeniesienie, usunięcie |
+| `src/message-html.ts`       | czyszczenie HTML wiadomości i decyzja, co zrobić z dotkniętym adresem                                                                  |
+| `src/parts/HtmlMessage.tsx` | odizolowany widok strony z treścią HTML                                                                                                |
+| `src/parts/`                | wiersze folderów i list, pola formularzy, pasek działań, przełączanie skrzynek                                                         |
+| `src/screens/`              | zakładki `Messages`, `Folders` i `Settings` (`Tabs`) oraz ekrany nad nimi: `MessageView`, `Compose` i `AddAccount`                     |
+
+## Ekrany
+
+- **Wiadomości:** lista otwartego folderu, starsze doczytują się przy przewijaniu, pociągnięcie odświeża. „Napisz” w nagłówku.
+- **Foldery:** odpowiednik paska bocznego: skrzynka z przełącznikiem i foldery z licznikami.
+- **Wiadomość:** gwiazdka, nieprzeczytane, odpowiedź, odpowiedź wszystkim, przekazanie, przeniesienie i usunięcie. Usunięcie na stałe (z Kosza albo bez Kosza) wymaga potwierdzenia.
+- **Pisanie:** zwykły tekst; szkiców nie zapisujemy, więc wyjście w połowie pisania wymaga potwierdzenia.
+- **Dodawanie skrzynki:** te same podpowiedzi serwerów co w przeglądarce (`detectProvider`, `guessServers`).
+- **Ustawienia:** wygląd, skrzynki, konto z wersją aplikacji i wylogowanie.
+
+Poza zakresem, tak jak w przeglądarce: pobieranie i dodawanie załączników, szukanie, wersje robocze i odłączanie skrzynki. Powiadomień push o nowej poczcie nie ma, bo serwer nie czyta skrzynek w tle.
+
+## Zasady
+
+- **Poczta tylko w pamięci aplikacji (ADR-0124).** Nie zapisuj w telefonie wiadomości, folderów ani adresów, nie dodawaj zapisu `QueryClient` na dysk i nie wypisuj ich w logach. Zapisujemy wyłącznie token odświeżania (w sejfie systemu) i wybrany wygląd. Wylogowanie usuwa resztę.
+- **HTML wiadomości ma cztery osłony** i żadnej nie wolno zdjąć:
+  1. `cleanMessageHtml` przepisuje wiadomość od nowa i przepuszcza tylko znane znaczniki, atrybuty i adresy. DOMPurify z przeglądarki potrzebuje DOM, którego React Native nie ma.
+  2. Strona z `messagePage` (`@aven/client/display`) ma CSP `default-src 'none'`.
+  3. Widok strony działa bez JavaScriptu, ciasteczek, pamięci na dysku i dostępu do plików.
+  4. `linkTarget` nie pozwala stronie przejść gdziekolwiek: adresy `http(s)` i `tel` otwiera telefon, `mailto` otwiera pisanie, a reszta (np. `intent:`) nic nie robi. `originWhitelist` musi zostać `["*"]`, bo inaczej biblioteka sama otwiera adresy spoza listy.
+- **Szerokie newslettery** zwężają się do ekranu: `cleanMessageHtml` zamienia stałe szerokości powyżej 320 px na `100%`, a `messagePage` z `target: "phone"` pilnuje tabel i bloków. Style strony muszą ustępować stylom nadawcy (dlatego `:where(a[href])`), inaczej znika np. biały napis na kolorowym przycisku.
+- **Obrazy z internetu** dopiero po „Pokaż obrazy” i tylko przez HTTPS. Bez zgody adresu obrazu nie ma nawet w stronie.
+- To, co wolno osobie, sprawdza serwer. Telefon tylko chowa akcje według `capabilities`.
+- Teksty, daty, szkice odpowiedzi i komunikaty błędów bierz z `@aven/client/display`, tak jak przeglądarka i komputer. Nową wspólną logikę dodawaj tam, a nie w jednej z aplikacji.
+- Ikony importuj pojedynczo z `lucide-react-native/icons/<nazwa>`; główna paczka dołączyłaby cały zestaw.
+
+## Praca nad aplikacją
+
+- Uruchomienie: `pnpm dev`, serwer poczty do testów i Core lokalnie, potem `pnpm dev:mobile`. Symulator łączy się z `http://127.0.0.1:3000`, a odbiorcą tokenu jest `http://aven.localhost:3000`.
+- Symulator iPhone'a (Xcode i CocoaPods): w `apps/mobile` `pnpm exec expo prebuild --platform ios`, potem `pnpm exec expo run:ios`. Katalogi `ios/` i `android/` nie trafiają do repozytorium.
+- Emulator Androida (Android Studio z SDK, a w terminalu `ANDROID_HOME` i `JAVA_HOME` z Android Studio): `adb reverse tcp:<port> tcp:<port>` dla portów 3000, 3100, 3200 i portu Metro, po każdym uruchomieniu emulatora od nowa, a potem w `apps/mobile` `pnpm exec expo run:android`.
+- Po dodaniu paczki z kodem natywnym zbuduj aplikację od nowa na obu systemach; samo odświeżenie nie wystarczy.
+- Właściwości `WebView` podawaj w typie z części natywnej. Przykład: `dataDetectorTypes` musi być listą, bo sam tekst na iPhonie działa, a na Androidzie zamyka aplikację.
+- Gdy trwa budowa natywna, Metro pokazuje u góry pasek „Refreshing…”, który przykrywa nagłówek i przechwytuje dotknięcia. To narzędzie deweloperskie, a nie błąd aplikacji.
+- Zmianę wyglądu i każdą zmianę w treści HTML sprawdź na obu systemach, w trybie jasnym i ciemnym. Eksport kodu (`pnpm build`) nie wykrywa różnic między widokami stron iOS i Androida.
+- `pnpm test` w `apps/mobile` sprawdza czyszczenie HTML i adresy. Nowy przypadek ataku dopisz do `test/message-html.test.ts`.
+
+## Token zamiast sesji
+
+- Telefon loguje się klientem `avenmail-mobile` (`MOBILE_CLIENT_ID` w `@aven/contracts`) i wysyła token w nagłówku `Authorization`.
+- Profil osoby i firmy czyta wprost z Core API (`GET /core/v1/me`), a możliwości z `GET /api/v1/me/capabilities`. `GET /api/v1/me` działa tylko w sesji przeglądarki.
+- Nowa trasa dla telefonu musi działać z tokenem Bearer. Nie opieraj jej na `caller.session`.
+- Blokadę wersji z luką (`X-Monorise-Client`, `AVEN_MOBILE_MIN_VERSION`) opisuje [`api.md`](api.md).

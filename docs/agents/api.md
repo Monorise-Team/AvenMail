@@ -64,7 +64,7 @@ Trasy logowania BFF (poza `/api/v1`, bez koperty JSON): `GET /api/auth/sign-in`,
 ## Kontrakty i klient
 
 - `packages/contracts`: wspólne schematy Zod, `ERROR_CODES`, `ApiErrorResponse`, `apiSuccessSchema`, `apiErrorSchema`, `Health`, `Capabilities`, `Me`, schematy skrzynek i wiadomości, dostawcy poczty (`MAIL_PROVIDERS`) oraz `permissions.ts` (`AVENMAIL_PERMISSIONS`, `AVENMAIL_PERMISSION_MANIFEST`, `AVENMAIL_ROLE_TEMPLATES`).
-- `packages/client`: `createClient({ baseUrl, getToken, mobileVersion, fetch })` z `health()` i modułami `session`, `accounts` i `mail`, helper `createAppSession` do pojedynczego odświeżania tokenu w aplikacjach oraz `ApiError`.
+- `packages/client`: `createClient({ baseUrl, getToken, mobileVersion, fetch })` z `health()` i modułami `session`, `accounts` i `mail`, helper `createAppSession` do pojedynczego odświeżania tokenu w aplikacji na komputer, `ApiError` oraz `@aven/client/display` (teksty, daty, szkice odpowiedzi i strona wiadomości wspólne dla przeglądarki, komputera i telefonu).
 
 ## Zestawy testów
 

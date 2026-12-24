@@ -1,21 +1,22 @@
-import type { AppTokens, TokenStore } from "@aven/client";
-import * as SecureStore from "expo-secure-store";
+import { createAppSession, createExpoSignIn, createSecureTokenStore } from "@monorise-team/mobile";
+import Constants from "expo-constants";
+import pkg from "../package.json";
 
-/** Tokeny z Core w systemowym sejfie telefonu (Keychain na iOS, Keystore na Androidzie), ADR-0050. */
-const KEY = "aven-mobile-tokens";
+const extra = Constants.expoConfig?.extra as
+  { apiUrl?: string; apiResource?: string; coreAuthUrl?: string; coreApiUrl?: string } | undefined;
 
-export const secureStore: TokenStore = {
-  async read() {
-    const raw = await SecureStore.getItemAsync(KEY);
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw) as AppTokens;
-    } catch {
-      return null;
-    }
-  },
-  async write(tokens) {
-    if (tokens) await SecureStore.setItemAsync(KEY, JSON.stringify(tokens));
-    else await SecureStore.deleteItemAsync(KEY);
-  },
-};
+/** Wersja aplikacji wysyłana w każdym żądaniu, żeby serwer mógł zatrzymać wersję z luką (ADR-0124). */
+export const APP_VERSION = pkg.version;
+export const API_URL = extra?.apiUrl ?? "http://127.0.0.1:3000";
+export const CORE_API = extra?.coreApiUrl ?? "http://localhost:3200";
+
+/** Sesja telefonu: logowanie kontem Monorise, osobne tokeny dla API AvenMail i dla Core API. */
+export const session = createAppSession(
+  createExpoSignIn({
+    issuer: extra?.coreAuthUrl ?? "http://localhost:3100",
+    clientId: "avenmail-mobile",
+    scheme: "avenmail",
+    resources: [extra?.apiResource ?? "http://aven.localhost:3000", CORE_API],
+  }),
+  createSecureTokenStore("avenmail.refresh-token"),
+);

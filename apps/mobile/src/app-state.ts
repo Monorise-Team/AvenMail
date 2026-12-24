@@ -1,0 +1,29 @@
+import type { Capabilities } from "@aven/client";
+import type { MobileAppearance } from "@monorise-team/mobile/ui";
+import type { Me as CoreMe } from "@monorise-team/sdk";
+import { createContext, useContext } from "react";
+
+/** Wspólny stan zalogowanej aplikacji; żyje tylko w pamięci i znika przy wylogowaniu (ADR-0124). */
+export interface AppState {
+  /** Osoba i firma z Core; `null`, gdy Core chwilowo nie odpowiada. */
+  readonly me: CoreMe | null;
+  readonly capabilities: Capabilities;
+  /** Wybrana skrzynka; `null` to pierwsza z listy. */
+  readonly accountId: string | null;
+  /** Ścieżka otwartego folderu, np. `INBOX`. */
+  readonly folder: string;
+  /** Otwiera skrzynkę od Odebranych. */
+  readonly openAccount: (accountId: string) => void;
+  readonly openFolder: (folder: string) => void;
+  readonly appearance: MobileAppearance;
+  readonly changeAppearance: (appearance: MobileAppearance) => void;
+  readonly signOut: () => Promise<void>;
+}
+
+export const AppStateContext = createContext<AppState | null>(null);
+
+export function useAppState(): AppState {
+  const state = useContext(AppStateContext);
+  if (!state) throw new Error("Brak <AppStateContext> nad tym ekranem.");
+  return state;
+}

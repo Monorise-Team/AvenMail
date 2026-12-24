@@ -4,17 +4,17 @@ AvenMail jest klientem poczty Monorise (ADR-0095) działającym w przeglądarce,
 
 ## Układ przestrzeni roboczej
 
-| Katalog                     | Rola                                                                                                                                                                                       |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `apps/web`                  | Jedna aplikacja Next.js (lokalnie port `3000`): strona produktu i API `/api/v1` na `aven.*`, poczta w przeglądarce na `aven-mail.*`.                                                       |
-| `apps/desktop`              | Aplikacja na komputer: Vite, React i Tauri 2 z ekranami z `@aven/mail-ui`, logowaniem PKCE przez przeglądarkę systemową i tokenami w systemowym sejfie.                                    |
-| `apps/mobile`               | Aplikacja na telefon: Expo, tokeny wyglądu `@monorise-team/tokens`, logowanie PKCE i tokeny w `expo-secure-store`.                                                                         |
-| `packages/mail-engine`      | Silnik poczty na serwerze: IMAP (`imapflow`), SMTP (`nodemailer`), parsowanie (`mailparser`), sanityzacja i ochrona przed SSRF (`resolveMailHost`).                                        |
-| `packages/contracts`        | Schematy Zod, typy odpowiedzi API (`{ data, meta, error }`, `Capabilities`, `Me`), konfiguracje dostawców, manifest uprawnień (`AVENMAIL_PERMISSIONS`) i role (`AVENMAIL_ROLE_TEMPLATES`). |
-| `packages/client`           | Typowany klient HTTP API AvenMail (ciasteczko BFF w przeglądarce, token i `createAppSession` z pojedynczym odświeżaniem w aplikacjach).                                                    |
-| `packages/mail-ui`          | Wspólne ekrany poczty dla przeglądarki i komputera na bazie `@monorise-team/ui` i `@monorise-team/tokens`.                                                                                 |
-| `packages/db`               | Baza `aven_mail` (PostgreSQL, port `5434`): schemat Prisma 7, migracje, funkcje RLS i `withUser`.                                                                                          |
-| `openapi/avenmail-api.json` | Opis OpenAPI 3.1 generowany deterministycznie z katalogu ścieżek i schematów Zod.                                                                                                          |
+| Katalog                     | Rola                                                                                                                                                                                           |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web`                  | Jedna aplikacja Next.js (lokalnie port `3000`): strona produktu i API `/api/v1` na `aven.*`, poczta w przeglądarce na `aven-mail.*`.                                                           |
+| `apps/desktop`              | Aplikacja na komputer: Vite, React i Tauri 2 z ekranami z `@aven/mail-ui`, logowaniem PKCE przez przeglądarkę systemową i tokenami w systemowym sejfie.                                        |
+| `apps/mobile`               | Aplikacja na telefon: Expo z logowaniem, sejfem i elementami ekranów z `@monorise-team/mobile` ([`mobile.md`](mobile.md)).                                                                     |
+| `packages/mail-engine`      | Silnik poczty na serwerze: IMAP (`imapflow`), SMTP (`nodemailer`), parsowanie (`mailparser`), sanityzacja i ochrona przed SSRF (`resolveMailHost`).                                            |
+| `packages/contracts`        | Schematy Zod, typy odpowiedzi API (`{ data, meta, error }`, `Capabilities`, `Me`), konfiguracje dostawców, manifest uprawnień (`AVENMAIL_PERMISSIONS`) i role (`AVENMAIL_ROLE_TEMPLATES`).     |
+| `packages/client`           | Typowany klient HTTP API AvenMail (ciasteczko BFF w przeglądarce, token w aplikacjach) oraz `@aven/client/display`: teksty, daty, szkice i strona wiadomości wspólne dla wszystkich aplikacji. |
+| `packages/mail-ui`          | Wspólne ekrany poczty dla przeglądarki i komputera na bazie `@monorise-team/ui` i `@monorise-team/tokens`.                                                                                     |
+| `packages/db`               | Baza `aven_mail` (PostgreSQL, port `5434`): schemat Prisma 7, migracje, funkcje RLS i `withUser`.                                                                                              |
+| `openapi/avenmail-api.json` | Opis OpenAPI 3.1 generowany deterministycznie z katalogu ścieżek i schematów Zod.                                                                                                              |
 
 ## Routing według hosta (`apps/web/src/proxy.ts` i `src/lib/hosts.ts`)
 
@@ -60,7 +60,7 @@ AvenMail jest klientem poczty Monorise (ADR-0095) działającym w przeglądarce,
 - **Brak przechowywania treści maili:** wiadomości są pobierane z IMAP na żądanie i nigdy nie trafiają do bazy, logów ani komunikatów błędów.
 - **Szyfrowanie haseł (`src/server/crypto.ts`):** hasła skrzynek są szyfrowane kluczem `AVEN_CREDENTIALS_KEY` (AES-256-GCM z kontekstem id skrzynki i konta Monorise) i nigdy nie wracają z API.
 - **Ochrona przed SSRF (`packages/mail-engine`):** każde połączenie IMAP/SMTP przechodzi przez `resolveMailHost` (blokada adresów prywatnych i portów spoza listy). Lokalnie i w testach z GreenMail odblokowuje to `AVEN_ALLOW_PRIVATE_MAIL_HOSTS=1`.
-- **Renderowanie HTML:** treść HTML wiadomości wyświetlana jest wyłącznie przez `messageDocument` w ramce bez skryptów (DOMPurify + CSP), a zdalne obrazy ładują się dopiero po zgodzie osoby.
+- **Renderowanie HTML:** treść HTML wiadomości w przeglądarce i na komputerze wyświetla wyłącznie `messageDocument` w ramce bez skryptów (DOMPurify + CSP), a na telefonie `HtmlMessage` ([`mobile.md`](mobile.md)). Zdalne obrazy ładują się dopiero po zgodzie osoby.
 - **Powłoka UI (`apps/web/src/app/mail/` i `packages/mail-ui`):** korzysta z `appearanceInitScript`, `ThemeProvider`, `ToastProvider` i `TooltipProvider` z `@monorise-team/ui`, obsługuje stany `LoadingView`, `SignIn`, `LoadErrorView` i `NoAccessView` (brak dostępu do produktu lub brak roli), ogranicza akcje według `capabilities`, odczytuje parametr `?account=` z linku alertu i pozwala zmieniać wygląd w oknie „Wygląd” (`AppearanceControls`).
 
 ## Polecenia robocze
