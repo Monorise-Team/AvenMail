@@ -10,7 +10,7 @@ import {
 import { productThemes } from "@monorise-team/tokens";
 import { useCallback, useEffect, useState } from "react";
 import { client, isUpdateRequired } from "./api";
-import { session } from "./session";
+import { scanQrCode, session } from "./session";
 import { SignedIn } from "./SignedIn";
 
 const appearanceStore = createAppearanceStore("avenmail.appearance", { theme: productThemes.avenmail, mode: "system" });
@@ -61,7 +61,8 @@ export function App() {
             <SignInCard
               product="avenmail"
               description="Poczta korzysta z konta Monorise, tego samego co w innych aplikacjach Monorise. Po zalogowaniu zobaczysz swoje podłączone skrzynki."
-              onSignIn={() => session.signIn()}
+              onSignIn={(options) => session.signIn(options)}
+              onScanQrCode={scanQrCode}
             />
           )}
         </Screen>
