@@ -9,7 +9,7 @@ AvenMail na telefonie to ta sama poczta co w przeglądarce i na komputerze. Przy
 | Plik                        | Co                                                                                                                                     |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `app.config.ts`             | nazwa, ikona, `studio.monorise.avenmail`, schemat `avenmail://` i adresy serwerów (`EXPO_PUBLIC_*`)                                    |
-| `src/session.ts`            | sesja telefonu: klient `avenmail-mobile`, osobne tokeny dla API AvenMail i Core API                                                    |
+| `src/session.ts`            | sesja telefonu: klient `avenmail-mobile`, osobne tokeny dla API AvenMail i Core API, skaner kodu QR (`scanQrCode`)                     |
 | `src/api.ts`                | klient AvenMail z wersją aplikacji, klient Core i komunikaty błędów                                                                    |
 | `src/App.tsx`               | wybór ekranu: aktualizacja, wczytywanie, logowanie albo aplikacja; motyw i tryb zapamiętane w telefonie                                |
 | `src/SignedIn.tsx`          | dostęp do AvenMail, pamięć poczty tej osoby (`QueryClient`), wspólny stan (`useAppState()`) i stos ekranów (React Navigation)          |
@@ -43,6 +43,13 @@ Poza zakresem, tak jak w przeglądarce: pobieranie i dodawanie załączników, s
 - To, co wolno osobie, sprawdza serwer. Telefon tylko chowa akcje według `capabilities`.
 - Teksty, daty, szkice odpowiedzi i komunikaty błędów bierz z `@aven/client/display`, tak jak przeglądarka i komputer. Nową wspólną logikę dodawaj tam, a nie w jednej z aplikacji.
 - Ikony importuj pojedynczo z `lucide-react-native/icons/<nazwa>`; główna paczka dołączyłaby cały zestaw.
+
+## Logowanie kodem QR
+
+Na nowym telefonie Jan wybiera „Zaloguj kodem QR” i skanuje kod z komputera, na którym ma już otwarte konto Monorise (ADR-0126). Hasła nie wpisuje: na komputerze podaje numer z telefonu, a na telefonie wybiera „Kontynuuj”. Skaner i sprawdzenie kodu są w `@monorise-team/mobile/scanner` i `@monorise-team/auth/app`.
+
+- iPhone pyta o aparat dopiero po stuknięciu przycisku. Android nie pyta, bo skanuje aplikacja Google (`blockedPermissions` w `app.config.ts`).
+- W symulatorze iPhone'a przycisk jest, ale skaner się nie otworzy. Na emulatorze Androida bez usług Google przycisku nie ma. Skanowanie sprawdzaj na prawdziwym telefonie.
 
 ## Praca nad aplikacją
 

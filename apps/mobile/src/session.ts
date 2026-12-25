@@ -1,4 +1,5 @@
 import { createAppSession, createExpoSignIn, createSecureTokenStore } from "@monorise-team/mobile";
+import { createQrScanner } from "@monorise-team/mobile/scanner";
 import Constants from "expo-constants";
 import pkg from "../package.json";
 
@@ -20,3 +21,6 @@ export const session = createAppSession(
   }),
   createSecureTokenStore("avenmail.refresh-token"),
 );
+
+/** Skaner kodu QR z komputera (ADR-0126); `undefined` w telefonie bez skanera systemowego. */
+export const scanQrCode = createQrScanner();
