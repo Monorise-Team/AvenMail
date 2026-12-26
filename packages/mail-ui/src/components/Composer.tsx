@@ -181,6 +181,7 @@ export function Composer({
           autoFocus={Boolean(value.to)}
         />
         <DraftAttachments
+          accountId={accountId}
           attachments={value.attachments}
           disabled={busy}
           onRemove={(removed) => {

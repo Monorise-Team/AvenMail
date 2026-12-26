@@ -304,6 +304,8 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null;
+      // Escape, który właśnie zamknął okno, np. podgląd pliku, nie zamyka też wiadomości pod nim
+      if (event.defaultPrevented) return;
       if (event.metaKey || event.ctrlKey || event.altKey || draft || accountDialog || view !== "mail") return;
       if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
       const index = list.findIndex((m) => m.uid === selection.uid);

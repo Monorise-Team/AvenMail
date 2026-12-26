@@ -74,7 +74,8 @@ export function MailboxSettings({
     mutationFn: (id: string) => client.accounts.remove(id),
     onSuccess: async (_, id) => {
       onRemoved(id);
-      for (const key of ["folders", "messages", "message"]) queryClient.removeQueries({ queryKey: [key, id] });
+      for (const key of ["folders", "messages", "message", "attachment"])
+        queryClient.removeQueries({ queryKey: [key, id] });
       await queryClient.invalidateQueries({ queryKey: ["accounts"] });
     },
   });

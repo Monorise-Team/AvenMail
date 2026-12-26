@@ -5,6 +5,7 @@
 export * from "./access.js";
 export * from "./drafts.js";
 export * from "./errors.js";
+export * from "./files.js";
 export * from "./format.js";
 export * from "./links.js";
 export * from "./message-clean.js";

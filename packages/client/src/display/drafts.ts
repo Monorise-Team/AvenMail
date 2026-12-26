@@ -12,7 +12,12 @@ import {
 import { formatAddresses, formatSize, parseAddresses, prefixSubject, quoteForReply } from "./format.js";
 
 /** Plik przy pisanej wiadomości: nowy z urządzenia (`file`) albo z innej wiadomości w skrzynce (`ref`). */
-export type DraftAttachment = { name: string; size: number } & ({ file: Blob } | { ref: AttachmentRef });
+export type DraftAttachment = {
+  name: string;
+  size: number;
+  /** Skąd plik jest naprawdę. Każdy zapis wersji roboczej zmienia `ref`, a miniatura nie może pobierać się od nowa. */
+  origin?: Blob | AttachmentRef;
+} & ({ file: Blob } | { ref: AttachmentRef });
 
 /** Pisana wiadomość; adresy zostają tekstem z pola, dopóki osoba nie wyśle. */
 export interface Draft {
@@ -164,6 +169,7 @@ export function afterSave(current: Draft, savedSnapshot: Draft, result: DraftRes
     mapped.set(attachment, {
       name: stored.filename ?? attachment.name,
       size: stored.size,
+      origin: attachment.origin ?? ("file" in attachment ? attachment.file : attachment.ref),
       ref: { folder: result.folder, uid: result.uid, id: stored.id },
     });
   });
