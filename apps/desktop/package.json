@@ -16,9 +16,9 @@
   "dependencies": {
     "@aven/client": "workspace:*",
     "@aven/mail-ui": "workspace:*",
-    "@monorise-team/auth": "0.0.1-dev.74",
-    "@monorise-team/sdk": "0.0.1-dev.74",
-    "@monorise-team/ui": "0.0.1-dev.74",
+    "@monorise-team/auth": "0.0.1-dev.78",
+    "@monorise-team/sdk": "0.0.1-dev.78",
+    "@monorise-team/ui": "0.0.1-dev.78",
     "@tauri-apps/api": "^2.12.0",
     "@tauri-apps/plugin-http": "^2.5.0",
     "@tauri-apps/plugin-opener": "^2.5.0",
@@ -26,7 +26,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@monorise-team/config": "0.0.1-dev.74",
+    "@monorise-team/config": "0.0.1-dev.78",
     "@tailwindcss/vite": "^4.3.5",
     "@tauri-apps/cli": "^2.12.4",
     "@types/react": "^19.3.0",
