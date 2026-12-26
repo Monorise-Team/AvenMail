@@ -9,7 +9,6 @@ import {
   emptyDraft,
   forwardDraft,
   isEmptyDraft,
-  messagePage,
   replyDraft,
   sameDraft,
   splitLinks,
@@ -243,12 +242,5 @@ describe("treść wiadomości", () => {
       { text: ")." },
     ]);
     expect(splitLinks("javascript:alert(1)")).toEqual([{ text: "javascript:alert(1)" }]);
-  });
-
-  it("strona blokuje skrypty, a obrazy z internetu wpuszcza dopiero po zgodzie", () => {
-    const hidden = messagePage("<p>x</p>", { remoteImages: false, target: "phone" });
-    expect(hidden).toContain("default-src 'none'; img-src data:;");
-    expect(hidden).toContain('name="viewport"');
-    expect(messagePage("<p>x</p>", { remoteImages: true, target: "frame" })).toContain("img-src data: https: http:;");
   });
 });

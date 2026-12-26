@@ -31,6 +31,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import FolderInput from "lucide-react-native/icons/folder-input";
 import Forward from "lucide-react-native/icons/forward";
 import MailOpen from "lucide-react-native/icons/mail-open";
+import Palette from "lucide-react-native/icons/palette";
 import Pencil from "lucide-react-native/icons/pencil";
 import Reply from "lucide-react-native/icons/reply";
 import ReplyAll from "lucide-react-native/icons/reply-all";
@@ -149,10 +150,11 @@ function TextMessage({ text }: { text: string }) {
 interface MessageContentProps {
   message: Message;
   messageRef: MessageRef;
+  originalColors: boolean;
   onWriteTo?: (address: string) => void;
 }
 
-function MessageContent({ message, messageRef, onWriteTo }: MessageContentProps) {
+function MessageContent({ message, messageRef, originalColors, onWriteTo }: MessageContentProps) {
   if (message.html) {
     // Strona z treścią przewija się sama, więc długi temat i lista odbiorców nie mogą zabrać jej całego ekranu
     return (
@@ -160,7 +162,7 @@ function MessageContent({ message, messageRef, onWriteTo }: MessageContentProps)
         <ScrollView style={styles.htmlHead} alwaysBounceVertical={false}>
           <MessageHead message={message} />
         </ScrollView>
-        <HtmlMessage html={message.html} onWriteTo={onWriteTo} />
+        <HtmlMessage html={message.html} originalColors={originalColors} onWriteTo={onWriteTo} />
         <Attachments message={message} messageRef={messageRef} />
       </>
     );
@@ -193,6 +195,7 @@ export function MessageView({ route, navigation }: NativeStackScreenProps<RootSt
   const setFlags = useSetFlags(ref);
   const takeAway = useTakeAway(ref);
   const [moving, setMoving] = useState(false);
+  const [originalColors, setOriginalColors] = useState(false);
 
   // Otwarta wiadomość staje się przeczytana
   const { mutate: changeFlags } = setFlags;
@@ -274,6 +277,13 @@ export function MessageView({ route, navigation }: NativeStackScreenProps<RootSt
         <ScreenHeader title={folder ? folderLabel(folder) : "Wiadomość"} subtitle={account?.email} onBack={back}>
           {message ? (
             <>
+              {message.html ? (
+                <IconButton
+                  icon={Palette}
+                  label={originalColors ? "Kolory aplikacji" : "Oryginalne kolory"}
+                  onPress={() => setOriginalColors(!originalColors)}
+                />
+              ) : null}
               <IconButton
                 icon={message.flagged ? FilledStar : Star}
                 label={message.flagged ? "Usuń gwiazdkę" : "Oznacz gwiazdką"}
@@ -293,6 +303,7 @@ export function MessageView({ route, navigation }: NativeStackScreenProps<RootSt
             <MessageContent
               message={message}
               messageRef={ref}
+              originalColors={originalColors}
               onWriteTo={canSend ? (to) => write({ ...emptyDraft, to }) : undefined}
             />
           ) : error ? (

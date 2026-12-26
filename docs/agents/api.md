@@ -109,6 +109,7 @@ Testy bez bazy danych i bez serwera poczty (działają z atrapą `createFakeCore
 - `apps/desktop/test/desktop.test.ts`: logowanie, profil z Core, ponowne uruchomienie, wylogowanie i brak internetu w aplikacji na komputer, ze sztuczną powłoką Tauri.
 - `packages/mail-engine/test/hosts.test.ts`: ochrona przed SSRF (`resolveMailHost`).
 - `packages/mail-engine/test/search.test.ts`: budowa zapytania `searchQuery` (słowa, duplikaty, limit 8 słów).
+- `packages/mail-engine/test/text.test.ts`: kodowanie polskich znaków i tekst podglądu, bez serwera poczty.
 - `packages/mail-ui/test/access.test.ts`, `attachments.test.tsx`, `drafts.test.tsx`, `html.test.ts`, `search.test.tsx`, `support.test.tsx`, `sidebar.test.tsx`, `sign-in.test.tsx`: reguły dostępu w interfejsie, pobieranie i dodawanie plików, automatyczne zapisywanie wersji roboczych, bezpieczny dokument HTML, wyszukiwanie w folderze, ekran trybu wsparcia, pasek boczny z „Ustawieniami” i logowanie na komputerze.
 - `apps/web/test/contract.test.ts`: kontrakt produktu Monorise (`defineProductContractTests` dla wszystkich tras `/api/v1/*`, spójność OpenAPI 3.1).
 - `apps/web/test/api.test.ts`: `/health`, `/me`, `/me/capabilities`, blokada za starej aplikacji na telefon, błędy Core, PKCE `/api/auth/sign-in`, ochrona CSRF, blokada `PRODUCT_ACCESS_REQUIRED` i `PERMISSION_DENIED` oraz odświeżanie po `authz_rev`.

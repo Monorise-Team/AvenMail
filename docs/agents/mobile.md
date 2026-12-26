@@ -44,6 +44,7 @@ Poza zakresem, tak jak w przeglądarce: odłączanie skrzynki. Powiadomień push
   3. Widok strony działa bez JavaScriptu, ciasteczek, pamięci na dysku i dostępu do plików.
   4. `linkTarget` nie pozwala stronie przejść gdziekolwiek: adresy `http(s)` i `tel` otwiera telefon, `mailto` otwiera pisanie, a reszta (np. `intent:`) nic nie robi. `originWhitelist` musi zostać `["*"]`, bo inaczej biblioteka sama otwiera adresy spoza listy.
 - **Szerokie newslettery** zwężają się do ekranu: `cleanMessageHtml` zamienia stałe szerokości powyżej 320 px na `100%`, a `messagePage` z `target: "phone"` pilnuje tabel i bloków. Style strony muszą ustępować stylom nadawcy (dlatego `:where(a[href])`), inaczej znika np. biały napis na kolorowym przycisku.
+- **Treść leży wprost na karcie:** widok strony jest przezroczysty, a kolory dopasowuje `cleanMessageHtml` z `mode`. Bez `mode` („Oryginalne kolory”) to biała kartka. Zasady są w [`message-content.md`](message-content.md).
 - **Obrazy z internetu** dopiero po „Pokaż obrazy” i tylko przez HTTPS. Bez zgody adresu obrazu nie ma nawet w stronie.
 - To, co wolno osobie, sprawdza serwer. Telefon tylko chowa akcje według `capabilities`.
 - Teksty, daty, szkice odpowiedzi i komunikaty błędów bierz z `@aven/client/display`, tak jak przeglądarka i komputer. Nową wspólną logikę dodawaj tam, a nie w jednej z aplikacji.
