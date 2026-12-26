@@ -3,6 +3,7 @@
  * aplikacji. Bez Reacta i bez stylów; kolory i ikony dobiera aplikacja.
  */
 export * from "./access.js";
+export * from "./all-mailboxes.js";
 export * from "./contact-card.js";
 export * from "./contacts.js";
 export * from "./actions.js";

@@ -2,6 +2,8 @@
 
 import { ApiError, type AvenClient } from "@aven/client";
 import {
+  ALL_MAILBOXES_LABEL,
+  ALL_MAILBOXES_SEARCH,
   canManageMailboxes,
   canReadMail,
   canSendMail,
@@ -16,11 +18,18 @@ import {
   groupList,
   groupThreads,
   isInside,
+  mailboxNames,
   mayHaveThread,
+  mergeMailboxes,
+  moveTargets,
   normalizeSearch,
   pathAfterMove,
   permanentRemovalQuestion,
   resolveAccessDenialMessage,
+  rowNumber,
+  rowSource,
+  searchPlaceholder,
+  threadInMailbox,
   visibleThreads,
   type Draft,
   type ListFilter,
@@ -53,11 +62,19 @@ import { Inbox, Plus, RefreshCw, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { readAccountParam } from "../lib/access.js";
 import { useAccounts } from "../lib/accounts.js";
+import { ALL_MAILBOXES, allMailboxesQuery, INBOX_PATH } from "../lib/all-mailboxes.js";
 import { MailContext, useMailClient, type MailContextValue, type Platform } from "../lib/context.js";
 import { downloadInBrowser } from "../lib/files.js";
 import { useFolderActions } from "../lib/folder-actions.js";
 import { useMessageActions } from "../lib/message-actions.js";
-import { foldersQuery, useNewMail, useUnreadTitle, type NewMailTarget } from "../lib/new-mail.js";
+import {
+  foldersQuery,
+  unreadInInbox,
+  useFoldersOf,
+  useNewMail,
+  useUnreadTitle,
+  type NewMailTarget,
+} from "../lib/new-mail.js";
 import { useOutbox, type ArchiveSource, type ReplyOrigin, type ReturnedMessage } from "../lib/outbox.js";
 import { changePreferences, readPreferences, usePreferences } from "../lib/preferences.js";
 import { printMessage } from "../lib/print.js";
@@ -193,11 +210,12 @@ interface Selection {
   uid: number | null;
 }
 
-const INBOX: Selection = { folder: "INBOX", uid: null };
+const INBOX: Selection = { folder: INBOX_PATH, uid: null };
 /** Otwarte okna, które zasłaniają pocztę; okno pisania stoi obok niej, więc nie ma `data-state`. */
 const MODAL = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]';
 const NO_FOLDERS: readonly Folder[] = [];
 const NO_ACCOUNTS: readonly MailAccount[] = [];
+const NO_IDS: readonly string[] = [];
 const NOTHING_CHECKED: ReadonlySet<number> = new Set();
 const NOTHING_COLLAPSED: ReadonlySet<string> = new Set();
 
@@ -217,6 +235,9 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   const [accountId, setAccountId] = useState<string | null>(() =>
     typeof window === "undefined" ? null : readAccountParam(window.location.search),
   );
+  const [allWanted, setAllWanted] = useState(
+    () => typeof window !== "undefined" && !accountId && readPreferences().allMailboxes,
+  );
   const [selection, setSelection] = useState<Selection>(INBOX);
   const [filter, setFilter] = useState<ListFilter>("all");
   const [searchInput, setSearchInput] = useState("");
@@ -233,9 +254,27 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
 
   const account: MailAccount | undefined = accounts.data?.find((a) => a.id === accountId) ?? accounts.data?.[0];
   const activeId = account?.id ?? null;
+  /** Wspólna lista ma sens dopiero przy dwóch skrzynkach. */
+  const hasAll = allowRead && (accounts.data?.length ?? 0) > 1;
+  /**
+   * „Wszystkie skrzynki”: na liście są Odebrane każdej z nich, a `account` i `selection` wskazują otwartą wiadomość.
+   * Wiersze listy mają numery z `rowNumber`; przy jednej skrzynce to po prostu UID.
+   */
+  const all = hasAll && allWanted;
+  const mailboxIds = useMemo(
+    () => (all && accounts.data ? accounts.data.map(({ id }) => id) : activeId ? [activeId] : NO_IDS),
+    [accounts.data, activeId, all],
+  );
+  const rowOf = (from: string, uid: number): number => rowNumber(Math.max(0, mailboxIds.indexOf(from)), uid);
 
   const folders = useQuery({ ...foldersQuery(client, activeId), enabled: Boolean(activeId && allowRead) });
-  useUnreadTitle(folders.data);
+  const allFolders = useFoldersOf(all ? mailboxIds : NO_IDS);
+  const foldersIn = (id: string): readonly Folder[] =>
+    (id === activeId ? folders.data : allFolders.get(id)) ?? NO_FOLDERS;
+  const allUnread = all ? new Map([...allFolders].map(([id, list]) => [id, unreadInInbox(list)])) : null;
+  useUnreadTitle(
+    allUnread ? [...allUnread.values()].reduce((sum, unread) => sum + unread, 0) : unreadInInbox(folders.data),
+  );
 
   const effectiveSearch = filteredSearch(filter, activeSearch);
 
@@ -244,81 +283,116 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     queryFn: ({ pageParam }) => client.mail.messages(activeId!, selection.folder, pageParam, PAGE_SIZE),
     initialPageParam: 1,
     getNextPageParam: (last) => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
-    enabled: Boolean(activeId && allowRead && !effectiveSearch),
+    enabled: Boolean(activeId && allowRead && !all && !effectiveSearch),
   });
   const search = useInfiniteQuery({
     queryKey: ["messages", activeId, selection.folder, "search", effectiveSearch],
     queryFn: ({ pageParam }) => client.mail.search(activeId!, selection.folder, effectiveSearch!, pageParam, PAGE_SIZE),
     initialPageParam: 1,
     getNextPageParam: (last) => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
-    enabled: Boolean(activeId && allowRead && effectiveSearch),
+    enabled: Boolean(activeId && allowRead && !all && effectiveSearch),
   });
-  const { refetch: refetchSearch } = search;
-  const activeFeed = effectiveSearch ? search : messages;
+  const mailboxes = useInfiniteQuery({
+    ...allMailboxesQuery(client, queryClient, mailboxIds, effectiveSearch),
+    enabled: all,
+  });
+  const activeFeed = all ? mailboxes : effectiveSearch ? search : messages;
+  const { refetch: refetchList } = activeFeed;
   const currentFolder = folders.data?.find((folder) => folder.path === selection.folder);
-  const folderName = currentFolder ? folderLabel(currentFolder) : selection.folder;
+  const folderRole = all ? "inbox" : currentFolder?.role;
+  const folderName = all ? ALL_MAILBOXES_LABEL : currentFolder ? folderLabel(currentFolder) : selection.folder;
+  const ownFeed = effectiveSearch ? search : messages;
   const list: MessageSummary[] = useMemo(
-    () => activeFeed.data?.pages.flatMap((page) => page.messages) ?? [],
-    [activeFeed.data],
+    () => ownFeed.data?.pages.flatMap((page) => page.messages) ?? [],
+    [ownFeed.data],
   );
-  const threading = preferences.groupThreads && currentFolder?.role !== "drafts";
+  const threading = preferences.groupThreads && folderRole !== "drafts";
+  const merged = useMemo(
+    () => (all ? mergeMailboxes(mailboxes.data?.pages ?? [], mailboxIds, threading) : null),
+    [all, mailboxes.data, mailboxIds, threading],
+  );
   const rows: readonly Thread[] = useMemo(
-    () => (threading ? groupThreads(list) : list.map((item) => ({ latest: item, messages: [item] }))),
-    [list, threading],
+    () =>
+      merged?.threads ?? (threading ? groupThreads(list) : list.map((item) => ({ latest: item, messages: [item] }))),
+    [list, merged, threading],
   );
   const groups = useMemo(
-    () => groupList(rows, preferences.listGrouping, currentFolder?.role),
-    [rows, preferences.listGrouping, currentFolder?.role],
+    () => groupList(rows, preferences.listGrouping, folderRole),
+    [rows, preferences.listGrouping, folderRole],
   );
+  const names = useMemo(() => mailboxNames(accounts.data ?? NO_ACCOUNTS), [accounts.data]);
+  const emailOf = (id: string): string | undefined => accounts.data?.find((item) => item.id === id)?.email;
+  const mailboxOf = (row: number) => {
+    const id = mailboxIds[rowSource(row).mailbox];
+    const email = id && emailOf(id);
+    return email ? { name: names.get(id) ?? email, email } : undefined;
+  };
+  /** Foldery skrzynki, z której są te wiersze; wiersze z kilku skrzynek nie mają wspólnych folderów. */
+  const foldersOf = (threads: readonly Thread[]): readonly Folder[] => {
+    const [from, ...others] = new Set(threads.map(({ latest }) => mailboxIds[rowSource(latest.uid).mailbox]));
+    return from && !others.length ? foldersIn(from) : NO_FOLDERS;
+  };
 
-  const rowOfUid = (uid: number): Thread | undefined =>
-    rows.find((row) => row.latest.uid === uid || row.messages.some((item) => item.uid === uid));
+  const rowAt = (number: number): Thread | undefined =>
+    rows.find((row) => row.latest.uid === number || row.messages.some((item) => item.uid === number));
 
   const submitSearch = useCallback(() => {
     const normalized = normalizeSearch(searchInput);
     if (!normalized) return;
-    if (normalized === activeSearch) void refetchSearch();
+    if (normalized === activeSearch) void refetchList();
     else setActiveSearch(normalized);
-  }, [activeSearch, refetchSearch, searchInput]);
+  }, [activeSearch, refetchList, searchInput]);
 
-  const messageQuery = (uid: number | null, folder = selection.folder) =>
+  const messageQuery = (from: string | null, folder: string, uid: number | null) =>
     queryOptions({
-      queryKey: ["message", activeId, folder, uid],
-      queryFn: () => client.mail.message(activeId!, folder, uid!),
+      queryKey: ["message", from, folder, uid],
+      queryFn: () => client.mail.message(from!, folder, uid!),
       staleTime: 5 * 60_000,
       retry: (count, error) => !(error instanceof ApiError && error.code === "NOT_FOUND") && count < 1,
     });
   const message = useQuery({
-    ...messageQuery(selection.uid),
+    ...messageQuery(activeId, selection.folder, selection.uid),
     enabled: Boolean(activeId && selection.uid && allowRead),
   });
 
   // Otwarta wersja robocza mogła zostać zastąpiona nowszym UID: wracamy do listy bez komunikatu błędu
   const messageNotFound = message.error instanceof ApiError && message.error.code === "NOT_FOUND";
   const openUid = messageNotFound ? null : selection.uid;
-  const selectedRow = openUid !== null ? rowOfUid(openUid) : undefined;
-  const selectedRowUid = selectedRow ? selectedRow.latest.uid : openUid;
+  const openRow = openUid !== null && activeId ? rowOf(activeId, openUid) : null;
+  const selectedRow = openRow !== null ? rowAt(openRow) : undefined;
+  const selectedRowUid = selectedRow ? selectedRow.latest.uid : openRow;
+  /** Otwarta rozmowa z numerami wiadomości z jej skrzynki, dla czytnika i okna pisania. */
+  const openedThread = useMemo(() => selectedRow && threadInMailbox(selectedRow), [selectedRow]);
 
   const refreshLists = useCallback(async () => {
+    if (all) {
+      // Najpierw foldery: po nich widać, czy skrzynka z odrzuconym hasłem już działa
+      await queryClient.invalidateQueries({ queryKey: ["folders"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["messages"] }),
+        queryClient.invalidateQueries({ queryKey: ["thread"] }),
+      ]);
+      return;
+    }
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["folders", activeId] }),
       queryClient.invalidateQueries({ queryKey: ["messages", activeId] }),
       queryClient.invalidateQueries({ queryKey: ["thread", activeId] }),
     ]);
-  }, [activeId, queryClient]);
+  }, [activeId, all, queryClient]);
 
   /** Lista, której dotyczy zaznaczenie i zwinięte grupy; zmiana widoku czyści oba stany. */
-  const listKey = JSON.stringify([activeId, selection.folder, activeSearch, filter, preferences.listGrouping]);
+  const listKey = JSON.stringify([all, mailboxIds, selection.folder, activeSearch, filter, preferences.listGrouping]);
   const [checkedIn, setCheckedIn] = useState({
     listKey,
-    accountId: activeId,
+    mailboxIds,
     folder: selection.folder,
-    uids: NOTHING_CHECKED,
+    rows: NOTHING_CHECKED,
   });
-  const checked = checkedIn.listKey === listKey ? checkedIn.uids : NOTHING_CHECKED;
+  const checked = checkedIn.listKey === listKey ? checkedIn.rows : NOTHING_CHECKED;
   const checkedRows = rows.filter((row) => row.messages.some(({ uid }) => checked.has(uid)));
-  const setChecked = (uids: Iterable<number>) =>
-    setCheckedIn({ listKey, accountId: activeId, folder: selection.folder, uids: new Set(uids) });
+  const setChecked = (numbers: Iterable<number>) =>
+    setCheckedIn({ listKey, mailboxIds, folder: selection.folder, rows: new Set(numbers) });
   const [collapsedIn, setCollapsedIn] = useState({ listKey, ids: NOTHING_COLLAPSED });
   const collapsed = collapsedIn.listKey === listKey ? collapsedIn.ids : NOTHING_COLLAPSED;
   const toggleGroup = (id: string) =>
@@ -348,41 +422,48 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     }
   }, []);
 
-  const actions = useMessageActions(
-    activeId,
-    selection.folder,
-    folders.data ?? NO_FOLDERS,
-    (uids, targetAccountId, targetFolder) => {
-      if (activeIdRef.current !== targetAccountId) return;
-      const taken = new Set(uids);
-      setSelection((current) =>
-        current.folder === targetFolder && current.uid && taken.has(current.uid) ? { ...current, uid: null } : current,
-      );
+  const actions = useMessageActions({
+    accountIds: mailboxIds,
+    folder: selection.folder,
+    foldersIn,
+    emailOf,
+    onTaken: (uids, from, folder) => {
+      if (activeIdRef.current === from) {
+        setSelection((current) =>
+          current.folder === folder && current.uid && uids.includes(current.uid) ? { ...current, uid: null } : current,
+        );
+      }
       setCheckedIn((current) => {
-        if (current.accountId !== targetAccountId || current.folder !== targetFolder) return current;
-        return { ...current, uids: new Set([...current.uids].filter((uid) => !taken.has(uid))) };
+        const mailbox = current.mailboxIds.indexOf(from);
+        if (mailbox < 0 || current.folder !== folder) return current;
+        const taken = new Set(uids.map((uid) => rowNumber(mailbox, uid)));
+        return { ...current, rows: new Set([...current.rows].filter((row) => !taken.has(row))) };
       });
     },
-  );
-  const setFlags = (uids: readonly number[], flags: { seen?: boolean; flagged?: boolean }) => {
+  });
+  const setFlags = (numbers: readonly number[], flags: { seen?: boolean; flagged?: boolean }) => {
     if (flags.seen !== undefined) cancelPendingRead();
-    actions.setFlags(uids, flags);
+    actions.setFlags(numbers, flags);
   };
   // Przekazujemy osobny obiekt do listy i palety, żeby `actions.asked` i `actions.archive` pozostały poza refem
   const menuActions = { ...actions, setFlags };
 
-  const openMessage = (uid: number) => {
+  const openMessage = (number: number) => {
+    const { mailbox, uid } = rowSource(number);
+    const from = mailboxIds[mailbox];
+    if (!from) return;
     setRemoteImagesKey(null);
+    if (all) setAccountId(from);
     setSelection((current) => ({ ...current, uid }));
-    const row = rowOfUid(uid);
-    checkedFrom.current = row?.latest.uid ?? uid;
+    const row = rowAt(number);
+    checkedFrom.current = row?.latest.uid ?? number;
     // Razem z wiadomością, a nie po niej, żeby rozmowa nie dochodziła z opóźnieniem
-    if (activeId && threading && row && mayHaveThread(row.latest, row)) {
-      void queryClient.prefetchQuery(threadQuery(client, activeId, selection.folder, uid));
+    if (threading && row && mayHaveThread(row.latest, row)) {
+      void queryClient.prefetchQuery(threadQuery(client, from, selection.folder, uid));
     }
   };
-  const check = (uid: number, range = false) => {
-    const target = rowOfUid(uid);
+  const check = (number: number, range = false) => {
+    const target = rowAt(number);
     if (!target) return;
     const from = range ? visibleRows.findIndex((row) => row.latest.uid === checkedFrom.current) : -1;
     checkedFrom.current = target.latest.uid;
@@ -406,20 +487,20 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   const printOpened =
     platform === "web" && opened ? () => void printMessage(opened, { remoteImages: openedRemoteImages }) : undefined;
   const onMessageOpened = useEffectEvent(() => {
-    if (!opened) return;
-    const unreadUids = new Set<number>();
-    if (!opened.seen) unreadUids.add(opened.uid);
+    if (!opened || openRow === null) return;
+    const unread = new Set<number>();
+    if (!opened.seen) unread.add(openRow);
     for (const item of selectedRow?.messages ?? []) {
-      if (!item.seen) unreadUids.add(item.uid);
+      if (!item.seen) unread.add(item.uid);
     }
-    if (unreadUids.size === 0) return;
-    const uids = [...unreadUids];
+    if (unread.size === 0) return;
+    const numbers = [...unread];
     if (preferences.markRead === "instant") {
-      actions.setFlags(uids, { seen: true });
+      actions.setFlags(numbers, { seen: true });
     } else if (preferences.markRead === "delayed") {
       pendingReadTimer.current = setTimeout(() => {
         pendingReadTimer.current = null;
-        if (readPreferences().markRead === "delayed") actions.setFlags(uids, { seen: true });
+        if (readPreferences().markRead === "delayed") actions.setFlags(numbers, { seen: true });
       }, MARK_READ_DELAY_MS);
     }
   });
@@ -451,10 +532,10 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
         ? {
             accountId: activeId,
             folder: selection.folder,
-            uids: [openUid, ...(selectedRow?.messages.map(({ uid }) => uid) ?? [])],
+            uids: [openUid, ...(openedThread?.messages.map(({ uid }) => uid) ?? [])],
           }
         : null,
-    [activeId, openUid, selectedRow, selection.folder],
+    [activeId, openUid, openedThread, selection.folder],
   );
   const writing = useWriting(reading);
   /** Miejsce pod otwartą wiadomością; `null`, gdy czytnika nie ma na ekranie, np. w „Ustawieniach”. */
@@ -465,59 +546,70 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     if (account) openWriting({ accountId: account.id, draft: richNew(account, start) });
   };
 
-  const replyArchiveSource = (uid: number, folder: string): ArchiveSource | undefined => {
-    if (!activeId) return undefined;
-    const role = folders.data?.find(({ path }) => path === folder)?.role;
+  const replyArchiveSource = (from: string, folder: string, uid: number): ArchiveSource | undefined => {
+    const role = foldersIn(from).find(({ path }) => path === folder)?.role;
     // Jak „Archiwizuj” w czytniku (serwer tworzy Archive przy pierwszym użyciu), dodatkowo bez Wysłanych
     if (role === "archive" || role === "all" || role === "drafts" || role === "sent") return undefined;
-    const uids = folder === selection.folder ? (rowOfUid(uid)?.messages.map((item) => item.uid) ?? [uid]) : [uid];
-    return uids.length ? { accountId: activeId, folder, uids } : undefined;
+    const row = folder === selection.folder ? rowAt(rowOf(from, uid)) : undefined;
+    return { accountId: from, folder, uids: row ? threadInMailbox(row).messages.map((item) => item.uid) : [uid] };
   };
 
   /** Pobiera wiadomość, jeśli nie jest otwarta, i zaczyna z niej pisać. */
   const writeFrom = async (
-    uid: number,
+    from: string,
     folder: string,
+    uid: number,
     start: (message: Message) => Draft,
-    from?: Pick<ReturnedMessage, "source" | "origin">,
+    origin?: Pick<ReturnedMessage, "source" | "origin">,
   ) => {
-    const query = messageQuery(uid, folder);
+    const query = messageQuery(from, folder, uid);
     try {
       const draft = start(queryClient.getQueryData(query.queryKey) ?? (await queryClient.fetchQuery(query)));
-      if (activeId) openWriting({ accountId: activeId, draft, ...from });
+      openWriting({ accountId: from, draft, ...origin });
     } catch (error) {
       toast({ tone: "danger", title: "Nie udało się otworzyć wiadomości", description: errorMessage(error) });
     }
   };
-  const respond = (kind: ReplyOrigin["kind"], uid: number, folder: string) => {
-    if (!account) return;
+  /** Odpowiedź i przekazanie wychodzą ze skrzynki, do której przyszła wiadomość. */
+  const respond = (kind: ReplyOrigin["kind"], from: string, folder: string, uid: number) => {
+    const own = accounts.data?.find(({ id }) => id === from);
+    if (!own) return;
     // Odpowiedź na inną wiadomość niż otwarta, np. z menu na liście, ma własne okno
-    const beside = reading !== null && (folder !== reading.folder || reading.uids.includes(uid));
+    const beside =
+      reading !== null && from === reading.accountId && (folder !== reading.folder || reading.uids.includes(uid));
     const origin: ReplyOrigin = {
       kind,
       folder,
       uid,
       opened: beside ? { folder: reading.folder, uid: reading.uids[0]! } : undefined,
     };
-    if (writing.resumeReply(account.id, origin)) return;
+    if (writing.resumeReply(from, origin)) return;
     void writeFrom(
-      uid,
+      from,
       folder,
+      uid,
       (message) =>
-        kind === "forward" ? richForward(message, folder, account) : richReply(message, account, kind === "replyAll"),
-      { origin, source: kind === "forward" ? undefined : replyArchiveSource(uid, folder) },
+        kind === "forward" ? richForward(message, folder, own) : richReply(message, own, kind === "replyAll"),
+      { origin, source: kind === "forward" ? undefined : replyArchiveSource(from, folder, uid) },
     );
+  };
+  const respondToRow = (kind: ReplyOrigin["kind"], number: number) => {
+    const { mailbox, uid } = rowSource(number);
+    const from = mailboxIds[mailbox];
+    if (from) respond(kind, from, selection.folder, uid);
   };
   const write: WriteActions | undefined =
     allowSend && account
       ? {
-          onReply: (uid, folder = selection.folder) => respond("reply", uid, folder),
-          onReplyAll: (uid, folder = selection.folder) => respond("replyAll", uid, folder),
-          onForward: (uid, folder = selection.folder) => respond("forward", uid, folder),
-          onContinueDraft: (uid) => {
+          onReply: (number) => respondToRow("reply", number),
+          onReplyAll: (number) => respondToRow("replyAll", number),
+          onForward: (number) => respondToRow("forward", number),
+          onContinueDraft: (number) => {
             const { folder } = selection;
-            if (writing.resumeDraft(account.id, { folder, uid })) return;
-            void writeFrom(uid, folder, (source) => draftFromMessage(source, folder));
+            const { mailbox, uid } = rowSource(number);
+            const from = mailboxIds[mailbox];
+            if (!from || writing.resumeDraft(from, { folder, uid })) return;
+            void writeFrom(from, folder, uid, (source) => draftFromMessage(source, folder));
           },
         }
       : undefined;
@@ -540,6 +632,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   const openAccount = useCallback(
     (id: string) => {
       setRemoteImagesKey(null);
+      setAllWanted(false);
       setAccountId(id);
       setSelection(INBOX);
       setFilter("all");
@@ -548,7 +641,29 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     [clearSearch],
   );
 
+  /** Wybór z menu, paska albo palety zostaje na następny raz. */
+  const chooseAccount = (id: string) => {
+    openAccount(id);
+    changePreferences({ allMailboxes: false });
+    openHash(VIEW_HASHES.mail);
+  };
+  const chooseAll = () => {
+    if (all) closeMessage();
+    else {
+      // W tym czasie listę mogły zmienić działania w pojedynczych skrzynkach
+      void queryClient.invalidateQueries({ queryKey: ["messages", ALL_MAILBOXES], refetchType: "none" });
+      setAllWanted(true);
+      showFolder(INBOX_PATH);
+    }
+    changePreferences({ allMailboxes: true });
+    openHash(VIEW_HASHES.mail);
+  };
+
   const openFolder = (path: string, uid: number | null = null) => {
+    setAllWanted(false);
+    showFolder(path, uid);
+  };
+  const showFolder = (path: string, uid: number | null = null) => {
     setRemoteImagesKey(null);
     setSelection({ folder: path, uid });
     setFilter("all");
@@ -568,11 +683,12 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   useNewMail({
     accounts: accounts.data ?? NO_ACCOUNTS,
     activeId,
+    allIds: all ? mailboxIds : null,
     folder: selection.folder,
     enabled: allowRead,
     onOpen: (target: NewMailTarget) => {
       setAccountId(target.accountId);
-      openFolder(target.folder, target.uid);
+      showFolder(target.folder, target.uid);
     },
   });
 
@@ -583,10 +699,15 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
 
   useSettingsHotkeys();
 
+  /** Otwarta rozmowa jako wiersz listy, także gdy samej listy z nią jeszcze nie ma. */
+  const unlisted = opened && openRow !== null ? { ...opened, uid: openRow } : undefined;
+  const openedRow: Thread | undefined =
+    opened && (selectedRow ?? (unlisted && { latest: unlisted, messages: [unlisted] }));
+
   /** Wiersze (rozmowy), których dotyczy skrót: zaznaczone, otwarty albo ten, na którym stoi klawiatura. */
   const shortcutTargets = (): readonly Thread[] => {
     if (checkedRows.length) return checkedRows;
-    if (opened) return [selectedRow ?? { latest: opened, messages: [opened] }];
+    if (openedRow) return [openedRow];
     const focused = messageAt(document.activeElement);
     return focused !== null ? rows.filter((row) => row.latest.uid === focused) : [];
   };
@@ -601,7 +722,8 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     const targets = allowRead ? shortcutTargets() : [];
     const uids = targets.flatMap((row) => row.messages.map(({ uid }) => uid));
     const { archive } = actions;
-    const junk = folders.data?.find(({ role }) => role === "junk");
+    const targetFolders = foldersOf(targets);
+    const junk = targetFolders.find(({ role }) => role === "junk");
     switch (key) {
       case "j":
       case "k":
@@ -613,14 +735,14 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
       case "r":
       case "a":
       case "f":
-        if (!write || !opened || opened.draft) return false;
+        if (!write || !opened || openRow === null || opened.draft) return false;
         (key === "r"
           ? preferences.defaultReply === "all"
             ? write.onReplyAll
             : write.onReply
           : key === "a"
             ? write.onReplyAll
-            : write.onForward)(opened.uid);
+            : write.onForward)(openRow);
         return true;
       case "s": {
         const allStarred = targets.every((row) => row.messages.some(({ flagged }) => flagged));
@@ -639,8 +761,8 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
         archive?.(uids);
         return Boolean(archive && uids.length);
       case "v":
-        if (allowRead && (checkedRows.length || opened)) setMoving(true);
-        else return false;
+        if (!(checkedRows.length || opened) || !moveTargets(targetFolders, selection.folder).length) return false;
+        setMoving(true);
         return true;
       case "!":
         if (junk) actions.move(uids, junk.path);
@@ -699,22 +821,16 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
         {account ? (
           <>
             <span aria-hidden>·</span>
-            <span className="text-accent">{account.email}</span>
+            <span className="text-accent">{all ? ALL_MAILBOXES_LABEL : account.email}</span>
           </>
         ) : null}
       </TitleBar>
     ) : undefined;
 
   let content: ReactNode;
-  const openedThreadUids = selectedRow ? selectedRow.messages.map(({ uid }) => uid) : opened ? [opened.uid] : [];
+  const openedNumbers = openedRow?.messages.map(({ uid }) => uid) ?? [];
   const commandThreads: readonly Thread[] =
-    view !== "mail"
-      ? []
-      : checkedRows.length
-        ? checkedRows
-        : opened
-          ? [selectedRow ?? { latest: opened, messages: [opened] }]
-          : [];
+    view !== "mail" ? [] : checkedRows.length ? checkedRows : openedRow ? [openedRow] : [];
   if (view === "settings") {
     content = (
       <SettingsView
@@ -807,7 +923,11 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
           <MessageList
             folder={selection.folder}
             folderName={folderName}
-            folders={folders.data ?? NO_FOLDERS}
+            folderRole={folderRole}
+            foldersOf={foldersOf}
+            mailboxOf={all ? mailboxOf : undefined}
+            failed={merged?.failed.map(({ accountId: id, error }) => ({ email: emailOf(id) ?? "", error })) ?? []}
+            searchPlaceholder={all ? ALL_MAILBOXES_SEARCH : searchPlaceholder(folderName)}
             allowRead={allowRead}
             readingPane={preferences.readingPane}
             filter={filter}
@@ -821,7 +941,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
             selectedUid={selectedRowUid}
             checked={checked}
             threads={rows}
-            total={activeFeed.data?.pages[0]?.total}
+            total={merged ? merged.total : ownFeed.data?.pages[0]?.total}
             isPending={activeFeed.isPending}
             isFetching={activeFeed.isFetching}
             error={activeFeed.error}
@@ -837,8 +957,8 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
             write={write}
             moving={moving && checkedRows.length > 0}
             onMovingChange={setMoving}
-            onSelect={(uid) => {
-              openMessage(uid);
+            onSelect={(number) => {
+              openMessage(number);
               setChecked(NOTHING_CHECKED);
             }}
             onCheck={check}
@@ -853,7 +973,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
             readingPane={preferences.readingPane}
             defaultReply={preferences.defaultReply}
             groupThreads={threading}
-            threadGroup={selectedRow}
+            threadGroup={openedThread}
             accountId={activeId ?? ""}
             folder={selection.folder}
             folders={folders.data ?? NO_FOLDERS}
@@ -863,27 +983,28 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
             remoteImages={openedRemoteImages}
             onShowRemoteImages={() => setRemoteImagesKey(openedKey)}
             write={
-              write
+              write && activeId
                 ? {
-                    onReply: (uid, folder) => write.onReply(uid, folder),
-                    onReplyAll: (uid, folder) => write.onReplyAll(uid, folder),
-                    onForward: (uid, folder) => write.onForward(uid, folder),
+                    onReply: (uid, folder) => respond("reply", activeId, folder, uid),
+                    onReplyAll: (uid, folder) => respond("replyAll", activeId, folder, uid),
+                    onForward: (uid, folder) => respond("forward", activeId, folder, uid),
                   }
                 : undefined
             }
             actions={{
               onBack: closeMessage,
-              onContinueDraft: write && (() => opened && write.onContinueDraft(opened.uid)),
-              onReply: () => opened && write?.onReply(opened.uid),
-              onReplyAll: () => opened && write?.onReplyAll(opened.uid),
-              onForward: () => opened && write?.onForward(opened.uid),
-              onToggleFlag: () => opened && actions.setFlags([opened.uid], { flagged: !opened.flagged }),
-              onToggleSeen: () => opened && setFlags([opened.uid], { seen: !opened.seen }),
-              onArchive: actions.archive && (() => opened && actions.archive?.(openedThreadUids)),
-              onMove: (to) => opened && actions.move(openedThreadUids, to),
+              onContinueDraft: write && (() => openRow !== null && write.onContinueDraft(openRow)),
+              onReply: () => openRow !== null && write?.onReply(openRow),
+              onReplyAll: () => openRow !== null && write?.onReplyAll(openRow),
+              onForward: () => openRow !== null && write?.onForward(openRow),
+              onToggleFlag: () =>
+                opened && openRow !== null && actions.setFlags([openRow], { flagged: !opened.flagged }),
+              onToggleSeen: () => opened && openRow !== null && setFlags([openRow], { seen: !opened.seen }),
+              onArchive: actions.archive && (() => actions.archive?.(openedNumbers)),
+              onMove: (to) => actions.move(openedNumbers, to),
               moving: moving && checkedRows.length === 0,
               onMovingChange: setMoving,
-              onDelete: () => opened && actions.remove(openedThreadUids),
+              onDelete: () => actions.remove(openedNumbers),
               onPrint: printOpened,
               onMailto: allowSend ? (href) => startNew(draftFromMailto(href)) : undefined,
             }}
@@ -902,14 +1023,13 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
         busy={busy}
         accounts={accounts.data ?? []}
         account={account}
+        unread={allUnread}
         folders={folders}
         folder={selection.folder}
         allowRead={allowRead}
         allowManageMailboxes={allowManageMailboxes}
-        onOpenAccount={(id) => {
-          openAccount(id);
-          openHash(VIEW_HASHES.mail);
-        }}
+        onOpenAccount={chooseAccount}
+        onOpenAll={hasAll ? chooseAll : undefined}
         onOpenFolder={(path) => openFolder(path)}
         folderActions={folderActions}
         onDropMessages={({ folder, uids }, to) => {
@@ -954,8 +1074,10 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
         onOpenChange={palette.onOpenChange}
         accounts={accounts.data ?? NO_ACCOUNTS}
         accountId={activeId}
+        all={all}
         folder={selection.folder}
         folders={folders.data ?? NO_FOLDERS}
+        threadFolders={foldersOf(commandThreads)}
         threads={commandThreads}
         hasChecked={checkedRows.length > 0}
         actions={menuActions}
@@ -974,10 +1096,8 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
         onRefresh={() => void refreshLists()}
         onNewFolder={() => folderActions.ask({ kind: "create", parent: null })}
         onOpenFolder={(path) => openFolder(path)}
-        onOpenAccount={(id) => {
-          openAccount(id);
-          openHash(VIEW_HASHES.mail);
-        }}
+        onOpenAccount={chooseAccount}
+        onOpenAll={hasAll ? chooseAll : undefined}
         onShowShortcuts={() => setHelpOpen(true)}
       />
       <FolderDialogs folders={folders.data ?? NO_FOLDERS} actions={folderActions} />

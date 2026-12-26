@@ -2,17 +2,28 @@
 
 import {
   canArchiveFrom,
+  changeMailboxes,
   changePages,
   errorMessage,
   folderLabel,
   movedLabel,
   removedLabel,
   removesPermanently,
+  rowsByMailbox,
+  rowSource,
+  type MailboxesPage,
 } from "@aven/client/display";
 import { MAX_BATCH, type BatchAction, type Folder, type Message, type MessagePage } from "@aven/contracts";
 import { useToast } from "@monorise-team/ui";
-import { useMutation, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQueryClient,
+  type InfiniteData,
+  type QueryClient,
+  type QueryState,
+} from "@tanstack/react-query";
 import { useState } from "react";
+import { ALL_MAILBOXES } from "./all-mailboxes.js";
 import { useMailClient } from "./context.js";
 
 export interface ArchiveTarget {
@@ -30,17 +41,20 @@ interface Change {
   undoing?: boolean;
   /** Archiwizacja zaraz po udanym wysłaniu odpowiedzi: jeden komunikat zamiast dwóch. */
   afterSend?: { subject?: string };
+  /** Adres skrzynki do komunikatu, gdy jedno kliknięcie zmieniło wiadomości w kilku skrzynkach. */
+  mailbox?: string;
 }
 
 const CHANGE_MESSAGES = ["change-messages"];
 
-/** Ile działań na wiadomościach tej skrzynki jeszcze trwa (odpowiedź może archiwizować inną niż otwarta). */
-export const changesInProgress = (queryClient: QueryClient, accountId: string): number =>
+/** Ile działań na wiadomościach tej skrzynki (bez niej: wszystkich) jeszcze trwa; odpowiedź może archiwizować inną. */
+export const changesInProgress = (queryClient: QueryClient, accountId?: string): number =>
   queryClient.isMutating({
     mutationKey: CHANGE_MESSAGES,
-    predicate: ({ state }) => (state.variables as Change | undefined)?.accountId === accountId,
+    predicate: ({ state }) => !accountId || (state.variables as Change | undefined)?.accountId === accountId,
   });
 
+/** Wiadomości podajemy numerami wierszy listy (`rowNumber`), a przy jednej skrzynce to po prostu ich UID. */
 export interface MessageActions {
   setFlags: (uids: readonly number[], flags: { seen?: boolean; flagged?: boolean }) => void;
   move: (uids: readonly number[], to: string) => void;
@@ -56,16 +70,24 @@ export interface MessageActions {
   cancelRemoval: () => void;
 }
 
-/**
- * Działania na wiadomościach otwartego folderu. Lista zmienia się od razu, a po błędzie wraca do poprzedniego stanu.
- * `onTaken` dostaje wiadomości, które znikają z folderu, zanim odpowie serwer poczty.
- */
-export function useMessageActions(
-  accountId: string | null,
-  folder: string,
-  folders: readonly Folder[],
-  onTaken: (uids: readonly number[], targetAccountId: string, targetFolder: string) => void,
-): MessageActions {
+export interface MessageActionsOptions {
+  /** Skrzynki na liście, w kolejności z numerów wierszy. */
+  accountIds: readonly string[];
+  folder: string;
+  foldersIn: (accountId: string) => readonly Folder[];
+  emailOf: (accountId: string) => string | undefined;
+  /** Dostaje wiadomości (UID), które znikają z folderu, zanim odpowie serwer poczty. */
+  onTaken: (uids: readonly number[], accountId: string, folder: string) => void;
+}
+
+/** Działania na wiadomościach z listy. Lista zmienia się od razu, a po błędzie wraca do poprzedniego stanu. */
+export function useMessageActions({
+  accountIds,
+  folder,
+  foldersIn,
+  emailOf,
+  onTaken,
+}: MessageActionsOptions): MessageActions {
   const { client } = useMailClient();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -87,12 +109,16 @@ export function useMessageActions(
       return { moved, permanently };
     },
     onMutate: async ({ accountId: targetAccountId, folder: from, uids, action }) => {
-      const queryKey = ["messages", targetAccountId, from];
-      await queryClient.cancelQueries({ queryKey });
-      const before = queryClient.getQueriesData<InfiniteData<MessagePage>>({ queryKey });
+      const own = { queryKey: ["messages", targetAccountId, from] };
+      const shared = { queryKey: ["messages", ALL_MAILBOXES, from] };
+      await Promise.all([queryClient.cancelQueries(own), queryClient.cancelQueries(shared)]);
+      const before = [...queryClient.getQueriesData(own), ...queryClient.getQueriesData(shared)];
       const changed = new Set(uids);
-      queryClient.setQueriesData<InfiniteData<MessagePage>>({ queryKey }, (data) =>
+      queryClient.setQueriesData<InfiniteData<MessagePage>>(own, (data) =>
         data ? { ...data, pages: changePages(data.pages, changed, action) } : data,
+      );
+      queryClient.setQueriesData<InfiniteData<MailboxesPage>>(shared, (data) =>
+        data ? { ...data, pages: changeMailboxes(data.pages, targetAccountId, changed, action) } : data,
       );
       if (action.type === "flags") {
         const { seen, flagged } = action;
@@ -105,7 +131,7 @@ export function useMessageActions(
       }
       return { before };
     },
-    onError: (error, { accountId: targetAccountId, uids, action, folder: from, afterSend }, context) => {
+    onError: (error, { accountId: targetAccountId, uids, action, folder: from, afterSend, mailbox }, context) => {
       for (const [queryKey, data] of context?.before ?? []) queryClient.setQueryData(queryKey, data);
       if (action.type === "flags") {
         for (const uid of uids) {
@@ -119,12 +145,16 @@ export function useMessageActions(
           description: "Nie udało się przenieść rozmowy do Archiwum",
         });
       } else {
-        toast({ tone: "danger", title: "Nie udało się zmienić wiadomości", description: errorMessage(error) });
+        toast({
+          tone: "danger",
+          title: `Nie udało się zmienić wiadomości${mailbox ? ` w skrzynce ${mailbox}` : ""}`,
+          description: errorMessage(error),
+        });
       }
     },
     onSuccess: (
       { moved, permanently },
-      { accountId: targetAccountId, folder: from, uids, action, undoing, afterSend },
+      { accountId: targetAccountId, folder: from, uids, action, undoing, afterSend, mailbox },
     ) => {
       if (action.type === "flags") return;
       if (afterSend) {
@@ -152,12 +182,13 @@ export function useMessageActions(
         return;
       }
       if (undoing) toast({ title: "Cofnięto" });
-      else if (permanently) toast({ title: removedLabel(uids.length) });
+      else if (permanently) toast({ title: removedLabel(uids.length), description: mailbox });
       else if (moved.folder) {
         const { folder: to, uids: movedUids } = moved;
-        const target = folders.find(({ path }) => path === to);
+        const target = foldersIn(targetAccountId).find(({ path }) => path === to);
         toast({
           title: movedLabel(uids.length, target ? folderLabel(target) : to),
+          description: mailbox,
           duration: 8000,
           progress: true,
           // Bez nowych numerów z serwera poczty nie wiadomo, które wiadomości przenieść z powrotem
@@ -182,29 +213,38 @@ export function useMessageActions(
       // Odświeżenie w trakcie następnego działania na chwilę cofnęłoby jego skutek na liście
       if (changesInProgress(queryClient, targetAccountId) > 1) return;
       const flagsOnly = action.type === "flags" && !error;
+      // Same znaczniki są już na liście, ale działanie mogło przerwać jej pobieranie (`cancelQueries`)
+      const lists = {
+        predicate: ({ state }: { state: QueryState }) => !flagsOnly || state.isInvalidated || state.data === undefined,
+      };
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["folders", targetAccountId] }),
-        flagsOnly ? null : queryClient.invalidateQueries({ queryKey: ["messages", targetAccountId] }),
+        queryClient.invalidateQueries({ queryKey: ["messages", targetAccountId], ...lists }),
+        // Wspólną listę odświeża ostatnie z działań we wszystkich skrzynkach
+        changesInProgress(queryClient) > 1
+          ? null
+          : queryClient.invalidateQueries({ queryKey: ["messages", ALL_MAILBOXES], ...lists }),
         flagsOnly ? null : queryClient.invalidateQueries({ queryKey: ["thread", targetAccountId] }),
       ]);
     },
   });
 
-  const take = (uids: readonly number[], action: BatchAction) => {
-    if (!accountId || !uids.length) return;
-    onTaken(uids, accountId, folder);
-    mutate({ accountId, folder, uids, action });
+  const change = (rows: readonly number[], action: BatchAction) => {
+    const parts = rowsByMailbox(rows, accountIds);
+    for (const { accountId, uids } of parts) {
+      if (action.type !== "flags") onTaken(uids, accountId, folder);
+      mutate({ accountId, folder, uids, action, mailbox: parts.length > 1 ? emailOf(accountId) : undefined });
+    }
   };
-  const role = folders.find(({ path }) => path === folder)?.role;
+  // Na wspólnej liście są same Odebrane, więc rola jest w każdej skrzynce ta sama
+  const role = accountIds[0] ? foldersIn(accountIds[0]).find(({ path }) => path === folder)?.role : undefined;
 
   return {
-    setFlags: (uids, flags) => {
-      if (accountId && uids.length) mutate({ accountId, folder, uids, action: { type: "flags", ...flags } });
+    setFlags: (rows, flags) => change(rows, { type: "flags", ...flags }),
+    move: (rows, to) => {
+      if (to !== folder) change(rows, { type: "move", to });
     },
-    move: (uids, to) => {
-      if (to !== folder) take(uids, { type: "move", to });
-    },
-    archive: canArchiveFrom(role) ? (uids) => take(uids, { type: "archive" }) : undefined,
+    archive: canArchiveFrom(role) ? (rows) => change(rows, { type: "archive" }) : undefined,
     archiveAfterSend: async (target, subject) => {
       if (!target.uids.length) {
         toast({ tone: "success", title: "Wysłano", description: subject || undefined });
@@ -219,13 +259,20 @@ export function useMessageActions(
         afterSend: { subject },
       }).catch(() => undefined);
     },
-    remove: (uids) => {
-      if (removesPermanently(folders, folder)) setAsked(uids.length ? uids : null);
-      else take(uids, { type: "delete" });
+    remove: (rows) => {
+      const forever = rows.filter((row) => {
+        const accountId = accountIds[rowSource(row).mailbox];
+        return accountId !== undefined && removesPermanently(foldersIn(accountId), folder);
+      });
+      setAsked(forever.length ? forever : null);
+      change(
+        rows.filter((row) => !forever.includes(row)),
+        { type: "delete" },
+      );
     },
     asked,
     confirmRemoval: () => {
-      if (asked) take(asked, { type: "delete" });
+      if (asked) change(asked, { type: "delete" });
       setAsked(null);
     },
     cancelRemoval: () => setAsked(null),

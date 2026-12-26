@@ -1,6 +1,6 @@
 "use client";
 
-import { errorMessage, folderTree, moveTargets } from "@aven/client/display";
+import { ALL_MAILBOXES_LABEL, errorMessage, folderTree, moveTargets } from "@aven/client/display";
 import type { Folder, MailAccount, Me } from "@aven/contracts";
 import {
   Avatar,
@@ -12,6 +12,7 @@ import {
   MenuLabel,
   MenuSeparator,
   MenuTrigger,
+  SidebarItem,
   SidebarNav,
   SidebarSection,
   SidebarShell,
@@ -20,11 +21,12 @@ import {
   cn,
   useSidebar,
 } from "@monorise-team/ui";
-import { ChevronsUpDown, PenSquare, Plus } from "lucide-react";
+import { ChevronsUpDown, Mails, PenSquare, Plus } from "lucide-react";
 import type { FolderActions } from "../lib/folder-actions.js";
 import type { DraggedMessages } from "../lib/message-drag.js";
 import type { AppView } from "../lib/views.js";
 import { AppSidebarFooter, AppSidebarHeader } from "./AppSidebar.js";
+import { FOLDER_ICONS } from "./FolderIcon.js";
 import { FolderRows } from "./FolderRows.js";
 
 export interface MailSidebarProps {
@@ -34,12 +36,16 @@ export interface MailSidebarProps {
   accounts: MailAccount[];
   /** Otwarta skrzynka; bez niej pasek ma tylko nagłówek i stopkę. */
   account: MailAccount | undefined;
+  /** Nieprzeczytane w Odebranych każdej skrzynki, gdy otwarte są „Wszystkie skrzynki”. */
+  unread: ReadonlyMap<string, number> | null;
   folders: { data: Folder[] | undefined; error: unknown };
   /** Otwarty folder; w „Ustawieniach” żaden nie jest zaznaczony. */
   folder: string;
   allowRead: boolean;
   allowManageMailboxes: boolean;
   onOpenAccount: (id: string) => void;
+  /** Wspólna lista wszystkich skrzynek; brak, gdy skrzynka jest jedna. */
+  onOpenAll?: () => void;
   onOpenFolder: (path: string) => void;
   folderActions: FolderActions;
   /** Wiadomości przeciągnięte z listy na folder. */
@@ -70,11 +76,13 @@ function MailNavigation({
   view,
   accounts,
   account,
+  unread,
   folders,
   folder,
   allowRead,
   allowManageMailboxes,
   onOpenAccount,
+  onOpenAll,
   onOpenFolder,
   folderActions,
   onDropMessages,
@@ -101,19 +109,29 @@ function MailNavigation({
           <MenuTrigger asChild>
             <button
               type="button"
-              aria-label={`Skrzynka ${account.email}`}
-              title={account.email}
+              aria-label={unread ? ALL_MAILBOXES_LABEL : `Skrzynka ${account.email}`}
+              title={unread ? ALL_MAILBOXES_LABEL : account.email}
               className={cn(
                 "mr-row mr-press flex items-center gap-2.5 text-left outline-none hover:bg-sidebar-hover focus-visible:ring-2 focus-visible:ring-accent",
                 collapsed ? "p-0.5" : "w-full px-1.5 py-1.5",
               )}
             >
-              <Avatar name={account.displayName ?? me.employee.fullName} seed={account.email} />
+              {unread ? (
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-bg-selected text-accent-strong [&_svg]:size-4">
+                  <Mails aria-hidden />
+                </span>
+              ) : (
+                <Avatar name={account.displayName ?? me.employee.fullName} seed={account.email} />
+              )}
               {collapsed ? null : (
                 <>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium text-text-primary">{account.email}</span>
-                    {account.displayName ? (
+                    <span className="block truncate text-sm font-medium text-text-primary">
+                      {unread ? ALL_MAILBOXES_LABEL : account.email}
+                    </span>
+                    {unread ? (
+                      <span className="block truncate text-xs text-text-tertiary">Skrzynki: {accounts.length}</span>
+                    ) : account.displayName ? (
                       <span className="block truncate text-xs text-text-tertiary">{account.displayName}</span>
                     ) : null}
                   </span>
@@ -124,8 +142,13 @@ function MailNavigation({
           </MenuTrigger>
           <MenuContent align="start" className="w-60">
             <MenuLabel>Skrzynki</MenuLabel>
+            {onOpenAll ? (
+              <MenuCheckboxItem checked={unread !== null} onSelect={onOpenAll}>
+                {ALL_MAILBOXES_LABEL}
+              </MenuCheckboxItem>
+            ) : null}
             {accounts.map(({ id, email }) => (
-              <MenuCheckboxItem key={id} checked={id === account.id} onSelect={() => onOpenAccount(id)}>
+              <MenuCheckboxItem key={id} checked={!unread && id === account.id} onSelect={() => onOpenAccount(id)}>
                 {email}
               </MenuCheckboxItem>
             ))}
@@ -159,11 +182,42 @@ function MailNavigation({
           )
         ) : null}
       </div>
-      <SidebarNav aria-label="Foldery">
+      <SidebarNav aria-label={unread ? "Skrzynki" : "Foldery"}>
         {!allowRead ? (
           collapsed ? null : (
             <p className="px-2 text-xs text-text-tertiary">Brak uprawnienia do odczytu poczty.</p>
           )
+        ) : unread ? (
+          <>
+            <SidebarSection>
+              <SidebarItem
+                icon={FOLDER_ICONS.inbox}
+                label="Odebrane"
+                count={[...unread.values()].reduce((sum, count) => sum + count, 0)}
+                active={view === "mail"}
+                onClick={onOpenAll}
+              />
+            </SidebarSection>
+            <SidebarSection title="Skrzynki">
+              {accounts.map(({ id, email, displayName }) => (
+                <SidebarItem
+                  key={id}
+                  icon={
+                    <Avatar
+                      name={displayName ?? me.employee.fullName}
+                      seed={email}
+                      size="sm"
+                      className="size-5 text-[9px]"
+                    />
+                  }
+                  label={email}
+                  title={email}
+                  count={unread.get(id)}
+                  onClick={() => onOpenAccount(id)}
+                />
+              ))}
+            </SidebarSection>
+          </>
         ) : folders.data ? (
           <>
             <SidebarSection>
