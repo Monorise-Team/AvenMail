@@ -11,6 +11,7 @@ export { composeMessage, type ComposableMessage } from "./compose.js";
 export { listContacts, rankContacts, type ContactObservation, type RankContactsOptions } from "./contacts.js";
 export { getMessageDetails, getMessageSource, parseAuthenticationResults } from "./details.js";
 export { MailError, toMailError } from "./errors.js";
+export { fileParts, listFiles } from "./files.js";
 export { changeFolderMessages, createFolder, deleteFolder, listFolders, updateFolder } from "./folders.js";
 export { isPrivateAddress, resolveMailHost, type HostPolicy } from "./hosts.js";
 export {

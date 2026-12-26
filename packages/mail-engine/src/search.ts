@@ -3,6 +3,9 @@ import type { SearchObject } from "imapflow";
 /** Najwyżej tyle zwykłych słów albo fraz przekazujemy do IMAP SEARCH w jednym zapytaniu. */
 const MAX_SEARCH_WORDS = 8;
 
+/** IMAP nie ma osobnego kryterium załączników; wiadomość z plikami ma prawie zawsze ten typ. */
+export const HAS_FILES: SearchObject = { header: { "Content-Type": "multipart/mixed" } };
+
 type HeaderMap = Record<string, boolean | string>;
 
 interface SearchToken {
@@ -140,8 +143,7 @@ function parseCondition(prefix: string, value: string): SearchObject | null {
     case "ma":
     case "has":
       if (val === "zalacznik" || val === "attachment") {
-        // IMAP nie ma osobnego kryterium załączników, dlatego szukamy nagłówka multipart/mixed.
-        return { header: { "Content-Type": "multipart/mixed" } };
+        return HAS_FILES;
       }
       return null;
     case "jest":

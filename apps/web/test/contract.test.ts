@@ -139,6 +139,7 @@ await defineProductContractTests({
       path: `/api/v1/accounts/${DUMMY_UUID_1}/folders/messages`,
       body: { folder: "INBOX", action: "read" },
     },
+    { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/attachments?since=2026-01-01` },
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages?folder=INBOX` },
     {
       method: "POST",
