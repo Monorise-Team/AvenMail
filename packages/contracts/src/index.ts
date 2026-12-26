@@ -208,6 +208,15 @@ export const Address = z.object({
 });
 export type Address = z.infer<typeof Address>;
 
+/** Najwyżej tyle podpowiedzi adresów wraca ze skrzynki. */
+export const MAX_CONTACTS = 500;
+
+export const Contact = Address;
+export type Contact = Address;
+
+export const ContactsList = z.array(Contact).max(MAX_CONTACTS);
+export type ContactsList = z.infer<typeof ContactsList>;
+
 export const MessageSummary = z.object({
   uid: z.number().int(),
   messageId: z.string().nullable(),

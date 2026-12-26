@@ -353,7 +353,7 @@ describe("wersje robocze w MailApp i Reader", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Pisz dalej" }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByLabelText("UDW")).toHaveValue("Ewa <ewa@acme.test>");
+    expect(within(dialog).getByRole("button", { name: "Usuń adres Ewa" })).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Treść")).toHaveTextContent("Dzień dobry, oferta");
   });
 

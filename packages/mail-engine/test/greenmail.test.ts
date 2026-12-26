@@ -11,6 +11,7 @@ import {
   deleteDraft,
   getAttachments,
   getMessage,
+  listContacts,
   getMessageDetails,
   getMessageSource,
   listFolders,
@@ -564,6 +565,57 @@ describe.skipIf(!host)("silnik na serwerze GreenMail", () => {
     const draftsAfterDelete = await listMessages(config, policy, { folder: second.folder, page: 1, pageSize: 20 });
     expect(draftsAfterDelete.messages.some((message) => message.uid === second.uid)).toBe(false);
     expect(draftsAfterDelete.messages.some((message) => message.uid === nonDraftInDrafts)).toBe(true);
+  });
+
+  it("zbiera podpowiedzi kontaktów z kopert Wysłanych i Odebranych", { timeout: 60_000 }, async () => {
+    const mailUser = `kontakty-${randomUUID().slice(0, 8)}@acme.test`;
+    const mailConfig: MailboxConfig = { ...config, email: mailUser };
+    const raw = (headers: string[]) =>
+      [
+        ...headers,
+        `Date: ${new Date().toUTCString()}`,
+        "MIME-Version: 1.0",
+        "Content-Type: text/plain",
+        "",
+        "Treść",
+      ].join("\r\n");
+
+    await withImap(mailConfig, policy, async (client) => {
+      await client.mailboxCreate("Sent");
+      await client.append(
+        "Sent",
+        raw([
+          `From: Anna Kowalska <${mailUser}>`,
+          "To: Ewa Nowak <ewa@biuro.test>",
+          "Cc: Marek <marek@klient.test>",
+          "Bcc: Tajny <tajny@acme.test>",
+          "Subject: Faktura",
+        ]),
+        ["\\Seen"],
+      );
+      await client.append(
+        "INBOX",
+        raw([
+          "From: Ola <ola@partner.test>",
+          "Reply-To: Biuro <biuro@partner.test>",
+          `To: ${mailUser}`,
+          "Subject: Odpowiedz",
+        ]),
+      );
+      await client.append(
+        "INBOX",
+        raw(["From: Automat <no-reply@serwis.test>", `To: ${mailUser}`, "Subject: Powiadomienie"]),
+      );
+      await client.append("INBOX", raw([`From: Ja <${mailUser}>`, `To: ${mailUser}`, "Subject: Do siebie"]));
+    });
+
+    const contacts = await listContacts(mailConfig, policy);
+    const addresses = contacts.map((contact) => contact.address);
+    expect(addresses.slice(0, 3).sort()).toEqual(["ewa@biuro.test", "marek@klient.test", "tajny@acme.test"]);
+    expect(addresses.slice(3).sort()).toEqual(["biuro@partner.test", "ola@partner.test"]);
+    expect(addresses).not.toContain("no-reply@serwis.test");
+    expect(addresses).not.toContain(mailUser);
+    expect(contacts.find((contact) => contact.address === "ewa@biuro.test")?.name).toBe("Ewa Nowak");
   });
 
   it("zwraca MAIL_CONNECTION_FAILED, gdy serwer nie odpowiada", async () => {

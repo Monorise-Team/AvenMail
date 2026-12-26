@@ -1,6 +1,7 @@
 /** Wszystkie trasy `/api/v1/*` w testach: jeden spis dla kontraktu produktu i trybu wsparcia. */
 import { NextRequest } from "next/server";
 import * as accountById from "@/app/api/v1/accounts/[id]/route";
+import * as accountContacts from "@/app/api/v1/accounts/[id]/contacts/route";
 import * as accountDrafts from "@/app/api/v1/accounts/[id]/drafts/route";
 import * as accountDraftByUid from "@/app/api/v1/accounts/[id]/drafts/[uid]/route";
 import * as accountFolders from "@/app/api/v1/accounts/[id]/folders/route";
@@ -57,6 +58,7 @@ export const ROUTE_HANDLERS: Readonly<Record<string, AnyNextRouteHandler>> = {
   "POST /api/v1/accounts": adapt(accounts.POST),
   "POST /api/v1/accounts/test": adapt(accountsTest.POST),
   "DELETE /api/v1/accounts/{id}": adapt(accountById.DELETE),
+  "GET /api/v1/accounts/{id}/contacts": adapt(accountContacts.GET),
   "GET /api/v1/accounts/{id}/folders": adapt(accountFolders.GET),
   "GET /api/v1/accounts/{id}/messages": adapt(accountMessages.GET),
   "POST /api/v1/accounts/{id}/messages/search": adapt(accountMessagesSearch.POST),

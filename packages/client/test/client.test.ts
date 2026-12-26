@@ -129,6 +129,15 @@ describe("klient API", () => {
     expect(seen.url).toBe("/api/v1/accounts/acc_1/drafts/4?folder=INBOX%2FDrafts");
   });
 
+  it("pobiera podpowiedzi kontaktów dla wskazanej skrzynki", async () => {
+    const seen: { url?: string; init?: RequestInit } = {};
+    const contacts = [{ name: "Ewa Księgowa", address: "ewa@biuro.test" }];
+    const client = createClient({ fetch: fakeFetch(200, { data: contacts, meta: {}, error: null }, seen) });
+    expect(await client.mail.contacts("acc_1")).toEqual(contacts);
+    expect(seen.url).toBe("/api/v1/accounts/acc_1/contacts");
+    expect(seen.init?.method).toBe("GET");
+  });
+
   it("pobiera plik z wiadomości, a błąd zamienia na ApiError", async () => {
     const urls: string[] = [];
     const file = new Uint8Array([0, 255, 13, 10]);

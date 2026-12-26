@@ -128,7 +128,7 @@ export async function listFolders(config: MailboxConfig, policy: HostPolicy): Pr
   });
 }
 
-async function findFolder(client: ImapFlow, role: FolderRole): Promise<string | null> {
+export async function findFolder(client: ImapFlow, role: FolderRole): Promise<string | null> {
   const list = await client.list();
   return list.find((folder) => folderRole(folder) === role)?.path ?? null;
 }

@@ -3,14 +3,16 @@
 import { draftToSend, messageHtml, sizeProblem, type Draft } from "@aven/client/display";
 import type { MessageRef } from "@aven/contracts";
 import { Button, cn, Dialog, TextField } from "@monorise-team/ui";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Paperclip, PencilLine, Send, X } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
+import { useMailClient } from "../lib/context.js";
 import { useDraftSaving } from "../lib/draft-saving.js";
 import { filesFrom, useFileDrop } from "../lib/files.js";
 import { splitContent } from "../lib/html.js";
 import type { OutgoingMessage } from "../lib/outbox.js";
 import { usePreferences } from "../lib/preferences.js";
+import { AddressField } from "./AddressField.js";
 import { DraftAttachments } from "./Attachments.js";
 import { MessageBody } from "./MessageBody.js";
 import { insertImages, RichText, useRichEditor } from "./RichText.js";
@@ -42,7 +44,16 @@ export function Composer({
   onDraftRemoved?: (ref: MessageRef) => void;
 }) {
   const queryClient = useQueryClient();
+  const { client } = useMailClient();
   const { undoSeconds } = usePreferences();
+  // Bez podpowiedzi (np. serwer poczty nie odpowiada) adresy wpisuje się jak zwykle
+  const { data: contacts = [] } = useQuery({
+    queryKey: ["contacts", accountId],
+    queryFn: () => client.mail.contacts(accountId),
+    staleTime: 10 * 60_000,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
   const saving = useDraftSaving({ accountId, initial: draft, unsaved, queryClient, onDraftRemoved });
   const { value, status, statusText, update } = saving;
   const [bccShown, setBccShown] = useState(draft.bcc !== "");
@@ -164,19 +175,21 @@ export function Composer({
             {statusText}
           </p>
         </div>
-        <TextField
+        <AddressField
           label="Do"
-          placeholder="anna@acme.com, Marek Nowak <marek@nowak.pl>"
-          value={value.to}
-          onChange={(e) => update((current) => ({ ...current, to: e.target.value }))}
-          autoFocus={!value.to}
+          placeholder="Imię, nazwisko albo adres, np. anna@acme.com"
+          defaultValue={draft.to}
+          onChange={(to) => update((current) => ({ ...current, to }))}
+          contacts={contacts}
+          autoFocus={!draft.to}
         />
         <div className="flex items-end gap-2">
           <div className="min-w-0 flex-1">
-            <TextField
+            <AddressField
               label="DW"
-              value={value.cc}
-              onChange={(e) => update((current) => ({ ...current, cc: e.target.value }))}
+              defaultValue={draft.cc}
+              onChange={(cc) => update((current) => ({ ...current, cc }))}
+              contacts={contacts}
             />
           </div>
           {bccShown ? null : (
@@ -186,10 +199,11 @@ export function Composer({
           )}
         </div>
         {bccShown ? (
-          <TextField
+          <AddressField
             label="UDW"
-            value={value.bcc}
-            onChange={(e) => update((current) => ({ ...current, bcc: e.target.value }))}
+            defaultValue={draft.bcc}
+            onChange={(bcc) => update((current) => ({ ...current, bcc }))}
+            contacts={contacts}
             autoFocus={!draft.bcc}
           />
         ) : null}

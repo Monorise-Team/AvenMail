@@ -11,6 +11,7 @@ import {
   type BatchRequest,
   type BatchResult,
   type Capabilities,
+  type Contact,
   type DraftRequest,
   type DraftResult,
   type ErrorCode,
@@ -187,6 +188,8 @@ export function createClient({ baseUrl = "", getToken, mobileVersion, fetch: fet
       /** Usuwa zapisaną wersję roboczą z folderu wersji roboczych. */
       deleteDraft: (id: string, ref: MessageRef) =>
         request<null>("DELETE", `${account(id)}/drafts/${ref.uid}?folder=${encodeURIComponent(ref.folder)}`),
+      /** Podpowiedzi adresów z kopert Wysłanych i Odebranych tej skrzynki. */
+      contacts: (id: string) => request<Contact[]>("GET", `${account(id)}/contacts`),
     },
   };
 }
@@ -196,6 +199,7 @@ export type {
   AuthenticationCheck,
   AuthenticationStatus,
   Capabilities,
+  Contact,
   DraftRequest,
   DraftResult,
   Folder,

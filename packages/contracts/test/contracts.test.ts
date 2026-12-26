@@ -6,6 +6,8 @@ import {
   AVENMAIL_PERMISSIONS,
   AVENMAIL_ROLE_TEMPLATES,
   Capabilities,
+  Contact,
+  ContactsList,
   detectProvider,
   DraftRequest,
   DraftResult,
@@ -13,6 +15,7 @@ import {
   guessServers,
   Health,
   MailAccountInput,
+  MAX_CONTACTS,
   Me,
   Message,
   MessageDetails,
@@ -149,6 +152,23 @@ describe("schematy", () => {
         attachments: [],
       }).bcc,
     ).toEqual([{ name: "Ewa", address: "ewa@acme.test" }]);
+  });
+
+  it("waliduje kontakt i listę do 500 kontaktów", () => {
+    expect(Contact.parse({ name: "Ewa", address: "ewa@biuro.test" })).toEqual({
+      name: "Ewa",
+      address: "ewa@biuro.test",
+    });
+    expect(Contact.parse({ name: null, address: "ewa@biuro.test" })).toEqual({
+      name: null,
+      address: "ewa@biuro.test",
+    });
+    const list = Array.from({ length: MAX_CONTACTS }, (_, index) => ({
+      name: `Osoba ${index}`,
+      address: `osoba${index}@acme.test`,
+    }));
+    expect(ContactsList.parse(list)).toHaveLength(MAX_CONTACTS);
+    expect(ContactsList.safeParse([...list, { name: null, address: "nadmiar@acme.test" }]).success).toBe(false);
   });
 
   it("używa kodu INTERNAL_ERROR i PRODUCT_ACCESS_REQUIRED w ERROR_CODES", () => {

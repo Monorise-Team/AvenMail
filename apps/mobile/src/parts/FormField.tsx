@@ -36,13 +36,20 @@ export interface HeaderFieldProps extends TextFieldProps {
   children?: ReactNode;
 }
 
+/** Nazwa po lewej stronie pola nagłówka; czytnik ekranu czyta ją już przy samym polu. */
+export function HeaderLabel({ children }: { children: string }) {
+  return (
+    <AppText variant="muted" style={styles.headerLabel} aria-hidden>
+      {children}
+    </AppText>
+  );
+}
+
 /** Pole nagłówka wiadomości: nazwa po lewej, np. „Do”, żeby zostało jak najwięcej miejsca na treść. */
 export function HeaderField({ label, children, style, ...props }: HeaderFieldProps) {
   return (
     <View style={styles.header}>
-      <AppText variant="muted" style={styles.headerLabel} aria-hidden>
-        {label}
-      </AppText>
+      <HeaderLabel>{label}</HeaderLabel>
       <TextField label={label} {...props} style={[styles.headerInput, style]} />
       {children}
     </View>

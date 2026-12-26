@@ -28,30 +28,15 @@ import Image from "lucide-react-native/icons/image";
 import Paperclip from "lucide-react-native/icons/paperclip";
 import Send from "lucide-react-native/icons/send";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
-import {
-  Alert,
-  Keyboard,
-  KeyboardAvoidingView,
-  Linking,
-  StyleSheet,
-  View,
-  type TextInput,
-  type TextInputProps,
-} from "react-native";
+import { Alert, Keyboard, KeyboardAvoidingView, Linking, StyleSheet, View, type TextInput } from "react-native";
 import { client, describeError } from "../api";
 import { makePhoto, pickFiles, pickPhotos, tooLargeMessage, type PickedFiles } from "../files";
 import type { RootStackParams } from "../navigation";
+import { AddressField } from "../parts/AddressField";
 import { Attachments } from "../parts/Attachments";
 import { HeaderField } from "../parts/FormField";
 import { ListBanner } from "../parts/ListStatus";
-import { useAccounts, useRefreshLists } from "../queries";
-
-const ADDRESS_INPUT: TextInputProps = {
-  keyboardType: "email-address",
-  autoCapitalize: "none",
-  autoCorrect: false,
-  autoComplete: "off",
-};
+import { useAccounts, useContacts, useRefreshContacts, useRefreshLists } from "../queries";
 
 const SOURCES = [
   { icon: File, label: "Pliki", pick: pickFiles },
@@ -65,6 +50,8 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
   const { gap, colors } = useMobileTheme();
   const account = useAccounts().data?.find((item) => item.id === accountId);
   const refreshLists = useRefreshLists();
+  const refreshContacts = useRefreshContacts();
+  const { data: contacts = [] } = useContacts(accountId);
   const body = useRef<ComponentRef<typeof TextInput>>(null);
   const placedCursor = useRef(false);
   const [value, setValue] = useState(draft);
@@ -73,7 +60,10 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
   const [problem, setProblem] = useState<string | null>(null);
   const send = useMutation({
     mutationFn: ({ input, files }: { input: SendRequest; files: Blob[] }) => client.mail.send(accountId, input, files),
-    onSuccess: () => void refreshLists(accountId),
+    onSuccess: () => {
+      void refreshLists(accountId);
+      void refreshContacts(accountId);
+    },
   });
   const saveDraft = useMutation({
     mutationFn: ({ input, files }: { input: DraftRequest; files: Blob[] }) =>
@@ -185,41 +175,41 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
               />
             )}
             <View style={styles.form}>
-              <HeaderField
-                {...ADDRESS_INPUT}
+              <AddressField
                 label="Do"
-                placeholder="anna@acme.com"
+                placeholder="Osoba albo adres"
                 autoFocus={!draft.to}
                 disabled={busy}
-                value={value.to}
-                onChangeText={(to) => change({ to })}
+                defaultValue={draft.to}
+                contacts={contacts}
+                onChange={(to) => change({ to })}
               >
                 {copyShown ? null : (
                   <Button size="sm" variant="secondary" label="DW" onPress={() => setCopyShown(true)} />
                 )}
-              </HeaderField>
+              </AddressField>
               {copyShown ? (
-                <HeaderField
-                  {...ADDRESS_INPUT}
+                <AddressField
                   label="DW"
                   autoFocus={draft.cc === ""}
                   disabled={busy}
-                  value={value.cc}
-                  onChangeText={(cc) => change({ cc })}
+                  defaultValue={draft.cc}
+                  contacts={contacts}
+                  onChange={(cc) => change({ cc })}
                 >
                   {blindCopyShown ? null : (
                     <Button size="sm" variant="secondary" label="UDW" onPress={() => setBlindCopyShown(true)} />
                   )}
-                </HeaderField>
+                </AddressField>
               ) : null}
               {blindCopyShown ? (
-                <HeaderField
-                  {...ADDRESS_INPUT}
+                <AddressField
                   label="UDW"
                   autoFocus={draft.bcc === ""}
                   disabled={busy}
-                  value={value.bcc}
-                  onChangeText={(bcc) => change({ bcc })}
+                  defaultValue={draft.bcc}
+                  contacts={contacts}
+                  onChange={(bcc) => change({ bcc })}
                 />
               ) : null}
               <HeaderField

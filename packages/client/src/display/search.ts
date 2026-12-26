@@ -1,3 +1,5 @@
+import { foldText } from "./contacts.js";
+
 /** Teksty i pomocniki wyszukiwania w folderze wspólne dla przeglądarki, komputera i telefonu. */
 export const SEARCH_MAX_LENGTH = 200;
 export const SEARCH_EMPTY_TITLE = "Nic nie znaleziono";
@@ -82,22 +84,15 @@ export const SEARCH_CONDITIONS: readonly SearchConditionHint[] = [
   },
 ];
 
-const normalizeToken = (value: string): string =>
-  value
-    .toLowerCase()
-    .replaceAll("ł", "l")
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "");
-
 /** Zwraca podpowiedzi warunków pasujące do pustego pola albo początku ostatniego słowa. */
 export function matchingSearchConditions(input: string): readonly SearchConditionHint[] {
   if (input.trim() === "") return SEARCH_CONDITIONS;
   if (/\s$/.test(input)) return [];
-  const last = normalizeToken(input.slice(input.search(/\S+$/)));
+  const last = foldText(input.slice(input.search(/\S+$/)));
   if (!last) return [];
   return SEARCH_CONDITIONS.filter((condition) =>
     condition.aliases.some((alias) => {
-      const normalized = normalizeToken(alias);
+      const normalized = foldText(alias);
       return normalized.startsWith(last) && normalized.length > last.length;
     }),
   );
@@ -111,8 +106,8 @@ export function insertSearchCondition(
   if (input.trim() === "") return condition.insert;
   if (/\s$/.test(input)) return `${input}${condition.insert}`;
   const start = input.search(/\S+$/);
-  const last = normalizeToken(input.slice(start));
-  const replacesLast = condition.aliases.some((alias) => normalizeToken(alias).startsWith(last));
+  const last = foldText(input.slice(start));
+  const replacesLast = condition.aliases.some((alias) => foldText(alias).startsWith(last));
   return replacesLast ? `${input.slice(0, start)}${condition.insert}` : `${input} ${condition.insert}`;
 }
 
