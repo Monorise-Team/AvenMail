@@ -25,6 +25,7 @@ import {
   MessageSummary,
   Security,
   ServerSettings,
+  SupportMailbox,
 } from "@aven/contracts";
 import { z } from "zod";
 import {
@@ -166,6 +167,7 @@ function buildSchemaRegistry(routes: readonly RouteDefinition[]) {
   register("Security", Security);
   register("ServerSettings", ServerSettings);
   register("MailAccount", MailAccount);
+  register("SupportMailbox", SupportMailbox);
   register("FolderRole", FolderRole);
   register("Folder", Folder);
   register("Address", Address);

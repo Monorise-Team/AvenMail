@@ -22,6 +22,7 @@ import {
   MoveRequest,
   SendRequest,
   SendResult,
+  SupportMailboxesList,
   TestAccountResult,
   type ErrorCode,
 } from "@aven/contracts";
@@ -29,7 +30,7 @@ import { z } from "zod";
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
-export type RouteTag = "System" | "Session" | "Accounts" | "Mail";
+export type RouteTag = "System" | "Session" | "Accounts" | "Mail" | "Support";
 
 /**
  * Wymagane uwierzytelnienie trasy:
@@ -49,6 +50,7 @@ export const TAGS: readonly TagDefinition[] = [
   { name: "Session", description: "Dane zalogowanej osoby, firmy i możliwości widoczne w aplikacjach." },
   { name: "Accounts", description: "Podłączone skrzynki pocztowe osoby (IMAP i SMTP)." },
   { name: "Mail", description: "Foldery, wiadomości i wysyłka poczty przez serwer AvenMail." },
+  { name: "Support", description: "Widoki operatora Monorise w trybie wsparcia, za zgodą Ownera (ADR-0119)." },
 ];
 
 export type SuccessStatus = 200 | 201 | 204;
@@ -150,7 +152,8 @@ export const ROUTES = {
     description:
       "Zwraca profil osoby i firmy pobrany z MonoriseCore (`GET /core/v1/me`) oraz pole `capabilities` wyliczone " +
       "z migawki uprawnień produktu `avenmail`. Dostępne wyłącznie przez sesję BFF przeglądarki (ciasteczko); " +
-      "wywołania z tokenem Bearer otrzymują `403 PERMISSION_DENIED`, bo profil osoby i firmy pobierają bezpośrednio z Core API.",
+      "wywołania z tokenem Bearer otrzymują `403 PERMISSION_DENIED`, bo profil osoby i firmy pobierają bezpośrednio z Core API. " +
+      "W trybie wsparcia (ADR-0119) pole `support` podaje koniec dostępu, a `account.email` jest puste.",
     auth: "session",
     successStatus: 200,
     envelope: true,
@@ -528,6 +531,41 @@ export const ROUTES = {
       504: ["MAIL_TIMEOUT"],
     },
   },
+
+  // ── Tryb wsparcia ─────────────────────────────────────────────────────────
+
+  listSupportMailboxes: {
+    method: "GET",
+    path: `${API_PREFIX}/support/mailboxes`,
+    operationId: "listSupportMailboxes",
+    tag: "Support",
+    // Tę nazwę firma widzi w swoim dzienniku
+    summary: "Podłączone skrzynki firmy, bez haseł i wiadomości",
+    description:
+      "Ustawienia skrzynek wszystkich osób w firmie dla operatora Monorise w trybie wsparcia (ADR-0119): właściciel, " +
+      "adres, login oraz serwery IMAP i SMTP. Nie zwraca haseł, folderów ani wiadomości i nie łączy się z serwerem " +
+      "poczty. Wymaga uprawnienia `avenmail.mailboxes.read` i sesji trybu wsparcia; osoba z firmy dostaje " +
+      "`403 PERMISSION_DENIED`.",
+    auth: "session",
+    successStatus: 200,
+    envelope: true,
+    dataSchemaName: "SupportMailboxesList",
+    dataSchema: SupportMailboxesList,
+    responseSchemaName: "SupportMailboxesListResponse",
+    responseDescription: "Skrzynki firmy, według adresu.",
+    errors: {
+      401: ["UNAUTHENTICATED"],
+      403: ["PRODUCT_ACCESS_REQUIRED", "PERMISSION_DENIED"],
+      500: ["INTERNAL_ERROR"],
+      503: ["INTERNAL_ERROR"],
+    },
+  },
 } as const satisfies Record<string, RouteDefinition>;
 
 export const ROUTE_LIST: readonly RouteDefinition[] = Object.values(ROUTES);
+
+/**
+ * Jedyne trasy dla operatora w trybie wsparcia (ADR-0119). Pozostałe są zamknięte, bo pokazują treść maili albo coś
+ * zmieniają. Nowa trasa też jest zamknięta, dopóki jej tu nie dopiszesz; nigdy nie dopisuj folderów ani wiadomości.
+ */
+export const SUPPORT_ROUTES: readonly RouteDefinition[] = [ROUTES.getMe, ROUTES.listSupportMailboxes];

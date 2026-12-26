@@ -26,10 +26,10 @@ AvenMail jest klientem poczty Monorise (ADR-0095) działającym w przeglądarce,
 
 - **Sesja przeglądarki (BFF, ADR-0098):** `apps/web/src/server/auth.ts` tworzy instancję `createWebAuth` z `@monorise-team/auth/next` dla klienta `avenmail-web` i zasobów `AVEN_API_URL` oraz `CORE_API_URL`. Sesje trafiają do `auth.sessions` (`src/server/sessions.ts`), a tokeny są szyfrowane kluczem `AVEN_SESSION_SECRET`.
 - **Trasy logowania:** `/api/auth/sign-in`, `/api/auth/callback`, `/api/auth/sign-out`.
-- **Tożsamość żądania:** wyłącznie `requireUser(request)` w `src/server/auth.ts`. Zwraca `Caller` (`organizationId`, `accountId`, `employeeId`, `userId`, `id`, `context`, `session`, `token`). AvenMail nie prowadzi własnych kont.
+- **Tożsamość żądania:** wyłącznie `requireUser(request)` w `src/server/auth.ts`. Zwraca `Caller` (`organizationId`, `accountId`, `employeeId`, `userId`, `id`, `context`, `session`, `token`, a dla operatora Monorise `support`). AvenMail nie prowadzi własnych kont.
 - **Klient Core SDK (`src/server/core.ts` i `src/server/core-machine.ts`):**
   - `createUserCoreClient(session)`: wywołania w imieniu zalogowanej osoby (`GET /core/v1/me` dla `GET /api/v1/me`).
-  - `getMachineCoreClient()`: token maszynowy OAuth 2.1 (`client_credentials`, zakresy `core:permissions.read core:directory.read core:events.read core:notifications.send`), buforowany do 30 s przed wygaśnięciem z pojedynczym odświeżaniem w locie (`single-flight`). `getDataRequestsCoreClient()` ma osobny token z zakresem `core:data_requests.write` ([`data-requests.md`](data-requests.md)).
+  - `getMachineCoreClient()`: token maszynowy OAuth 2.1 (`client_credentials`, zakresy `core:permissions.read core:directory.read core:events.read core:notifications.send`), buforowany do 30 s przed wygaśnięciem z pojedynczym odświeżaniem w locie (`single-flight`). `getDataRequestsCoreClient()` ma osobny token z zakresem `core:data_requests.write` ([`data-requests.md`](data-requests.md)), a `getAuditCoreClient()` z `core:audit.write`.
   - Oba klienty ponawiają żądania przy krótkich błędach sieci i statusach `429`, `502`, `503`, `504` (`DEFAULT_CORE_RETRY`: 3 próby, 200 do 2000 ms). Przy trwałej awarii serwer odmawia bezpiecznie kodem `503` (fail-closed), z wyjątkiem wywołań best-effort takich jak powiadomienia e-mail.
 - **Powiadomienia e-mail (`src/server/notifications.ts`, ADR-0048):**
   - Gdy operacja na podłączonej skrzynce w `src/server/mailboxes.ts` (`runWithConnectedMailbox` / `withConnectedMailbox`) otrzyma błąd uwierzytelnienia `MAIL_AUTH_FAILED`, serwer zleca w Core powiadomienie `POST /core/v1/organizations/{organizationId}/notifications` (`sendNotification` w `@monorise-team/sdk`) w kategorii `avenmail.alerts`.
@@ -42,7 +42,8 @@ AvenMail jest klientem poczty Monorise (ADR-0095) działającym w przeglądarce,
   - `avenmail.mail.read`: odczyt folderów, wiadomości oraz zarządzanie flagami, przenoszeniem i usuwaniem wiadomości w podłączonych skrzynkach,
   - `avenmail.mail.send`: wysyłanie wiadomości e-mail przez SMTP z podłączonych skrzynek,
   - `avenmail.mailboxes.manage`: dodawanie, testowanie połączenia i odłączanie skrzynek pocztowych.
-  - Gotowe role (`AVENMAIL_ROLE_TEMPLATES`): `avenmail.user` (Użytkownik AvenMail: `mail.read`, `mail.send`) oraz `avenmail.admin` (Administrator AvenMail: wszystkie trzy uprawnienia).
+  - `avenmail.mailboxes.read`: podgląd ustawień skrzynek firmy, bez haseł i wiadomości; działa tylko w trybie wsparcia ([`support-mode.md`](support-mode.md)),
+  - Gotowe role (`AVENMAIL_ROLE_TEMPLATES`): `avenmail.user` (Użytkownik AvenMail: `mail.read`, `mail.send`) oraz `avenmail.admin` (Administrator AvenMail: także `mailboxes.manage`).
 - **Rejestracja w Core:** `pnpm permissions:register` (`apps/web/scripts/register-permissions.mjs` i `src/server/core-registration.ts`, zakres `core:permissions.register`). Wysyła idempotentnie najpierw manifest uprawnień, potem szablony ról.
 - **Sprawdzanie po stronie serwera (`src/server/permissions.ts`):**
   - Pamięć podręczna `createPermissionCache` (maks. 5 minut, jedna instancja na proces w `globalThis.__avenmailPermissionCache`, odświeżana natychmiast po wzroście `authz_rev`).
@@ -62,7 +63,7 @@ AvenMail jest klientem poczty Monorise (ADR-0095) działającym w przeglądarce,
 - **Szyfrowanie haseł (`src/server/crypto.ts`):** hasła skrzynek są szyfrowane kluczem `AVEN_CREDENTIALS_KEY` (AES-256-GCM z kontekstem id skrzynki i konta Monorise) i nigdy nie wracają z API.
 - **Ochrona przed SSRF (`packages/mail-engine`):** każde połączenie IMAP/SMTP przechodzi przez `resolveMailHost` (blokada adresów prywatnych i portów spoza listy). Lokalnie i w testach z GreenMail odblokowuje to `AVEN_ALLOW_PRIVATE_MAIL_HOSTS=1`.
 - **Renderowanie HTML:** treść HTML wiadomości w przeglądarce i na komputerze wyświetla wyłącznie `messageDocument` w ramce bez skryptów (DOMPurify + CSP), a na telefonie `HtmlMessage` ([`mobile.md`](mobile.md)). Zdalne obrazy ładują się dopiero po zgodzie osoby.
-- **Powłoka UI (`apps/web/src/app/mail/` i `packages/mail-ui`):** korzysta z `appearanceInitScript`, `ThemeProvider`, `ToastProvider` i `TooltipProvider` z `@monorise-team/ui`, obsługuje stany `LoadingView`, `SignIn`, `LoadErrorView` i `NoAccessView` (brak dostępu do produktu lub brak roli), ogranicza akcje według `capabilities`, odczytuje parametr `?account=` z linku alertu i pozwala zmieniać wygląd w oknie „Wygląd” (`AppearanceControls`).
+- **Powłoka UI (`apps/web/src/app/mail/` i `packages/mail-ui`):** korzysta z `appearanceInitScript`, `ThemeProvider`, `ToastProvider` i `TooltipProvider` z `@monorise-team/ui`, obsługuje stany `LoadingView`, `SignIn`, `LoadErrorView`, `NoAccessView` (brak dostępu do produktu lub brak roli) i `SupportView` (tryb wsparcia), ogranicza akcje według `capabilities`, odczytuje parametr `?account=` z linku alertu i pozwala zmieniać wygląd w oknie „Wygląd” (`AppearanceControls`).
 
 ## Polecenia robocze
 

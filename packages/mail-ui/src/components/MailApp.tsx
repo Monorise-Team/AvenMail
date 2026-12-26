@@ -72,7 +72,8 @@ import { MailContext, useMailClient, type Platform } from "../lib/context.js";
 import { AccountDialog } from "./AccountDialog.js";
 import { Composer } from "./Composer.js";
 import { Reader } from "./Reader.js";
-import { LoadErrorView, LoadingView, NoAccessView, SignIn } from "./SignIn.js";
+import { LoadErrorView, LoadingView, NoAccessView, SignIn, SupportEndedView } from "./SignIn.js";
+import { SupportView } from "./SupportView.js";
 
 const ROLE_ICONS: Record<FolderRole, ReactNode> = {
   inbox: <Inbox />,
@@ -86,6 +87,11 @@ const ROLE_ICONS: Record<FolderRole, ReactNode> = {
 };
 
 const PAGE_SIZE = 50;
+
+/** Jak często AvenMail sprawdza, czy zgoda na dostęp serwisowy jeszcze trwa (ADR-0119). */
+const SUPPORT_CHECK_MS = 60_000;
+
+const isSignedOut = (error: unknown): boolean => error instanceof ApiError && error.status === 401;
 
 export interface MailAppProps {
   client: AvenClient;
@@ -117,14 +123,23 @@ function Session() {
   const { client, signOut } = useMailClient();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
-  const me = useQuery({ queryKey: ["me"], queryFn: () => client.session.me(), retry: false });
+  // W trybie wsparcia sprawdzamy sesję co minutę i po powrocie do okna, żeby po końcu zgody dane firmy zniknęły
+  // z ekranu także bez kliknięcia.
+  const me = useQuery({
+    queryKey: ["me"],
+    queryFn: () => client.session.me(),
+    retry: false,
+    refetchInterval: ({ state }) => (state.data?.support && !isSignedOut(state.error) ? SUPPORT_CHECK_MS : false),
+    refetchOnWindowFocus: ({ state }) => (state.data?.support ? "always" : true),
+  });
 
   const handleSignOut = useCallback(async () => {
     setBusy(true);
     try {
       if (signOut) await signOut();
       else await client.session.signOut().catch(() => null);
-      queryClient.clear();
+      // Ostatni profil zostaje do odpowiedzi serwera: po nim widać, czy skończyła się sesja osoby, czy operatora
+      queryClient.removeQueries({ predicate: ({ queryKey }) => queryKey[0] !== "me" });
       await me.refetch();
     } finally {
       setBusy(false);
@@ -134,17 +149,30 @@ function Session() {
   if (me.isPending) {
     return <LoadingView />;
   }
-  if (me.error) {
-    if (me.error instanceof ApiError && me.error.status === 401) {
-      return (
-        <SignIn
-          onSignedIn={() => {
-            void queryClient.invalidateQueries();
-          }}
-        />
-      );
-    }
+  if (isSignedOut(me.error)) {
+    if (me.data?.support) return <SupportEndedView />;
+    return (
+      <SignIn
+        onSignedIn={() => {
+          void queryClient.invalidateQueries();
+        }}
+      />
+    );
+  }
+  // Chwilowa awaria przy odświeżaniu profilu nie zamyka otwartej poczty ani pisanej wiadomości
+  if (!me.data) {
     return <LoadErrorView error={errorMessage(me.error)} onRetry={() => void me.refetch()} />;
+  }
+
+  if (me.data.support) {
+    return (
+      <SupportView
+        organizationName={me.data.organization.name}
+        support={me.data.support}
+        busy={busy}
+        onSignOut={() => void handleSignOut()}
+      />
+    );
   }
 
   const accessDenialMessage = resolveAccessDenialMessage(me.data.capabilities);

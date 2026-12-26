@@ -6,6 +6,7 @@ import {
   parseAddresses,
   prefixSubject,
   quoteForReply,
+  serverLabel,
 } from "../src/display/index.js";
 
 describe("adresy i tematy", () => {
@@ -45,5 +46,9 @@ describe("adresy i tematy", () => {
     expect(folderLabel({ name: "Junk", role: "junk" })).toBe("Spam");
     expect(folderLabel({ name: "Faktury", role: null })).toBe("Faktury");
     expect(formatSize(116_736)).toBe("114 KB");
+  });
+
+  it("opisuje serwer poczty w jednym wierszu", () => {
+    expect(serverLabel({ host: "imap.acme.com", port: 993, security: "ssl" })).toBe("imap.acme.com, port 993, SSL/TLS");
   });
 });

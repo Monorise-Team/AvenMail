@@ -36,6 +36,10 @@
     {
       "name": "Mail",
       "description": "Foldery, wiadomości i wysyłka poczty przez serwer AvenMail."
+    },
+    {
+      "name": "Support",
+      "description": "Widoki operatora Monorise w trybie wsparcia, za zgodą Ownera (ADR-0119)."
     }
   ],
   "paths": {
@@ -1502,7 +1506,7 @@
         ],
         "operationId": "getMe",
         "summary": "Zalogowana osoba, firma i możliwości w AvenMail",
-        "description": "Zwraca profil osoby i firmy pobrany z MonoriseCore (`GET /core/v1/me`) oraz pole `capabilities` wyliczone z migawki uprawnień produktu `avenmail`. Dostępne wyłącznie przez sesję BFF przeglądarki (ciasteczko); wywołania z tokenem Bearer otrzymują `403 PERMISSION_DENIED`, bo profil osoby i firmy pobierają bezpośrednio z Core API.",
+        "description": "Zwraca profil osoby i firmy pobrany z MonoriseCore (`GET /core/v1/me`) oraz pole `capabilities` wyliczone z migawki uprawnień produktu `avenmail`. Dostępne wyłącznie przez sesję BFF przeglądarki (ciasteczko); wywołania z tokenem Bearer otrzymują `403 PERMISSION_DENIED`, bo profil osoby i firmy pobierają bezpośrednio z Core API. W trybie wsparcia (ADR-0119) pole `support` podaje koniec dostępu, a `account.email` jest puste.",
         "security": [
           {
             "sessionCookie": []
@@ -1611,6 +1615,73 @@
           },
           "426": {
             "description": "Wersja aplikacji na telefon wymaga aktualizacji (CLIENT_VERSION_UNSUPPORTED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Wewnętrzny błąd serwera (INTERNAL_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Usługa zależna (MonoriseCore) chwilowo niedostępna (INTERNAL_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/support/mailboxes": {
+      "get": {
+        "tags": [
+          "Support"
+        ],
+        "operationId": "listSupportMailboxes",
+        "summary": "Podłączone skrzynki firmy, bez haseł i wiadomości",
+        "description": "Ustawienia skrzynek wszystkich osób w firmie dla operatora Monorise w trybie wsparcia (ADR-0119): właściciel, adres, login oraz serwery IMAP i SMTP. Nie zwraca haseł, folderów ani wiadomości i nie łączy się z serwerem poczty. Wymaga uprawnienia `avenmail.mailboxes.read` i sesji trybu wsparcia; osoba z firmy dostaje `403 PERMISSION_DENIED`.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Skrzynki firmy, według adresu.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportMailboxesListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Brak albo nieważny token dostępu albo wygasła sesja (UNAUTHENTICATED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Brak dostępu do produktu albo brak uprawnienia (PRODUCT_ACCESS_REQUIRED, PERMISSION_DENIED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2147,7 +2218,10 @@
                 "type": "string"
               },
               "email": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -2202,13 +2276,32 @@
           },
           "capabilities": {
             "$ref": "#/components/schemas/Capabilities"
+          },
+          "support": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "expiresAt": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "expiresAt"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "account",
           "employee",
           "organization",
-          "capabilities"
+          "capabilities",
+          "support"
         ]
       },
       "MeResponse": {
@@ -2634,6 +2727,83 @@
           "host",
           "port",
           "security"
+        ]
+      },
+      "SupportMailbox": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "imap": {
+            "$ref": "#/components/schemas/ServerSettings"
+          },
+          "smtp": {
+            "$ref": "#/components/schemas/ServerSettings"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "ownerName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "displayName",
+          "username",
+          "imap",
+          "smtp",
+          "createdAt",
+          "ownerName",
+          "updatedAt"
+        ]
+      },
+      "SupportMailboxesList": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SupportMailbox"
+        }
+      },
+      "SupportMailboxesListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SupportMailboxesList"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ApiMeta"
+          },
+          "error": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "data",
+          "meta",
+          "error"
         ]
       },
       "TestAccountResponse": {

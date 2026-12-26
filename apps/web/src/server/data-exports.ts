@@ -1,7 +1,8 @@
 import "server-only";
+import { SECURITY_LABELS } from "@aven/client/display";
 import { AVENMAIL_PERMISSIONS } from "@aven/contracts";
-import { withCompanyExport, type MailAccountModel, type MailSecurity, type PrismaClient } from "@aven/db";
-import { CoreApiError, paginate, type CoreClient } from "@monorise-team/sdk";
+import type { PrismaClient } from "@aven/db";
+import type { CoreClient } from "@monorise-team/sdk";
 import {
   createDataExports,
   type DataExportJob,
@@ -9,6 +10,7 @@ import {
   type ExportColumn,
   type ExportWriter,
 } from "@monorise-team/sdk/exports";
+import { loadPeople, readCompanyMailboxes, type CompanyMailbox } from "./company-mailboxes";
 import { config } from "./config";
 import { getDataRequestsCoreClient, getMachineCoreClient } from "./core";
 import { getDb } from "./db";
@@ -36,78 +38,15 @@ export interface CollectOptions {
   readonly pageSize?: number;
 }
 
-const DEFAULT_PAGE_SIZE = 500;
-
-const SECURITY_LABELS: Readonly<Record<MailSecurity, string>> = {
-  ssl: "SSL/TLS",
-  starttls: "STARTTLS",
-  none: "Bez szyfrowania",
-};
-
-/** Skrzynka bez hasła: baza go tu nawet nie odczytuje. */
-type ExportedMailbox = Omit<MailAccountModel, "passwordCiphertext">;
-
-interface Person {
-  readonly employeeId: string;
-  readonly name: string;
-}
-
-/**
- * Osoby według konta. Gdy dostęp firmy do AvenMail już się skończył, Core ich nie poda, więc zostają same
- * identyfikatory kont, które łączą się z plikiem `konta` z części Core.
- */
-async function loadPeople(
-  core: CollectOptions["core"],
-  organizationId: string,
-  signal: AbortSignal,
-): Promise<ReadonlyMap<string, Person>> {
-  const people = new Map<string, Person>();
-  try {
-    for await (const { id, accountId, firstName, lastName } of paginate(core.listProductDirectoryEmployees, {
-      path: { productKey: AVENMAIL_PERMISSIONS.product },
-      query: { organizationId, limit: 100 },
-      signal,
-    })) {
-      if (accountId) people.set(accountId, { employeeId: id, name: `${firstName} ${lastName}`.trim() });
-    }
-  } catch (error) {
-    if (!(error instanceof CoreApiError) || (error.status !== 403 && error.status !== 404)) throw error;
-  }
-  return people;
-}
-
-/** Skrzynki stronami, każda w krótkiej transakcji, żeby duża firma nie zajęła pamięci ani połączenia z bazą. */
-async function* readMailboxes(
-  db: PrismaClient,
-  organizationId: string,
-  pageSize: number,
-  signal: AbortSignal,
-): AsyncGenerator<ExportedMailbox> {
-  let after: string | undefined;
-  do {
-    signal.throwIfAborted();
-    const page = await withCompanyExport(db, organizationId, (tx) =>
-      tx.mailAccount.findMany({
-        where: { organizationId, ...(after && { id: { gt: after } }) },
-        omit: { passwordCiphertext: true },
-        orderBy: { id: "asc" },
-        take: pageSize,
-      }),
-    );
-    yield* page;
-    after = page.length === pageSize ? page.at(-1)?.id : undefined;
-  } while (after);
-}
-
 /** Zapisuje wszystkie dane jednej firmy do archiwum eksportu. */
 export async function collectCompanyData(
   writer: ExportWriter,
   { organizationId }: DataExportJob,
   signal: AbortSignal,
-  { db, core, pageSize = DEFAULT_PAGE_SIZE }: CollectOptions,
+  { db, core, pageSize }: CollectOptions,
 ): Promise<void> {
   const people = await loadPeople(core, organizationId, signal);
-  const columns: readonly ExportColumn<ExportedMailbox>[] = [
+  const columns: readonly ExportColumn<CompanyMailbox>[] = [
     { key: "id", label: "Identyfikator", value: (row) => row.id },
     { key: "employee", label: "Osoba", value: (row) => people.get(row.userId)?.name },
     { key: "employeeId", label: "Identyfikator osoby", value: (row) => people.get(row.userId)?.employeeId },
@@ -124,11 +63,11 @@ export async function collectCompanyData(
     { key: "createdAt", label: "Data podłączenia", value: (row) => row.createdAt },
     { key: "updatedAt", label: "Ostatnia zmiana", value: (row) => row.updatedAt },
   ];
-  await writer.addTable<ExportedMailbox>({
+  await writer.addTable<CompanyMailbox>({
     name: "skrzynki",
     description: "Podłączone skrzynki wszystkich osób, bez haseł. Wiadomości są na serwerze poczty, nie w AvenMail",
     columns,
-    rows: readMailboxes(db, organizationId, pageSize, signal),
+    rows: readCompanyMailboxes(db, organizationId, { pageSize, signal }),
   });
 }
 

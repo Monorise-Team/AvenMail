@@ -21,6 +21,8 @@ export function createDb(connectionString: string): PrismaClient {
 export interface Actor {
   organizationId: string;
   userId: string;
+  /** Operator w trybie wsparcia (ADR-0119): transakcja jest tylko do odczytu, więc baza odrzuci każdy zapis. */
+  readOnly?: boolean;
 }
 
 /**
@@ -30,6 +32,7 @@ export interface Actor {
  */
 export async function withUser<T>(db: PrismaClient, actor: Actor, fn: (tx: Tx) => Promise<T>): Promise<T> {
   return db.$transaction(async (tx) => {
+    if (actor.readOnly) await tx.$executeRaw`SET TRANSACTION READ ONLY`;
     await tx.$executeRaw`SELECT set_config('app.organization_id', ${actor.organizationId}, true),
                                 set_config('app.user_id', ${actor.userId}, true)`;
     return fn(tx);
@@ -43,21 +46,11 @@ function assertUuid(value: string, label: string): string {
   return value;
 }
 
-// ── Eksport i usuwanie danych (K-26, ADR-0120) ───────────────────────────────────────────────────────
-
-/** Najdłuższe usuwanie jednej tabeli dużej firmy. Zlecenie z Core ma 30 minut na całość. */
-const COMPANY_REMOVAL_TIMEOUT_MS = 10 * 60_000;
-
-const companyLockKey = (organizationId: string) => `avenmail:company:${assertUuid(organizationId, "organizationId")}`;
-
-const personLockKey = ({ organizationId, userId }: Actor) =>
-  `avenmail:person:${assertUuid(organizationId, "organizationId")}:${assertUuid(userId, "userId")}`;
-
 /**
- * Odczyt skrzynek wszystkich osób z jednej firmy na potrzeby eksportu. Transakcja jest tylko do odczytu, a firmę
- * wskazuje Core w odebranym zleceniu.
+ * Odczyt skrzynek wszystkich osób z jednej firmy: do eksportu danych (ADR-0120, firmę wskazuje Core w zleceniu) i dla
+ * operatora w trybie wsparcia (ADR-0119, firma z jego sesji). Transakcja jest tylko do odczytu.
  */
-export async function withCompanyExport<T>(
+export async function withCompanyRead<T>(
   db: PrismaClient,
   organizationId: string,
   fn: (tx: Tx) => Promise<T>,
@@ -67,10 +60,20 @@ export async function withCompanyExport<T>(
     await tx.$executeRaw`SET TRANSACTION READ ONLY`;
     await tx.$executeRaw`SELECT set_config('app.organization_id', ${validOrganizationId}, true),
                                 set_config('app.user_id', '', true),
-                                set_config('app.company_export', 'on', true)`;
+                                set_config('app.company_read', 'on', true)`;
     return fn(tx);
   });
 }
+
+// ── Usuwanie danych (K-26, ADR-0120) ────────────────────────────────────────────────────────────────
+
+/** Najdłuższe usuwanie jednej tabeli dużej firmy. Zlecenie z Core ma 30 minut na całość. */
+const COMPANY_REMOVAL_TIMEOUT_MS = 10 * 60_000;
+
+const companyLockKey = (organizationId: string) => `avenmail:company:${assertUuid(organizationId, "organizationId")}`;
+
+const personLockKey = ({ organizationId, userId }: Actor) =>
+  `avenmail:person:${assertUuid(organizationId, "organizationId")}:${assertUuid(userId, "userId")}`;
 
 /**
  * Ustawia bieżącą transakcję na usuwanie danych jednej osoby. Czeka na jej trwające zapisy, a następne odrzuci

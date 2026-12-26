@@ -21,6 +21,7 @@ import {
   type MoveRequest,
   type SendRequest,
   type SendResult,
+  type SupportMailbox,
 } from "@aven/contracts";
 
 export class ApiError extends Error {
@@ -100,6 +101,10 @@ export function createClient({ baseUrl = "", getToken, mobileVersion, fetch: fet
         });
       },
     },
+    support: {
+      /** Skrzynki firmy dla operatora Monorise w trybie wsparcia (ADR-0119); osoba z firmy dostaje 403. */
+      mailboxes: () => request<SupportMailbox[]>("GET", "/support/mailboxes"),
+    },
     accounts: {
       list: () => request<MailAccount[]>("GET", "/accounts"),
       test: (input: MailAccountInput) => request<{ ok: true }>("POST", "/accounts/test", input),
@@ -134,6 +139,7 @@ export type {
   Message,
   MessagePage,
   MessageSummary,
+  SupportMailbox,
 } from "@aven/contracts";
 
 export {

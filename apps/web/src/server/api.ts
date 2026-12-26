@@ -1,7 +1,7 @@
 import "server-only";
 import { CLIENT_VERSION_HEADER, type ApiErrorBody, type ErrorCode } from "@aven/contracts";
 import { MailError } from "@aven/mail-engine";
-import { AuthError, AuthUnavailableError } from "@monorise-team/auth";
+import { AuthError, AuthUnavailableError, SupportModeError } from "@monorise-team/auth";
 import { PermissionError } from "@monorise-team/permissions";
 import {
   CoreApiError,
@@ -54,6 +54,15 @@ function respond(request: NextRequest, status: number, body: unknown, headers: R
   return NextResponse.json(body, { status, headers: responseHeaders });
 }
 
+/** Odmowa logowania; w trybie wsparcia (ADR-0119) operator widzi jej powód. */
+export function authFailure(error: AuthError): ApiFailure {
+  if (error.code === "UNAUTHENTICATED") {
+    return new ApiFailure(error.statusCode, error.code, "Zaloguj się kontem Monorise");
+  }
+  const message = error instanceof SupportModeError ? error.message : "Żądanie spoza AvenMail";
+  return new ApiFailure(error.statusCode, error.code, message);
+}
+
 function toFailure(error: unknown): ApiFailure {
   if (error instanceof ApiFailure) return error;
   if (error instanceof ZodError) {
@@ -65,13 +74,7 @@ function toFailure(error: unknown): ApiFailure {
     );
   }
   if (error instanceof MailError) return new ApiFailure(MAIL_STATUS[error.code] ?? 502, error.code, error.message);
-  if (error instanceof AuthError) {
-    return new ApiFailure(
-      error.statusCode,
-      error.code,
-      error.code === "UNAUTHENTICATED" ? "Zaloguj się kontem Monorise" : "Żądanie spoza AvenMail",
-    );
-  }
+  if (error instanceof AuthError) return authFailure(error);
   if (error instanceof AuthUnavailableError) {
     return new ApiFailure(503, "INTERNAL_ERROR", "Logowanie Monorise jest chwilowo niedostępne");
   }

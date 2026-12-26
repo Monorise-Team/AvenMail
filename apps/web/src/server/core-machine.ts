@@ -14,6 +14,8 @@ export const CORE_EVENTS_READ_SCOPE = "core:events.read";
 export const CORE_NOTIFICATIONS_SEND_SCOPE = "core:notifications.send";
 /** Zlecenia eksportu i usuwania danych (ADR-0120); poza domyślnym tokenem maszynowym. */
 export const CORE_DATA_REQUESTS_WRITE_SCOPE = "core:data_requests.write";
+/** Dziennik odczytów w trybie wsparcia (ADR-0119); poza domyślnym tokenem maszynowym. */
+export const CORE_AUDIT_WRITE_SCOPE = "core:audit.write";
 export const CORE_MACHINE_SCOPES = `${CORE_PERMISSIONS_READ_SCOPE} ${CORE_DIRECTORY_READ_SCOPE} ${CORE_EVENTS_READ_SCOPE} ${CORE_NOTIFICATIONS_SEND_SCOPE}`;
 
 export const DEFAULT_TOKEN_REFRESH_MARGIN_MS = 30_000;

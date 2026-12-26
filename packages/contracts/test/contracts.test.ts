@@ -94,6 +94,7 @@ describe("schematy", () => {
       employee: { id: "emp-1", firstName: "Anna", lastName: "Nowak", fullName: "Anna Nowak", jobTitle: null },
       organization: { id: "org-1", name: "Acme" },
       capabilities: caps,
+      support: null,
     });
     expect(me.capabilities.readMail).toBe(true);
   });
@@ -106,10 +107,17 @@ describe("uprawnienia i gotowe role AvenMail", () => {
       "avenmail.mail.read",
       "avenmail.mail.send",
       "avenmail.mailboxes.manage",
+      "avenmail.mailboxes.read",
     ]);
     for (const entry of AVENMAIL_PERMISSION_MANIFEST) {
       expect(entry.description.length).toBeGreaterThan(5);
     }
+  });
+
+  it("operator w trybie wsparcia dostaje tylko podgląd ustawień skrzynek, a gotowe role go nie mają (ADR-0119)", () => {
+    const key = AVENMAIL_PERMISSIONS.keys["mailboxes.read"];
+    expect(AVENMAIL_PERMISSION_MANIFEST.filter((item) => item.support).map((item) => item.key)).toEqual([key]);
+    for (const template of AVENMAIL_ROLE_TEMPLATES) expect(template.permissions).not.toContain(key);
   });
 
   it("definiuje gotowe role wyłącznie z zadeklarowanych uprawnień", () => {

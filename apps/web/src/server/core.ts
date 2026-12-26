@@ -1,11 +1,17 @@
 import "server-only";
-import type { Me } from "@aven/contracts";
+import { AVENMAIL_PERMISSIONS, type Me } from "@aven/contracts";
+import type { SupportAccess } from "@monorise-team/auth";
 import type { Session } from "@monorise-team/auth/next";
 import { createCoreClient, type CoreClient, type CoreRetryConfig, type CoreRetryOption } from "@monorise-team/sdk";
 import { ApiFailure } from "./api";
 import type { Caller } from "./auth";
 import { config } from "./config";
-import { CORE_DATA_REQUESTS_WRITE_SCOPE, CORE_MACHINE_SCOPES, createMachineTokenProvider } from "./core-machine";
+import {
+  CORE_AUDIT_WRITE_SCOPE,
+  CORE_DATA_REQUESTS_WRITE_SCOPE,
+  CORE_MACHINE_SCOPES,
+  createMachineTokenProvider,
+} from "./core-machine";
 
 const getMachineConfig = () => ({
   coreAuthUrl: config.coreAuthUrl,
@@ -18,6 +24,7 @@ const dataRequestsTokenProvider = createMachineTokenProvider({
   getConfig: getMachineConfig,
   scope: CORE_DATA_REQUESTS_WRITE_SCOPE,
 });
+const auditTokenProvider = createMachineTokenProvider({ getConfig: getMachineConfig, scope: CORE_AUDIT_WRITE_SCOPE });
 
 /**
  * Domyślna polityka ponawiania żądań do Core API przy chwilowych błędach sieci, 429 oraz 502/503/504.
@@ -74,10 +81,20 @@ export function getDataRequestsCoreClient(): CoreClient {
   });
 }
 
+/** Klient Core API do wpisów w dzienniku firmy (ADR-0105), z osobnym tokenem `core:audit.write`. */
+export function getAuditCoreClient(): CoreClient {
+  return createCoreClient({
+    baseUrl: config.coreApiUrl,
+    getAccessToken: () => auditTokenProvider.getAccessToken(),
+    retry: coreRetryOption,
+  });
+}
+
 /** Czyści pamięć podręczną tokenów maszynowych (używane głównie w testach). */
 export function resetMachineCoreTokenCache(): void {
   machineTokenProvider.clear();
   dataRequestsTokenProvider.clear();
+  auditTokenProvider.clear();
 }
 
 /**
@@ -92,6 +109,7 @@ export async function getCurrentProfile(caller: Caller): Promise<Omit<Me, "capab
       "Trasa /api/v1/me wymaga sesji przeglądarki (BFF). Aplikacje z tokenem Bearer pobierają profil bezpośrednio z Core API.",
     );
   }
+  if (caller.support) return getSupportProfile(caller, caller.support);
   const core = createUserCoreClient(caller.session);
   const me = await core.getMe();
   const fullName = `${me.employee.firstName} ${me.employee.lastName}`.trim();
@@ -111,5 +129,29 @@ export async function getCurrentProfile(caller: Caller): Promise<Omit<Me, "capab
       id: me.organization.id,
       name: me.organization.name,
     },
+    support: null,
+  };
+}
+
+/**
+ * Profil operatora Monorise w trybie wsparcia (ADR-0119). Core API nie przyjmuje jego tokenu, więc nazwę firmy
+ * podaje katalog.
+ */
+async function getSupportProfile(caller: Caller, support: SupportAccess): Promise<Omit<Me, "capabilities">> {
+  const organization = await getMachineCoreClient().getProductDirectoryOrganization({
+    path: { productKey: AVENMAIL_PERMISSIONS.product },
+    query: { organizationId: caller.organizationId },
+  });
+  return {
+    account: { id: caller.accountId, email: null },
+    employee: {
+      id: caller.employeeId,
+      firstName: "Zespół",
+      lastName: "Monorise",
+      fullName: "Zespół Monorise",
+      jobTitle: null,
+    },
+    organization: { id: organization.id, name: organization.name },
+    support: { expiresAt: support.expiresAt.toISOString() },
   };
 }

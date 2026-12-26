@@ -1,4 +1,4 @@
-import type { Address, Folder, FolderRole } from "@aven/contracts";
+import type { Address, Folder, FolderRole, Security, ServerSettings } from "@aven/contracts";
 
 const time = new Intl.DateTimeFormat("pl-PL", { hour: "2-digit", minute: "2-digit" });
 const dayMonth = new Intl.DateTimeFormat("pl-PL", { day: "numeric", month: "short" });
@@ -52,6 +52,16 @@ export const FOLDER_NAMES: Record<FolderRole, string> = {
 /** Nazwa folderu: polska dla znanych ról, a dla własnych folderów taka jak na serwerze poczty. */
 export const folderLabel = (folder: Pick<Folder, "name" | "role">): string =>
   folder.role ? FOLDER_NAMES[folder.role] : folder.name;
+
+export const SECURITY_LABELS: Readonly<Record<Security, string>> = {
+  ssl: "SSL/TLS",
+  starttls: "STARTTLS",
+  none: "Bez szyfrowania",
+};
+
+/** Adres serwera poczty w jednym wierszu, np. „imap.acme.com, port 993, SSL/TLS”. */
+export const serverLabel = ({ host, port, security }: ServerSettings): string =>
+  `${host}, port ${port}, ${SECURITY_LABELS[security]}`;
 
 /** Rozmiar załącznika, np. „114 KB”. */
 export function formatSize(bytes: number): string {

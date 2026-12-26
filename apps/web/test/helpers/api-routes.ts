@@ -1,0 +1,99 @@
+/** Wszystkie trasy `/api/v1/*` w testach: jeden spis dla kontraktu produktu i trybu wsparcia. */
+import { NextRequest } from "next/server";
+import * as accountById from "@/app/api/v1/accounts/[id]/route";
+import * as accountFolders from "@/app/api/v1/accounts/[id]/folders/route";
+import * as accountMessages from "@/app/api/v1/accounts/[id]/messages/route";
+import * as accountMessageByUid from "@/app/api/v1/accounts/[id]/messages/[uid]/route";
+import * as accountMessageMove from "@/app/api/v1/accounts/[id]/messages/[uid]/move/route";
+import * as accountSend from "@/app/api/v1/accounts/[id]/send/route";
+import * as accounts from "@/app/api/v1/accounts/route";
+import * as accountsTest from "@/app/api/v1/accounts/test/route";
+import * as health from "@/app/api/v1/health/route";
+import * as meCapabilities from "@/app/api/v1/me/capabilities/route";
+import * as me from "@/app/api/v1/me/route";
+import * as supportMailboxes from "@/app/api/v1/support/mailboxes/route";
+
+type AnyNextRouteHandler = (
+  request: NextRequest,
+  context: { params: Promise<Record<string, string>> },
+) => Promise<Response>;
+
+interface RoutePatternEntry {
+  method: string;
+  template: string;
+  handler: AnyNextRouteHandler;
+  regex: RegExp;
+  paramNames: string[];
+}
+
+function compileTemplate(template: string): { regex: RegExp; paramNames: string[] } {
+  const paramNames: string[] = [];
+  const escaped = template.replace(/\{([^}]+)\}/g, (_match, name: string) => {
+    paramNames.push(name);
+    return "([^/]+)";
+  });
+  return { regex: new RegExp(`^${escaped}$`), paramNames };
+}
+
+function adapt<P>(
+  fn: (request: NextRequest, context: { params: Promise<P> }) => Promise<Response>,
+): AnyNextRouteHandler {
+  return (request, context) => fn(request, context as unknown as { params: Promise<P> });
+}
+
+export const ROUTE_HANDLERS: Readonly<Record<string, AnyNextRouteHandler>> = {
+  "GET /api/v1/health": adapt(health.GET),
+  "GET /api/v1/me": adapt(me.GET),
+  "GET /api/v1/me/capabilities": adapt(meCapabilities.GET),
+  "GET /api/v1/support/mailboxes": adapt(supportMailboxes.GET),
+  "GET /api/v1/accounts": adapt(accounts.GET),
+  "POST /api/v1/accounts": adapt(accounts.POST),
+  "POST /api/v1/accounts/test": adapt(accountsTest.POST),
+  "DELETE /api/v1/accounts/{id}": adapt(accountById.DELETE),
+  "GET /api/v1/accounts/{id}/folders": adapt(accountFolders.GET),
+  "GET /api/v1/accounts/{id}/messages": adapt(accountMessages.GET),
+  "GET /api/v1/accounts/{id}/messages/{uid}": adapt(accountMessageByUid.GET),
+  "PATCH /api/v1/accounts/{id}/messages/{uid}": adapt(accountMessageByUid.PATCH),
+  "DELETE /api/v1/accounts/{id}/messages/{uid}": adapt(accountMessageByUid.DELETE),
+  "POST /api/v1/accounts/{id}/messages/{uid}/move": adapt(accountMessageMove.POST),
+  "POST /api/v1/accounts/{id}/send": adapt(accountSend.POST),
+};
+
+const COMPILED_ROUTES: RoutePatternEntry[] = Object.entries(ROUTE_HANDLERS)
+  .sort(([a], [b]) => (a.includes("{") ? 1 : 0) - (b.includes("{") ? 1 : 0))
+  .map(([key, handler]) => {
+    const [method, template] = key.split(" ") as [string, string];
+    const { regex, paramNames } = compileTemplate(template);
+    return { method, template, handler, regex, paramNames };
+  });
+
+/** Kieruje żądanie do prawdziwej trasy Next.js, tak jak zrobiłby to serwer. */
+export async function dispatchNextRoute(request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  const method = request.method.toUpperCase();
+  for (const entry of COMPILED_ROUTES) {
+    if (entry.method !== method) continue;
+    const match = entry.regex.exec(url.pathname);
+    if (!match) continue;
+    const params: Record<string, string> = {};
+    for (let i = 0; i < entry.paramNames.length; i++) {
+      params[entry.paramNames[i]!] = decodeURIComponent(match[i + 1]!);
+    }
+    const body = method === "GET" || method === "HEAD" ? undefined : await request.text();
+    const nextRequest = new NextRequest(request.url, {
+      method,
+      headers: request.headers,
+      ...(body !== undefined && body.length > 0 ? { body } : {}),
+    });
+    return entry.handler(nextRequest, { params: Promise.resolve(params) });
+  }
+
+  return new Response(
+    JSON.stringify({
+      data: null,
+      meta: { requestId: "req_dispatch_404" },
+      error: { code: "NOT_FOUND", message: `Nieznana trasa API: ${method} ${url.pathname}`, details: [] },
+    }),
+    { status: 404, headers: { "content-type": "application/json" } },
+  );
+}

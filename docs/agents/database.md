@@ -38,6 +38,10 @@ Dodaje tabele zleceń z ADR-0120, funkcję `public.is_company_removal(uuid)` i p
 
 Przebieg i zasady: [`data-requests.md`](data-requests.md).
 
+### Migracja odczytu całej firmy (`20261226200000_company_read`)
+
+Zastępuje politykę `company_export_select` polityką `company_read_select` (zmienna transakcji `app.company_read`), bo z tego samego zakresu korzysta też tryb wsparcia ([`support-mode.md`](support-mode.md)). Ustawia ją tylko `withCompanyRead`.
+
 ## Funkcje pomocnicze RLS i `withUser`
 
 Migracja `20261123000001_rls` definiuje dwie stabilne funkcje SQL odczytujące zmienne lokalne transakcji:
@@ -52,9 +56,10 @@ Tabela `public.mail_accounts` ma włączone i wymuszone RLS (`ENABLE` + `FORCE R
 
 Skrzynkę widzi wyłącznie jej właściciel w swojej firmie (np. pracownica Anna w firmie Acme nie zobaczy skrzynek innej osoby z Acme ani z innej firmy).
 
-Po stronie TypeScript w imieniu osoby działa tylko `withUser(db, actor, fn)` z `packages/db/src/index.ts` (zakresy eksportu i usuwania opisuje [`data-requests.md`](data-requests.md)):
+Po stronie TypeScript w imieniu osoby działa tylko `withUser(db, actor, fn)` z `packages/db/src/index.ts` (odczyt całej firmy i usuwanie opisują [`data-requests.md`](data-requests.md) i [`support-mode.md`](support-mode.md)):
 
 - uruchamia `SELECT set_config('app.organization_id', ..., true), set_config('app.user_id', ..., true)` wewnątrz `db.$transaction`,
+- z `actor.readOnly` (operator w trybie wsparcia) zaczyna transakcję od `SET TRANSACTION READ ONLY`,
 - po zakończeniu transakcji zmienne znikają i nie przeciekają na inne połączenia z puli.
 
 Połączeń z serwerami poczty (IMAP/SMTP) nigdy nie prowadzimy wewnątrz transakcji `withUser`: najpierw odczytujemy konfigurację skrzynki i zamykamy transakcję, a dopiero potem łączymy się z serwerem poczty.
