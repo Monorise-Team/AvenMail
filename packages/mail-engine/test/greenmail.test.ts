@@ -14,6 +14,7 @@ import {
   listContacts,
   getMessageDetails,
   getMessageSource,
+  getThread,
   listFolders,
   listMessages,
   saveDraft,
@@ -616,6 +617,136 @@ describe.skipIf(!host)("silnik na serwerze GreenMail", () => {
     expect(addresses).not.toContain("no-reply@serwis.test");
     expect(addresses).not.toContain(mailUser);
     expect(contacts.find((contact) => contact.address === "ewa@biuro.test")?.name).toBe("Ewa Nowak");
+  });
+
+  it("zbiera rozmowę z INBOX, Wysłanych i Archiwum bez duplikatów i bez obcego maila o tym samym temacie", async () => {
+    const mailUser = `watki-${randomUUID().slice(0, 8)}@acme.test`;
+    const mailConfig: MailboxConfig = { ...config, email: mailUser };
+    const msg = (headers: string[], body: string, date: Date) =>
+      [
+        ...headers,
+        `Date: ${date.toUTCString()}`,
+        "MIME-Version: 1.0",
+        'Content-Type: text/plain; charset="utf-8"',
+        "",
+        body,
+      ].join("\r\n");
+
+    const d1 = new Date(Date.UTC(2026, 11, 1, 9, 0));
+    const d2 = new Date(Date.UTC(2026, 11, 1, 10, 0));
+    const d3 = new Date(Date.UTC(2026, 11, 1, 11, 0));
+    const d4 = new Date(Date.UTC(2026, 11, 1, 12, 0));
+
+    let inboxReplyUid = 0;
+    await withImap(mailConfig, policy, async (client) => {
+      await client.mailboxCreate("Sent");
+      await client.mailboxCreate("Archive");
+      await client.mailboxCreate("Drafts");
+
+      // Pierwsza wiadomość w Archiwum
+      await client.append(
+        "Archive",
+        msg(
+          [`From: Jan <jan@acme.test>`, `To: ${mailUser}`, "Subject: Dostawa", "Message-ID: <d-1@acme.test>"],
+          "Kiedy dostawa?",
+          d1,
+        ),
+        ["\\Seen"],
+        d1,
+      );
+      // Własna odpowiedź w Wysłanych
+      await client.append(
+        "Sent",
+        msg(
+          [
+            `From: Anna <${mailUser}>`,
+            "To: Jan <jan@acme.test>",
+            "Subject: Re: Dostawa",
+            "Message-ID: <d-2@acme.test>",
+            "In-Reply-To: <d-1@acme.test>",
+            "References: <d-1@acme.test>",
+          ],
+          "W piątek rano.",
+          d2,
+        ),
+        ["\\Seen"],
+        d2,
+      );
+      // Odpowiedź Jana w INBOX
+      const added = await client.append(
+        "INBOX",
+        msg(
+          [
+            "From: Jan <jan@acme.test>",
+            `To: ${mailUser}`,
+            "Subject: Re: Dostawa",
+            "Message-ID: <d-3@acme.test>",
+            "In-Reply-To: <d-2@acme.test>",
+            "References: <d-1@acme.test> <d-2@acme.test>",
+          ],
+          "Pasuje, dziękuję.",
+          d3,
+        ),
+        [],
+        d3,
+      );
+      inboxReplyUid = added ? added.uid! : 0;
+
+      // Duplikat drugiej wiadomości w Archiwum (powinien zostać pominięty)
+      await client.append(
+        "Archive",
+        msg(
+          [
+            `From: Anna <${mailUser}>`,
+            "To: Jan <jan@acme.test>",
+            "Subject: Re: Dostawa",
+            "Message-ID: <d-2@acme.test>",
+            "In-Reply-To: <d-1@acme.test>",
+            "References: <d-1@acme.test>",
+          ],
+          "W piątek rano.",
+          d2,
+        ),
+        ["\\Seen"],
+        d2,
+      );
+      // Niepowiązany mail o tym samym temacie
+      await client.append(
+        "INBOX",
+        msg(
+          ["From: Ewa <ewa@acme.test>", `To: ${mailUser}`, "Subject: Re: Dostawa", "Message-ID: <inne@acme.test>"],
+          "Inna sprawa.",
+          d4,
+        ),
+        [],
+        d4,
+      );
+      // Wersja robocza w Drafts (nigdy nie wchodzi do rozmowy)
+      await client.append(
+        "Drafts",
+        msg(
+          [
+            `From: Anna <${mailUser}>`,
+            "To: Jan <jan@acme.test>",
+            "Subject: Re: Dostawa",
+            "Message-ID: <d-draft@acme.test>",
+            "In-Reply-To: <d-3@acme.test>",
+            "References: <d-1@acme.test> <d-2@acme.test> <d-3@acme.test>",
+          ],
+          "Szkic",
+          d4,
+        ),
+        ["\\Draft", "\\Seen"],
+        d4,
+      );
+    });
+
+    const thread = await getThread(mailConfig, policy, { folder: "INBOX", uid: inboxReplyUid });
+    expect(thread.map(({ messageId, folder }) => ({ messageId, folder }))).toEqual([
+      { messageId: "<d-1@acme.test>", folder: "Archive" },
+      { messageId: "<d-2@acme.test>", folder: "Sent" },
+      { messageId: "<d-3@acme.test>", folder: "INBOX" },
+    ]);
   });
 
   it("zwraca MAIL_CONNECTION_FAILED, gdy serwer nie odpowiada", async () => {

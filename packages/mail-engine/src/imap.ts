@@ -1,23 +1,31 @@
-import type {
-  Address,
-  Attachment,
-  BatchRequest,
-  BatchResult,
-  DraftResult,
-  Folder,
-  FolderRole,
-  Message,
-  MessagePage,
-  MessageRef,
-  MessageSummary,
+import {
+  MAX_SUMMARY_REFERENCES,
+  type Address,
+  type Attachment,
+  type BatchRequest,
+  type BatchResult,
+  type DraftResult,
+  type Folder,
+  type FolderRole,
+  type Message,
+  type MessagePage,
+  type MessageRef,
+  type MessageSummary,
 } from "@aven/contracts";
-import { ImapFlow, type FetchMessageObject, type ListResponse, type MessageStructureObject } from "imapflow";
+import {
+  ImapFlow,
+  type FetchMessageObject,
+  type FetchQueryObject,
+  type ListResponse,
+  type MessageStructureObject,
+} from "imapflow";
 import { simpleParser, type AddressObject, type Attachment as ParsedAttachment, type ParsedMail } from "mailparser";
 import { composeMessage, type ComposableMessage } from "./compose.js";
 import { MailError, toMailError } from "./errors.js";
 import { resolveMailHost, type HostPolicy } from "./hosts.js";
 import { searchQuery } from "./search.js";
 import { parseMessage, previewText } from "./text.js";
+import { parseMessageIds, parseThreadHeaders, trimReferences } from "./threads.js";
 import type { AttachmentContent, MailboxConfig } from "./types.js";
 
 const TIMEOUT_MS = 20_000;
@@ -26,15 +34,17 @@ const PREVIEW_BYTES = 6_144;
 /** Obrazy z załączników wstawiamy w HTML tylko do tej łącznej wielkości. */
 const INLINE_IMAGES_LIMIT = 4 * 1024 * 1024;
 
-const SUMMARY_FIELDS = {
+const SUMMARY_FIELDS: FetchQueryObject = {
   uid: true,
   flags: true,
   envelope: true,
   bodyStructure: true,
   internalDate: true,
   size: true,
+  // Osobno od początku źródła, bo długie nagłówki potrafią wypchnąć References poza pierwsze 6 KB
+  headers: ["references", "in-reply-to"],
   source: { start: 0, maxLength: PREVIEW_BYTES },
-} as const;
+};
 
 /**
  * Jedno połączenie IMAP na jedno zadanie: łączy się, wykonuje `task` i zawsze się wylogowuje. Hasło
@@ -186,9 +196,14 @@ function firstDate(...values: (Date | string | undefined)[]): Date {
 function toSummary(message: FetchMessageObject, parsed: ParsedMail | null): MessageSummary {
   const envelope = message.envelope;
   const flags = message.flags ?? new Set<string>();
+  const thread = parseThreadHeaders(message.headers);
+  const messageId = parseMessageIds(envelope?.messageId)[0] ?? (envelope?.messageId?.trim() || null);
+  const envelopeInReplyTo = parseMessageIds(envelope?.inReplyTo)[0] ?? null;
   return {
     uid: message.uid,
-    messageId: envelope?.messageId ?? null,
+    messageId,
+    inReplyTo: thread.inReplyTo ?? envelopeInReplyTo,
+    references: trimReferences(thread.references, MAX_SUMMARY_REFERENCES),
     subject: (isDamaged(envelope?.subject) && parsed?.subject) || (envelope?.subject ?? ""),
     from: repairedAddresses(addresses(envelope?.from), parsed?.from)[0] ?? null,
     to: repairedAddresses(addresses(envelope?.to), parsed?.to),
@@ -203,7 +218,7 @@ function toSummary(message: FetchMessageObject, parsed: ParsedMail | null): Mess
   };
 }
 
-async function fetchSummaries(
+export async function fetchSummaries(
   client: ImapFlow,
   range: string | number[],
   options?: { uid?: boolean },

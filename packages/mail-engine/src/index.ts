@@ -26,6 +26,7 @@ export {
   withImap,
 } from "./imap.js";
 export { searchQuery } from "./search.js";
+export { buildThreadSearchQuery, getThread, parseMessageIds } from "./threads.js";
 export { sendMessage, verifySmtp } from "./smtp.js";
 export type { AttachmentContent, MailboxConfig } from "./types.js";
 
