@@ -1,4 +1,4 @@
-import type { AttachmentRef, Message } from "@aven/contracts";
+import type { AttachmentRef, Message, MessageRef, StoredFile } from "@aven/contracts";
 import { attachmentName, listedAttachments, type DraftAttachment } from "./drafts.js";
 import { formatSize } from "./format.js";
 
@@ -144,13 +144,16 @@ function newKey(file: Blob): string {
 
 const refKey = ({ folder, uid, id }: AttachmentRef): string => `${uid}/${id}/${folder}`;
 
+/** Plik z wiadomości w skrzynce. */
+export function storedFile({ folder, uid }: MessageRef, attachment: StoredFile): MailFile {
+  const source = { folder, uid, id: attachment.id };
+  const { size, contentType } = attachment;
+  return { key: refKey(source), name: attachmentName(attachment), size, contentType, source };
+}
+
 /** Pliki pod czytaną wiadomością. */
 export const messageFiles = (message: Message, folder: string): MailFile[] =>
-  listedAttachments(message).map((attachment) => {
-    const source = { folder, uid: message.uid, id: attachment.id };
-    const { size, contentType } = attachment;
-    return { key: refKey(source), name: attachmentName(attachment), size, contentType, source };
-  });
+  listedAttachments(message).map((attachment) => storedFile({ folder, uid: message.uid }, attachment));
 
 /** Pliki przy pisanej wiadomości, w tej samej kolejności co `attachments`. */
 export const draftFiles = (attachments: readonly DraftAttachment[]): MailFile[] =>

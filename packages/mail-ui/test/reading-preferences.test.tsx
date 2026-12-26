@@ -127,6 +127,7 @@ describe("ustawienia czytania i filtr nieprzeczytanych", () => {
       groupThreads: true,
       listGrouping: "date",
       allMailboxes: false,
+      filesLayout: "grid",
     });
 
     window.localStorage.setItem(

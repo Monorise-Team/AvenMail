@@ -3,7 +3,7 @@
 import { decodeText, errorMessage, fileDetails, fileLabel, previewType, type MailFile } from "@aven/client/display";
 import { Button, cn, Dialog, EmptyState, Skeleton } from "@monorise-team/ui";
 import { ChevronLeft, ChevronRight, Download, ZoomIn, ZoomOut } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { useFileContent, useFileSource } from "../lib/attachments.js";
 import { FileIcon } from "./FileIcon.js";
 
@@ -87,6 +87,7 @@ export function AttachmentPreview({
   current,
   status,
   downloading,
+  action,
   onChange,
   onDownload,
   onClose,
@@ -98,6 +99,8 @@ export function AttachmentPreview({
   /** Wynik ostatniego pobrania na urządzenie. */
   status: { text: string; failed: boolean } | null;
   downloading: boolean;
+  /** Dodatkowe działanie obok „Pobierz”. */
+  action?: ReactNode;
   onChange: (file: MailFile) => void;
   onDownload: (file: MailFile) => void;
   onClose: () => void;
@@ -160,6 +163,7 @@ export function AttachmentPreview({
                 {zoom ? "Dopasuj" : "Powiększ"}
               </Button>
             ) : null}
+            {action}
             {download}
           </>
         }

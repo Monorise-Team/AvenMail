@@ -125,6 +125,29 @@ function dateBucket(
   };
 }
 
+export interface DateGroup<T> {
+  readonly id: string;
+  readonly title: string;
+  readonly items: readonly T[];
+}
+
+/** Układa elementy w grupy „Dzisiaj”, „Wczoraj” i dalej aż do miesięcy, od najnowszej. */
+export function groupByDate<T>(items: readonly T[], dateOf: (item: T) => string, now = new Date()): DateGroup<T>[] {
+  const today = localDay(now);
+  const thisWeekStart = today - ((now.getDay() + 6) % 7);
+  const lastWeekStart = thisWeekStart - 7;
+  const buckets = new Map<string, { meta: DateBucket; items: T[] }>();
+  for (const item of items) {
+    const meta = dateBucket(dateOf(item), today, thisWeekStart, lastWeekStart, now.getFullYear(), now.getMonth());
+    const bucket = buckets.get(meta.id);
+    if (bucket) bucket.items.push(item);
+    else buckets.set(meta.id, { meta, items: [item] });
+  }
+  return [...buckets.values()]
+    .sort((a, b) => a.meta.rank - b.meta.rank || a.meta.monthOrder - b.meta.monthOrder)
+    .map(({ meta, items: own }) => ({ id: meta.id, title: meta.title, items: own }));
+}
+
 /** Układa wiersze listy w grupy według daty, osoby albo zostawia jedną listę bez nagłówka. */
 export function groupList(
   threads: readonly Thread[],
@@ -161,27 +184,12 @@ export function groupList(
     return [...groups.values()];
   }
 
-  const today = localDay(now);
-  const thisWeekStart = today - ((now.getDay() + 6) % 7);
-  const lastWeekStart = thisWeekStart - 7;
-  const nowYear = now.getFullYear();
-  const nowMonth = now.getMonth();
-
-  const buckets = new Map<string, { meta: DateBucket; threads: Thread[]; unread: number }>();
-  for (const thread of threads) {
-    const meta = dateBucket(thread.latest.date, today, thisWeekStart, lastWeekStart, nowYear, nowMonth);
-    let bucket = buckets.get(meta.id);
-    if (!bucket) {
-      bucket = { meta, threads: [], unread: 0 };
-      buckets.set(meta.id, bucket);
-    }
-    bucket.threads.push(thread);
-    if (isThreadUnread(thread)) bucket.unread += 1;
-  }
-
-  return [...buckets.values()]
-    .sort((a, b) => a.meta.rank - b.meta.rank || a.meta.monthOrder - b.meta.monthOrder)
-    .map(({ meta, threads: items, unread }) => ({ id: meta.id, title: meta.title, threads: items, unread }));
+  return groupByDate(threads, ({ latest }) => latest.date, now).map(({ id, title, items }) => ({
+    id,
+    title,
+    threads: items,
+    unread: items.filter(isThreadUnread).length,
+  }));
 }
 
 /** Wiersze w kolejności na ekranie, z pominięciem zwiniętych grup. */

@@ -16,6 +16,12 @@ export const INBOX_PATH = "INBOX";
 export const allMailboxesKey = (accountIds: readonly string[], search: string | null) =>
   ["messages", ALL_MAILBOXES, INBOX_PATH, accountIds, ...(search ? ["search", search] : [])] as const;
 
+/** Po odrzuconym haśle nie pytamy dalej sami, jak przy folderach (`foldersQuery`). */
+export function assertNotRefused(queryClient: QueryClient, accountId: string): void {
+  const refused = queryClient.getQueryState(["folders", accountId])?.error;
+  if (refused instanceof ApiError && refused.code === "MAIL_AUTH_FAILED") throw refused;
+}
+
 /** Odebrane wszystkich skrzynek naraz. Skrzynka, która nie odpowiada, nie zabiera z ekranu pozostałych. */
 export const allMailboxesQuery = (
   client: AvenClient,
@@ -27,9 +33,7 @@ export const allMailboxesQuery = (
     queryKey: allMailboxesKey(accountIds, search),
     queryFn: ({ pageParam }): Promise<MailboxesPage> =>
       loadMailboxesPage(pageParam, (accountId, page) => {
-        // Po odrzuconym haśle nie pytamy dalej sami, jak przy folderach (`foldersQuery`)
-        const refused = queryClient.getQueryState(["folders", accountId])?.error;
-        if (refused instanceof ApiError && refused.code === "MAIL_AUTH_FAILED") throw refused;
+        assertNotRefused(queryClient, accountId);
         return search
           ? client.mail.search(accountId, INBOX_PATH, search, page, PAGE_SIZE)
           : client.mail.messages(accountId, INBOX_PATH, page, PAGE_SIZE);

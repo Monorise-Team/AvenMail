@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 /** Fragmenty adresu widoków. Pusty albo nieznany fragment otwiera pocztę (w trybie wsparcia: listę skrzynek). */
 export const VIEW_HASHES = {
   mail: "#poczta",
+  files: "#zalaczniki",
   settings: "#ustawienia",
 } as const;
 
@@ -41,6 +42,7 @@ export const MAILBOXES_SECTION: SettingsSectionDefinition = {
 
 export function parseView(hash: string): AppView {
   const normalized = hash.trim().toLowerCase();
+  if (normalized === VIEW_HASHES.files) return "files";
   return normalized === VIEW_HASHES.settings || normalized.startsWith(`${VIEW_HASHES.settings}/`) ? "settings" : "mail";
 }
 

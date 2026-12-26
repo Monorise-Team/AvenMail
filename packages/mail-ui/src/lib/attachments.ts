@@ -1,7 +1,14 @@
 "use client";
 
-import { isStored, limitConcurrency, previewType, type MailFile } from "@aven/client/display";
-import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  attachmentsLabel,
+  errorMessage,
+  isStored,
+  limitConcurrency,
+  previewType,
+  type MailFile,
+} from "@aven/client/display";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMailClient } from "./context.js";
 
@@ -12,9 +19,9 @@ const inTurn = limitConcurrency(3);
 const KEEP_MS = 2 * 60_000;
 
 /** Zawartość pliku. Z urządzenia jest od razu, ze skrzynki pobiera się raz na miniaturę, podgląd i zapis. */
-function useFileQuery(accountId: string) {
+function useFileQuery() {
   const { client } = useMailClient();
-  return (file: MailFile) =>
+  return (accountId: string, file: MailFile) =>
     queryOptions({
       queryKey: ["attachment", accountId, file.key],
       queryFn: ({ queryKey: [, account] }): Promise<ArrayBuffer> => {
@@ -29,14 +36,40 @@ function useFileQuery(accountId: string) {
 }
 
 export function useFileContent(accountId: string, file: MailFile, enabled: boolean) {
-  return useQuery({ ...useFileQuery(accountId)(file), enabled });
+  return useQuery({ ...useFileQuery()(accountId, file), enabled });
 }
 
 /** Funkcja, która daje bajty pliku do zapisania; korzysta z pliku pobranego już na miniaturę. */
-export function useReadFile(accountId: string): (file: MailFile) => Promise<ArrayBuffer> {
+export function useReadFile(): (accountId: string, file: MailFile) => Promise<ArrayBuffer> {
   const queryClient = useQueryClient();
-  const query = useFileQuery(accountId);
-  return (file) => queryClient.fetchQuery(query(file));
+  const query = useFileQuery();
+  return (accountId, file) => queryClient.fetchQuery(query(accountId, file));
+}
+
+/** Zapis plików na urządzeniu i komunikat o wyniku. */
+export function useDownload(accountOf: (file: MailFile) => string) {
+  const { saveFile } = useMailClient();
+  const readFile = useReadFile();
+  const { mutate, isPending, variables, data, error } = useMutation({
+    mutationFn: async (files: readonly MailFile[]) => {
+      const saved: (string | null)[] = [];
+      for (const file of files) saved.push(await saveFile(file.name, await readFile(accountOf(file), file)));
+      return saved;
+    },
+  });
+  const text = error ? errorMessage(error) : savedLabel(data ?? []);
+  return {
+    download: mutate,
+    pending: isPending ? variables : [],
+    status: text ? { text, failed: Boolean(error) } : null,
+  };
+}
+
+/** Gdzie są zapisane pliki; `null`, gdy pokazuje to sama przeglądarka. */
+export function savedLabel(saved: readonly (string | null)[]): string | null {
+  const names = saved.filter((name) => name !== null);
+  if (!names.length) return null;
+  return `Zapisano w folderze Pobrane: ${names.length === 1 ? names[0] : attachmentsLabel(names.length)}`;
 }
 
 /**
@@ -57,20 +90,28 @@ export function useFileSource(file: MailFile, content: ArrayBuffer | undefined) 
   );
 }
 
-/** Czy element był już widoczny. Miniatury pod długą wiadomością pobierają się dopiero po przewinięciu do nich. */
-export function useSeen<T extends Element>() {
+/**
+ * Czy element był już widoczny. Miniatury pod długą wiadomością pobierają się dopiero po przewinięciu do nich,
+ * a z `delay` pomijamy te, które tylko przemknęły.
+ */
+export function useSeen<T extends Element>(delay = 0) {
   const ref = useRef<T>(null);
   const [seen, setSeen] = useState(() => typeof IntersectionObserver === "undefined");
   useEffect(() => {
     if (seen || !ref.current) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) setSeen(true);
+        clearTimeout(timer);
+        if (entries.at(-1)?.isIntersecting) timer = setTimeout(() => setSeen(true), delay);
       },
       { rootMargin: "200px" },
     );
     observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [seen]);
+    return () => {
+      clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, [delay, seen]);
   return { ref, seen };
 }
