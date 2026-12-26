@@ -1,6 +1,14 @@
 "use client";
 
-import { folderLabel, folderNodes, moveTargets, normalizeSearch, type Thread } from "@aven/client/display";
+import {
+  ALL_MAILBOXES_LABEL,
+  ALL_MAILBOXES_SEARCH,
+  folderLabel,
+  folderNodes,
+  moveTargets,
+  normalizeSearch,
+  type Thread,
+} from "@aven/client/display";
 import type { Folder, MailAccount } from "@aven/contracts";
 import { CommandPalette, type CommandPaletteGroup, type CommandPaletteItem } from "@monorise-team/ui";
 import {
@@ -8,6 +16,7 @@ import {
   FolderPlus,
   Inbox,
   Keyboard,
+  Mails,
   Palette,
   PenSquare,
   Printer,
@@ -26,8 +35,12 @@ export interface MailCommandsProps {
   onOpenChange: (open: boolean) => void;
   accounts: readonly MailAccount[];
   accountId: string | null;
+  /** Otwarte są „Wszystkie skrzynki”: bez folderów, a szukanie obejmuje każdą skrzynkę. */
+  all: boolean;
   folder: string;
   folders: readonly Folder[];
+  /** Foldery skrzynki, z której są `threads`; puste, gdy są z kilku skrzynek. */
+  threadFolders: readonly Folder[];
   /** Zaznaczone albo otwarta rozmowa; puste w „Ustawieniach”, gdzie poczty nie widać. */
   threads: readonly Thread[];
   hasChecked?: boolean;
@@ -42,6 +55,8 @@ export interface MailCommandsProps {
   onNewFolder: () => void;
   onOpenFolder: (path: string) => void;
   onOpenAccount: (id: string) => void;
+  /** Brak, gdy skrzynka jest jedna. */
+  onOpenAll?: () => void;
   onShowShortcuts: () => void;
 }
 
@@ -58,8 +73,8 @@ const matches = ({ label, keywords = [] }: CommandPaletteItem, text: string): bo
 
 /** Paleta pod Ctrl albo ⌘ i K: te same działania co w menu, foldery, skrzynki i ustawienia w jednym miejscu. */
 export function MailCommands({ open, onOpenChange, ...props }: MailCommandsProps) {
-  const { folder, folders, onSearch } = props;
-  const current = folders.find(({ path }) => path === folder);
+  const { all, folder, folders, onSearch } = props;
+  const current = all ? undefined : folders.find(({ path }) => path === folder);
   const groups = open ? commandGroups(props) : [];
   return (
     <CommandPalette
@@ -68,7 +83,7 @@ export function MailCommands({ open, onOpenChange, ...props }: MailCommandsProps
       groups={groups}
       placeholder="Wpisz polecenie, folder albo szukany tekst…"
       onSearch={
-        current
+        current || all
           ? (text) => {
               const query = normalizeSearch(text);
               // Wyniki szukania są w palecie pierwsze, więc Enter wybierałby je zamiast pasującego polecenia
@@ -79,7 +94,7 @@ export function MailCommands({ open, onOpenChange, ...props }: MailCommandsProps
                 {
                   id: "search-text",
                   label: `Szukaj „${query}”`,
-                  description: `W folderze ${folderLabel(current)}`,
+                  description: current ? `W folderze ${folderLabel(current)}` : "We wszystkich skrzynkach",
                   icon: <Search aria-hidden />,
                   onSelect: () => onSearch(query),
                 },
@@ -95,8 +110,10 @@ export function MailCommands({ open, onOpenChange, ...props }: MailCommandsProps
 function commandGroups({
   accounts,
   accountId,
+  all,
   folder,
   folders,
+  threadFolders,
   threads,
   hasChecked,
   actions,
@@ -108,6 +125,7 @@ function commandGroups({
   onNewFolder,
   onOpenFolder,
   onOpenAccount,
+  onOpenAll,
   onShowShortcuts,
 }: Omit<MailCommandsProps, "open" | "onOpenChange">): CommandPaletteGroup[] {
   const groups: CommandPaletteGroup[] = [];
@@ -117,7 +135,13 @@ function commandGroups({
 
   const messages = threads.flatMap((thread) => thread.messages);
   if (messages.length) {
-    const { writing, marking, taking, removing } = messageEntries({ threads, folder, folders, actions, write });
+    const { writing, marking, taking, removing } = messageEntries({
+      threads,
+      folder,
+      folders: threadFolders,
+      actions,
+      write,
+    });
     const heading =
       messages.length === 1
         ? "Ta wiadomość"
@@ -156,11 +180,11 @@ function commandGroups({
       onSelect: onCompose,
     });
   }
-  if (folders.length) {
+  if (all || folders.length) {
     mail.push(
       {
         id: "search",
-        label: "Szukaj w folderze",
+        label: all ? ALL_MAILBOXES_SEARCH : "Szukaj w folderze",
         icon: <Search aria-hidden />,
         shortcut: "/",
         onSelect: () => onSearch(),
@@ -172,21 +196,23 @@ function commandGroups({
         keywords: ["odśwież"],
         onSelect: onRefresh,
       },
-      {
-        id: "new-folder",
-        label: "Nowy folder",
-        icon: <FolderPlus aria-hidden />,
-        keywords: ["utwórz", "dodaj"],
-        onSelect: onNewFolder,
-      },
     );
+  }
+  if (!all && folders.length) {
+    mail.push({
+      id: "new-folder",
+      label: "Nowy folder",
+      icon: <FolderPlus aria-hidden />,
+      keywords: ["utwórz", "dodaj"],
+      onSelect: onNewFolder,
+    });
   }
   add("mail", "Poczta", mail);
 
   add(
     "folders",
     "Przejdź do folderu",
-    folderNodes(folders).map(({ folder: { path, role }, pathLabel }) => ({
+    folderNodes(all ? [] : folders).map(({ folder: { path, role }, pathLabel }) => ({
       id: `folder-${path}`,
       label: pathLabel,
       icon: FOLDER_ICONS[role ?? "own"],
@@ -198,7 +224,7 @@ function commandGroups({
     add(
       "move",
       "Przenieś do folderu",
-      moveTargets(folders, folder).map(({ folder: { path }, pathLabel }) => ({
+      moveTargets(threadFolders, folder).map(({ folder: { path }, pathLabel }) => ({
         id: `move-${path}`,
         label: `Przenieś do: ${pathLabel}`,
         icon: <FolderInput aria-hidden />,
@@ -206,19 +232,25 @@ function commandGroups({
       })),
     );
   }
-  add(
-    "accounts",
-    "Skrzynki",
-    accounts
-      .filter(({ id }) => id !== accountId)
-      .map(({ id, email }) => ({
-        id: `account-${id}`,
-        label: email,
-        icon: <Users aria-hidden />,
-        keywords: ["skrzynka", "konto"],
-        onSelect: () => onOpenAccount(id),
-      })),
-  );
+  const mailboxes: CommandPaletteItem[] = accounts
+    .filter(({ id }) => all || id !== accountId)
+    .map(({ id, email }) => ({
+      id: `account-${id}`,
+      label: email,
+      icon: <Users aria-hidden />,
+      keywords: ["skrzynka", "konto"],
+      onSelect: () => onOpenAccount(id),
+    }));
+  if (onOpenAll && !all) {
+    mailboxes.unshift({
+      id: "account-all",
+      label: ALL_MAILBOXES_LABEL,
+      icon: <Mails aria-hidden />,
+      keywords: ["konto", "razem"],
+      onSelect: onOpenAll,
+    });
+  }
+  add("accounts", "Skrzynki", mailboxes);
   add("app", "Aplikacja", [
     {
       id: "appearance",

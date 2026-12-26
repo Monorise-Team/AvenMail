@@ -126,6 +126,7 @@ describe("ustawienia czytania i filtr nieprzeczytanych", () => {
       defaultReply: "sender",
       groupThreads: true,
       listGrouping: "date",
+      allMailboxes: false,
     });
 
     window.localStorage.setItem(

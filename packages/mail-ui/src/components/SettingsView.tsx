@@ -16,6 +16,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Inbox, Mail, Palette, PencilLine, Plus, RefreshCw, ShieldAlert, Unplug } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useAccounts } from "../lib/accounts.js";
+import { ALL_MAILBOXES } from "../lib/all-mailboxes.js";
 import { useMailClient } from "../lib/context.js";
 import {
   APPEARANCE_SECTION,
@@ -88,8 +89,9 @@ export function MailboxSettings({
     mutationFn: (id: string) => client.accounts.remove(id),
     onSuccess: async (_, id) => {
       onRemoved(id);
-      for (const key of ["folders", "messages", "message", "attachment", "contacts"])
+      for (const key of ["folders", "messages", "message", "thread", "attachment", "contacts"])
         queryClient.removeQueries({ queryKey: [key, id] });
+      queryClient.removeQueries({ queryKey: ["messages", ALL_MAILBOXES] });
       await queryClient.invalidateQueries({ queryKey: ["accounts"] });
     },
   });
