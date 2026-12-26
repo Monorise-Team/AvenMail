@@ -1,10 +1,14 @@
 import "server-only";
 import { AVENMAIL_PERMISSIONS } from "@aven/contracts";
+import type { Tx } from "@aven/db";
 import {
   createEventConsumer,
   createEventFeedPoller,
   defineEvent,
   defineEventCatalog,
+  organizationDataDeletionRequested,
+  organizationDataExportRequested,
+  organizationEmployeeAnonymized,
   organizationPermissionsChanged,
   type EventConsumer,
   type EventFeedPoller,
@@ -14,8 +18,11 @@ import type { CoreClient } from "@monorise-team/sdk";
 import { z } from "zod";
 import { config } from "./config";
 import { getMachineCoreClient } from "./core";
+import { wakeDataDeletions } from "./data-deletions";
+import { wakeDataExports } from "./data-exports";
 import { getDb } from "./db";
 import { invalidatePermissionCache } from "./permissions";
+import { removePersonInTx } from "./person-removals";
 
 const CORE_EVENT_CONSUMER_NAME = "avenmail";
 const CORE_FEED_CURSOR_ID = "core";
@@ -35,10 +42,18 @@ export const organizationAccountDeactivated = defineEvent({
   }),
 });
 
-export const avenmailCoreEvents = defineEventCatalog([organizationPermissionsChanged, organizationAccountDeactivated]);
+export const avenmailCoreEvents = defineEventCatalog([
+  organizationPermissionsChanged,
+  organizationAccountDeactivated,
+  organizationEmployeeAnonymized,
+  organizationDataExportRequested,
+  organizationDataDeletionRequested,
+]);
 
 /** Minimalny podzbiór klienta transakcji potrzebny odbiorcy zdarzeń (ułatwia wstrzyknięcie atrapy w testach). */
 export interface EventFeedTx {
+  $executeRaw?: Tx["$executeRaw"];
+  $queryRaw?: Tx["$queryRaw"];
   processedEvent: {
     findUnique(args: { where: { consumer_eventId: { consumer: string; eventId: string } } }): Promise<unknown | null>;
     create(args: { data: { consumer: string; eventId: string; processedAt: Date } }): Promise<unknown>;
@@ -73,7 +88,8 @@ export interface CreateCoreEventPollerOptions {
  * Tworzy idempotentnego odbiorcę zdarzeń z MonoriseCore (`@monorise-team/events`).
  * Zapisuje przetworzone identyfikatory w `processed_events`, po zdarzeniu zmiany uprawnień
  * natychmiast unieważnia pamięć podręczną migawek uprawnień, a po dezaktywacji konta
- * dodatkowo usuwa wszystkie jego sesje przeglądarki z `auth.sessions`.
+ * dodatkowo usuwa wszystkie jego sesje przeglądarki z `auth.sessions`. Zlecenia z K-26 (ADR-0120): dane osoby usuwa
+ * w tej samej transakcji, a przy eksporcie i usunięciu firmy tylko budzi pętlę, która odbiera zlecenie z Core.
  */
 export function createCoreEventConsumer(db: EventFeedDb): EventConsumer {
   return createEventConsumer<EventFeedTx, typeof avenmailCoreEvents.definitions>({
@@ -109,6 +125,23 @@ export function createCoreEventConsumer(db: EventFeedDb): EventConsumer {
           where: { userId: event.resourceId },
         });
       },
+      "organization.employee.anonymized": async (event, { tx }) => {
+        if (!event.organizationId || event.source !== "core" || event.resourceType !== "employee") return;
+        if (!tx.$executeRaw || !tx.$queryRaw) {
+          throw new Error("Klient transakcji kanału zdarzeń nie pozwala usunąć danych osoby");
+        }
+        await removePersonInTx(
+          { $executeRaw: tx.$executeRaw.bind(tx), $queryRaw: tx.$queryRaw.bind(tx) },
+          {
+            requestId: event.data.requestId,
+            organizationId: event.organizationId,
+            employeeId: event.resourceId,
+            accountId: event.data.accountId,
+          },
+        );
+      },
+      "organization.data_export.requested": async () => wakeDataExports(),
+      "organization.data_deletion.requested": async () => wakeDataDeletions(),
     },
   });
 }

@@ -35,3 +35,112 @@ export async function withUser<T>(db: PrismaClient, actor: Actor, fn: (tx: Tx) =
     return fn(tx);
   });
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function assertUuid(value: string, label: string): string {
+  if (!UUID.test(value)) throw new Error(`Nieprawidłowy UUID w ${label}`);
+  return value;
+}
+
+// ── Eksport i usuwanie danych (K-26, ADR-0120) ───────────────────────────────────────────────────────
+
+/** Najdłuższe usuwanie jednej tabeli dużej firmy. Zlecenie z Core ma 30 minut na całość. */
+const COMPANY_REMOVAL_TIMEOUT_MS = 10 * 60_000;
+
+const companyLockKey = (organizationId: string) => `avenmail:company:${assertUuid(organizationId, "organizationId")}`;
+
+const personLockKey = ({ organizationId, userId }: Actor) =>
+  `avenmail:person:${assertUuid(organizationId, "organizationId")}:${assertUuid(userId, "userId")}`;
+
+/**
+ * Odczyt skrzynek wszystkich osób z jednej firmy na potrzeby eksportu. Transakcja jest tylko do odczytu, a firmę
+ * wskazuje Core w odebranym zleceniu.
+ */
+export async function withCompanyExport<T>(
+  db: PrismaClient,
+  organizationId: string,
+  fn: (tx: Tx) => Promise<T>,
+): Promise<T> {
+  const validOrganizationId = assertUuid(organizationId, "organizationId");
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+    await tx.$executeRaw`SELECT set_config('app.organization_id', ${validOrganizationId}, true),
+                                set_config('app.user_id', '', true),
+                                set_config('app.company_export', 'on', true)`;
+    return fn(tx);
+  });
+}
+
+/**
+ * Ustawia bieżącą transakcję na usuwanie danych jednej osoby. Czeka na jej trwające zapisy, a następne odrzuci
+ * `isActorRemoved`, gdy w `person_removals` jest już zlecenie.
+ */
+export async function applyPersonRemovalScope(tx: Pick<Tx, "$executeRaw">, actor: Actor): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${personLockKey(actor)}, 0))`;
+  await tx.$executeRaw`SELECT set_config('app.organization_id', ${actor.organizationId}, true),
+                              set_config('app.user_id', ${actor.userId}, true)`;
+}
+
+/**
+ * Oznacza firmę jako usuwaną. Czeka na trwające zapisy tej firmy, a następne już ją pomijają (`isCompanyRemoved`).
+ * Bez tego wpisu RLS nie pozwala usunąć danych firmy.
+ */
+export async function markCompanyRemoved(
+  db: PrismaClient,
+  { organizationId, requestId }: { readonly organizationId: string; readonly requestId: string },
+): Promise<void> {
+  const lockKey = companyLockKey(organizationId);
+  await db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+    await tx.$executeRaw`
+      INSERT INTO "public"."company_removals" ("organization_id", "request_id")
+      VALUES (${organizationId}::uuid, ${assertUuid(requestId, "requestId")}::uuid)
+      ON CONFLICT DO NOTHING`;
+  });
+}
+
+/** Czy dane firmy już usunięto. Blokada do końca transakcji sprawia, że usuwanie poczeka na jej zapisy. */
+export async function isCompanyRemoved(
+  tx: Pick<Tx, "$executeRaw" | "$queryRaw">,
+  organizationId: string,
+): Promise<boolean> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${companyLockKey(organizationId)}, 0))`;
+  const rows = await tx.$queryRaw<unknown[]>`
+    SELECT 1 FROM "public"."company_removals" WHERE "organization_id" = ${organizationId}::uuid`;
+  return rows.length > 0;
+}
+
+/**
+ * Czy dane tej osoby albo jej firmy już usunięto. Sprawdza to każdy zapis nowych danych osoby: uprawnienie mogło być
+ * sprawdzone przed usunięciem, np. gdy podłączanie skrzynki czekało na serwer poczty.
+ */
+export async function isActorRemoved(tx: Pick<Tx, "$executeRaw" | "$queryRaw">, actor: Actor): Promise<boolean> {
+  if (await isCompanyRemoved(tx, actor.organizationId)) return true;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${personLockKey(actor)}, 0))`;
+  const rows = await tx.$queryRaw<unknown[]>`
+    SELECT 1 FROM "public"."person_removals"
+    WHERE "organization_id" = ${actor.organizationId}::uuid AND "account_id" = ${actor.userId}::uuid`;
+  return rows.length > 0;
+}
+
+/**
+ * Usuwanie wszystkich danych jednej firmy. RLS pozwala wtedy tylko czytać i usuwać wiersze firmy oznaczonej przez
+ * `markCompanyRemoved`.
+ */
+export async function withCompanyRemoval<T>(
+  db: PrismaClient,
+  organizationId: string,
+  fn: (tx: Tx) => Promise<T>,
+): Promise<T> {
+  const validOrganizationId = assertUuid(organizationId, "organizationId");
+  return db.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.organization_id', ${validOrganizationId}, true),
+                                  set_config('app.user_id', '', true),
+                                  set_config('app.company_removal', 'on', true)`;
+      return fn(tx);
+    },
+    { timeout: COMPANY_REMOVAL_TIMEOUT_MS },
+  );
+}

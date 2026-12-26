@@ -85,5 +85,7 @@ Testy bez bazy danych i bez serwera poczty (działają z atrapą `createFakeCore
 Testy wymagające PostgreSQL (i GreenMail dla poczty):
 
 - `packages/db/test/rls.test.ts`: rola `aven_mail_app`, wymuszone RLS na `mail_accounts`, tabele techniczne kanału zdarzeń i brak dostępu do `_prisma_migrations`.
+- `packages/db/test/rls-indexes.test.ts`: odczyt każdej tabeli z RLS zaczyna się od indeksu firmy.
+- `apps/web/test/data-requests-db.test.ts`: usunięcie danych osoby, eksport i usunięcie danych firmy (K-26) z atrapą Core, bez GreenMail.
 - `apps/web/test/tenant-isolation.test.ts`: separacja skrzynek między firmami (`checkTenantIsolation` z `@monorise-team/testing`).
 - `apps/web/test/mail-integration.test.ts` i `packages/mail-engine/test/mail.test.ts`: testy IMAP/SMTP i pełnego cyklu skrzynek z GreenMail (`AVEN_TEST_IMAP_HOST=127.0.0.1`).

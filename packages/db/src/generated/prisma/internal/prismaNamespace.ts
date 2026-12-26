@@ -400,7 +400,9 @@ export const ModelName = {
   Session: 'Session',
   MailAccount: 'MailAccount',
   EventFeedCursor: 'EventFeedCursor',
-  ProcessedEvent: 'ProcessedEvent'
+  ProcessedEvent: 'ProcessedEvent',
+  PersonRemoval: 'PersonRemoval',
+  CompanyRemoval: 'CompanyRemoval'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -416,7 +418,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "session" | "mailAccount" | "eventFeedCursor" | "processedEvent"
+    modelProps: "session" | "mailAccount" | "eventFeedCursor" | "processedEvent" | "personRemoval" | "companyRemoval"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -716,6 +718,154 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    PersonRemoval: {
+      payload: Prisma.$PersonRemovalPayload<ExtArgs>
+      fields: Prisma.PersonRemovalFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.PersonRemovalFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PersonRemovalPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.PersonRemovalFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PersonRemovalPayload>
+        }
+        findFirst: {
+          args: Prisma.PersonRemovalFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PersonRemovalPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.PersonRemovalFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PersonRemovalPayload>
+        }
+        findMany: {
+          args: Prisma.PersonRemovalFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PersonRemovalPayload>[]
+        }
+        create: {
+          args: Prisma.PersonRemovalCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PersonRemovalPayload>
+        }
+        createMany: {
+          args: Prisma.PersonRemovalCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.PersonRemovalCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PersonRemovalPayload>[]
+        }
+        delete: {
+          args: Prisma.PersonRemovalDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PersonRemovalPayload>
+        }
+        update: {
+          args: Prisma.PersonRemovalUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PersonRemovalPayload>
+        }
+        deleteMany: {
+          args: Prisma.PersonRemovalDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.PersonRemovalUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.PersonRemovalUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PersonRemovalPayload>[]
+        }
+        upsert: {
+          args: Prisma.PersonRemovalUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$PersonRemovalPayload>
+        }
+        aggregate: {
+          args: Prisma.PersonRemovalAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregatePersonRemoval>
+        }
+        groupBy: {
+          args: Prisma.PersonRemovalGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PersonRemovalGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.PersonRemovalCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.PersonRemovalCountAggregateOutputType> | number
+        }
+      }
+    }
+    CompanyRemoval: {
+      payload: Prisma.$CompanyRemovalPayload<ExtArgs>
+      fields: Prisma.CompanyRemovalFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.CompanyRemovalFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CompanyRemovalPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.CompanyRemovalFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CompanyRemovalPayload>
+        }
+        findFirst: {
+          args: Prisma.CompanyRemovalFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CompanyRemovalPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.CompanyRemovalFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CompanyRemovalPayload>
+        }
+        findMany: {
+          args: Prisma.CompanyRemovalFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CompanyRemovalPayload>[]
+        }
+        create: {
+          args: Prisma.CompanyRemovalCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CompanyRemovalPayload>
+        }
+        createMany: {
+          args: Prisma.CompanyRemovalCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.CompanyRemovalCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CompanyRemovalPayload>[]
+        }
+        delete: {
+          args: Prisma.CompanyRemovalDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CompanyRemovalPayload>
+        }
+        update: {
+          args: Prisma.CompanyRemovalUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CompanyRemovalPayload>
+        }
+        deleteMany: {
+          args: Prisma.CompanyRemovalDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.CompanyRemovalUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.CompanyRemovalUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CompanyRemovalPayload>[]
+        }
+        upsert: {
+          args: Prisma.CompanyRemovalUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CompanyRemovalPayload>
+        }
+        aggregate: {
+          args: Prisma.CompanyRemovalAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateCompanyRemoval>
+        }
+        groupBy: {
+          args: Prisma.CompanyRemovalGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.CompanyRemovalGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.CompanyRemovalCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.CompanyRemovalCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -805,6 +955,27 @@ export const ProcessedEventScalarFieldEnum = {
 } as const
 
 export type ProcessedEventScalarFieldEnum = (typeof ProcessedEventScalarFieldEnum)[keyof typeof ProcessedEventScalarFieldEnum]
+
+
+export const PersonRemovalScalarFieldEnum = {
+  requestId: 'requestId',
+  organizationId: 'organizationId',
+  employeeId: 'employeeId',
+  accountId: 'accountId',
+  confirmedAt: 'confirmedAt',
+  createdAt: 'createdAt'
+} as const
+
+export type PersonRemovalScalarFieldEnum = (typeof PersonRemovalScalarFieldEnum)[keyof typeof PersonRemovalScalarFieldEnum]
+
+
+export const CompanyRemovalScalarFieldEnum = {
+  organizationId: 'organizationId',
+  requestId: 'requestId',
+  createdAt: 'createdAt'
+} as const
+
+export type CompanyRemovalScalarFieldEnum = (typeof CompanyRemovalScalarFieldEnum)[keyof typeof CompanyRemovalScalarFieldEnum]
 
 
 export const SortOrder = {
@@ -1061,6 +1232,8 @@ export type GlobalOmitConfig = {
   mailAccount?: Prisma.MailAccountOmit
   eventFeedCursor?: Prisma.EventFeedCursorOmit
   processedEvent?: Prisma.ProcessedEventOmit
+  personRemoval?: Prisma.PersonRemovalOmit
+  companyRemoval?: Prisma.CompanyRemovalOmit
 }
 
 /* Types for Logging */

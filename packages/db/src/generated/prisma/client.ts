@@ -61,3 +61,13 @@ export type EventFeedCursor = Prisma.EventFeedCursorModel
  * Zapis przetworzonych zdarzeń do deduplikacji po stronie odbiorcy (bez danych firmowych, bez RLS, ADR-0100).
  */
 export type ProcessedEvent = Prisma.ProcessedEventModel
+/**
+ * Model PersonRemoval
+ * Zlecenie usunięcia danych osoby z Core (K-26, ADR-0120). Same identyfikatory, bez RLS.
+ */
+export type PersonRemoval = Prisma.PersonRemovalModel
+/**
+ * Model CompanyRemoval
+ * Znacznik firmy, której dane usunięto po końcu umowy (K-26, ADR-0120). Zostaje na stałe, bez RLS.
+ */
+export type CompanyRemoval = Prisma.CompanyRemovalModel

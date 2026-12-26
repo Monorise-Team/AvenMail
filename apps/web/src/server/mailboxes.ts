@@ -1,12 +1,13 @@
 import "server-only";
 import type { MailAccount, MailAccountInput } from "@aven/contracts";
-import { uuidv7, withUser, type Actor, type MailAccountModel as MailAccountRow } from "@aven/db";
+import { isActorRemoved, uuidv7, withUser, type Actor, type MailAccountModel as MailAccountRow } from "@aven/db";
 import { MailError, verifyMailbox, type HostPolicy, type MailboxConfig } from "@aven/mail-engine";
 import { ApiFailure } from "./api";
 import { config } from "./config";
 import { decryptSecret, encryptSecret } from "./crypto";
 import { getDb } from "./db";
 import { notifyMailboxAlert, type NotifyMailboxAlertOptions } from "./notifications";
+import { PRODUCT_ACCESS_REQUIRED_MESSAGE } from "./permissions";
 
 /** Polityka połączeń: na produkcji tylko publiczne serwery i szyfrowanie; lokalnie także GreenMail. */
 export const policy = (): HostPolicy => ({
@@ -62,6 +63,10 @@ export async function createAccount(actor: Actor, input: MailAccountInput): Prom
   await verifyMailbox(toConfig(input), policy());
   const email = input.email.toLowerCase();
   const row = await withUser(getDb(), actor, async (tx) => {
+    // Dane osoby albo firmy mogły zniknąć, gdy czekaliśmy na serwer poczty (K-26)
+    if (await isActorRemoved(tx, actor)) {
+      throw new ApiFailure(403, "PRODUCT_ACCESS_REQUIRED", PRODUCT_ACCESS_REQUIRED_MESSAGE);
+    }
     const existing = await tx.mailAccount.findFirst({ where: { email }, select: { id: true } });
     const id = existing?.id ?? uuidv7();
     const values = {
