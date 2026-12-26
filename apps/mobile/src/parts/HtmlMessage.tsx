@@ -1,9 +1,17 @@
-import { messagePage, PAPER } from "@aven/client/display";
-import { AppText, Button, useMobileTheme } from "@monorise-team/mobile/ui";
+import {
+  describeSuspiciousLink,
+  formatLinkWarnings,
+  LINK_OPEN_TITLE,
+  LINK_WARNING_TITLE,
+  messagePage,
+  PAPER,
+} from "@aven/client/display";
+import { AppText, Banner, Button, useMobileTheme } from "@monorise-team/mobile/ui";
 import ImageIcon from "lucide-react-native/icons/image";
 import { useMemo, useState } from "react";
-import { Linking, Platform, StyleSheet, View } from "react-native";
+import { Alert, Linking, Platform, StyleSheet, View } from "react-native";
 import { WebView, type WebViewProps } from "react-native-webview";
+import { checkMessageLinks, findSuspiciousLink } from "../link-check";
 import { cleanMessageHtml, linkTarget } from "../message-html";
 
 /** Widok strony bez JavaScriptu, ciasteczek, pamięci na dysku i dostępu do plików. */
@@ -37,6 +45,7 @@ export interface HtmlMessageProps {
 export function HtmlMessage({ html, originalColors, foldHistory, onWriteTo }: HtmlMessageProps) {
   const { colors, radius, mode } = useMobileTheme();
   const [remoteImages, setRemoteImages] = useState(false);
+  const messageLinks = useMemo(() => checkMessageLinks(html), [html]);
   const message = useMemo(
     () => cleanMessageHtml(html, { remoteImages, mode: originalColors ? null : mode, foldHistory }),
     [html, remoteImages, originalColors, mode, foldHistory],
@@ -53,13 +62,30 @@ export function HtmlMessage({ html, originalColors, foldHistory, onWriteTo }: Ht
     if (target.kind === "page") return true;
     // iPhone mówi, czy to dotknięcie; strona nie może otworzyć niczego sama
     if (Platform.OS === "ios" && navigationType !== "click") return false;
-    if (target.kind === "open") void Linking.openURL(target.url).catch(() => null);
+    if (target.kind === "open") {
+      const warning = findSuspiciousLink(messageLinks, target.url);
+      if (warning) {
+        Alert.alert(LINK_OPEN_TITLE, describeSuspiciousLink(warning), [
+          { text: "Anuluj", style: "cancel" },
+          { text: "Otwórz", onPress: () => void Linking.openURL(target.url).catch(() => null) },
+        ]);
+      } else {
+        void Linking.openURL(target.url).catch(() => null);
+      }
+    }
     if (target.kind === "write") onWriteTo?.(target.to);
     return false;
   };
 
   return (
     <View style={styles.body}>
+      {messageLinks.warnings.length > 0 ? (
+        <Banner
+          tone="warning"
+          title={LINK_WARNING_TITLE}
+          message={formatLinkWarnings(messageLinks.warnings).join("\n")}
+        />
+      ) : null}
       {message.hasRemoteImages && !remoteImages ? (
         <View style={[styles.notice, { borderRadius: radius.row, backgroundColor: colors.control }]}>
           <AppText variant="muted" style={styles.noticeText}>
