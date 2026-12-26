@@ -1,6 +1,15 @@
 "use client";
 
-import { editorText, errorMessage } from "@aven/client/display";
+import {
+  editorText,
+  errorMessage,
+  MAILBOX_SAVED_TOAST,
+  MAILBOX_SENDER_NAME_HINT,
+  MAILBOX_SENDER_NAME_PLACEHOLDER,
+  MAILBOX_SIGNATURE_HINT,
+  MAILBOX_SIGNATURE_PLACEHOLDER,
+  MAILBOX_SIGNATURE_TOO_LONG,
+} from "@aven/client/display";
 import { MAX_SIGNATURE_LENGTH, type MailAccount } from "@aven/contracts";
 import { Button, Dialog, TextField, useToast } from "@monorise-team/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -20,7 +29,7 @@ export function MailboxDialog({ account, onClose }: { account: MailAccount; onCl
   const editor = useRichEditor({
     content: signature,
     label: "Podpis",
-    placeholder: "Np. imię i nazwisko, stanowisko, telefon",
+    placeholder: MAILBOX_SIGNATURE_PLACEHOLDER,
     images: false,
     onChange: setSignature,
   });
@@ -35,12 +44,12 @@ export function MailboxDialog({ account, onClose }: { account: MailAccount; onCl
       queryClient.setQueryData<MailAccount[]>(["accounts"], (accounts) =>
         accounts?.map((item) => (item.id === saved.id ? saved : item)),
       );
-      toast({ tone: "success", title: "Zapisano ustawienia skrzynki" });
+      toast({ tone: "success", title: MAILBOX_SAVED_TOAST });
       onClose();
     },
   });
   const tooLong = signature.length > MAX_SIGNATURE_LENGTH;
-  const problem = tooLong ? "Podpis jest za długi. Skróć go." : save.error ? errorMessage(save.error) : null;
+  const problem = tooLong ? MAILBOX_SIGNATURE_TOO_LONG : save.error ? errorMessage(save.error) : null;
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -60,8 +69,8 @@ export function MailboxDialog({ account, onClose }: { account: MailAccount; onCl
       <form className="flex flex-col gap-4" onSubmit={submit}>
         <TextField
           label="Nazwa nadawcy"
-          hint="Odbiorcy widzą ją obok adresu."
-          placeholder="Np. Anna Nowak, Acme"
+          hint={MAILBOX_SENDER_NAME_HINT}
+          placeholder={MAILBOX_SENDER_NAME_PLACEHOLDER}
           maxLength={120}
           value={displayName}
           onChange={({ target }) => setDisplayName(target.value)}
@@ -71,9 +80,7 @@ export function MailboxDialog({ account, onClose }: { account: MailAccount; onCl
             Podpis
           </span>
           <RichText editor={editor} className="h-[clamp(7rem,28vh,16rem)]" />
-          <p className="text-xs text-text-tertiary">
-            Pojawi się pod treścią nowych wiadomości, odpowiedzi i przekazanych dalej. W każdej możesz go zmienić.
-          </p>
+          <p className="text-xs text-text-tertiary">{MAILBOX_SIGNATURE_HINT}</p>
         </div>
         {problem ? (
           <p role="alert" className="text-sm text-danger">

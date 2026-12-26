@@ -239,3 +239,24 @@ export function htmlToText(html: string): string {
 
 /** Zwykły tekst tego, co jest w edytorze: akapity są tam bez odstępów, tak jak w wysłanej wiadomości. */
 export const editorText = (editorHtml: string): string => htmlToText(emailHtml(editorHtml));
+
+/** Czy HTML zawiera wyłącznie zwykły tekst, akapity `<p>` i przełamania `<br>` bez atrybutów. */
+export function isPlainHtml(html: string): boolean {
+  if (html === "") return true;
+  for (const [, closing, tag, attributes = "", text] of html.matchAll(TOKEN)) {
+    if (text !== undefined) {
+      if (text.includes("<")) return false;
+      continue;
+    }
+    if (!tag) return false;
+    const name = tag.toLowerCase();
+    if (name === "p") {
+      if (attributes.trim() !== "") return false;
+    } else if (name === "br") {
+      if (closing || !/^\s*\/?\s*$/.test(attributes)) return false;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
