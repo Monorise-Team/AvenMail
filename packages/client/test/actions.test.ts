@@ -16,6 +16,8 @@ const folders = [folder("INBOX", "inbox"), folder("Star", "flagged"), folder("Tr
 const message = (uid: number): MessageSummary => ({
   uid,
   messageId: null,
+  inReplyTo: null,
+  references: [],
   subject: `Mail ${uid}`,
   from: null,
   to: [],
