@@ -1,4 +1,11 @@
-import { DEFAULT_UNDO_SECONDS, UNDO_SECONDS, type UndoSeconds } from "@aven/client/display";
+import {
+  DEFAULT_LIST_GROUPING,
+  DEFAULT_UNDO_SECONDS,
+  LIST_GROUPINGS,
+  UNDO_SECONDS,
+  type ListGrouping,
+  type UndoSeconds,
+} from "@aven/client/display";
 import { useSyncExternalStore } from "react";
 
 /** Położenie okienka czytania względem listy wiadomości. */
@@ -21,6 +28,7 @@ export interface Preferences {
   markRead: MarkReadMode;
   defaultReply: DefaultReply;
   groupThreads: boolean;
+  listGrouping: ListGrouping;
 }
 
 const STORAGE_KEY = "avenmail.preferences";
@@ -31,6 +39,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   markRead: "instant",
   defaultReply: "sender",
   groupThreads: true,
+  listGrouping: DEFAULT_LIST_GROUPING,
 };
 
 function oneOf<T>(values: readonly T[], candidate: unknown, fallback: T): T {
@@ -50,6 +59,7 @@ function parse(raw: string | null): Preferences {
       markRead: oneOf(MARK_READ_MODES, stored.markRead, DEFAULT_PREFERENCES.markRead),
       defaultReply: oneOf(DEFAULT_REPLIES, stored.defaultReply, DEFAULT_PREFERENCES.defaultReply),
       groupThreads: typeof stored.groupThreads === "boolean" ? stored.groupThreads : DEFAULT_PREFERENCES.groupThreads,
+      listGrouping: oneOf(LIST_GROUPINGS, stored.listGrouping, DEFAULT_PREFERENCES.listGrouping),
     };
   } catch {
     return DEFAULT_PREFERENCES;

@@ -8,14 +8,17 @@ import {
   draftFromMailto,
   draftFromMessage,
   errorMessage,
+  filteredSearch,
   folderLabel,
+  groupList,
   groupThreads,
   mayHaveThread,
   normalizeSearch,
   permanentRemovalQuestion,
   resolveAccessDenialMessage,
-  SEARCH_MAX_LENGTH,
+  visibleThreads,
   type Draft,
+  type ListFilter,
   type Thread,
 } from "@aven/client/display";
 import type { Folder, MailAccount, Me, Message, MessageRef, MessageSummary } from "@aven/contracts";
@@ -50,7 +53,7 @@ import { downloadInBrowser } from "../lib/files.js";
 import { useMessageActions } from "../lib/message-actions.js";
 import { foldersQuery, useNewMail, useUnreadTitle, type NewMailTarget } from "../lib/new-mail.js";
 import { useOutbox, type ArchiveSource, type ReturnedMessage } from "../lib/outbox.js";
-import { readPreferences, usePreferences } from "../lib/preferences.js";
+import { changePreferences, readPreferences, usePreferences } from "../lib/preferences.js";
 import { printMessage } from "../lib/print.js";
 import { richDraft, richForward, richNew, richReply } from "../lib/rich-drafts.js";
 import { shortcutsFor } from "../lib/shortcuts.js";
@@ -197,6 +200,7 @@ const INBOX: Selection = { folder: "INBOX", uid: null };
 const NO_FOLDERS: readonly Folder[] = [];
 const NO_ACCOUNTS: readonly MailAccount[] = [];
 const NOTHING_CHECKED: ReadonlySet<number> = new Set();
+const NOTHING_COLLAPSED: ReadonlySet<string> = new Set();
 
 function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: () => void }) {
   const { client, platform } = useMailClient();
@@ -215,7 +219,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     typeof window === "undefined" ? null : readAccountParam(window.location.search),
   );
   const [selection, setSelection] = useState<Selection>(INBOX);
-  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [filter, setFilter] = useState<ListFilter>("all");
   const [searchInput, setSearchInput] = useState("");
   const [activeSearch, setActiveSearch] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -236,11 +240,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   const folders = useQuery({ ...foldersQuery(client, activeId), enabled: Boolean(activeId && allowRead) });
   useUnreadTitle(folders.data);
 
-  const effectiveSearch = unreadOnly
-    ? activeSearch
-      ? `jest:nieprzeczytane ${activeSearch}`.slice(0, SEARCH_MAX_LENGTH).trimEnd()
-      : "jest:nieprzeczytane"
-    : activeSearch;
+  const effectiveSearch = filteredSearch(filter, activeSearch);
 
   const messages = useInfiniteQuery({
     queryKey: ["messages", activeId, selection.folder],
@@ -268,6 +268,10 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   const rows: readonly Thread[] = useMemo(
     () => (threading ? groupThreads(list) : list.map((item) => ({ latest: item, messages: [item] }))),
     [list, threading],
+  );
+  const groups = useMemo(
+    () => groupList(rows, preferences.listGrouping, currentFolder?.role),
+    [rows, preferences.listGrouping, currentFolder?.role],
   );
 
   const rowOfUid = (uid: number): Thread | undefined =>
@@ -306,8 +310,8 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     ]);
   }, [activeId, queryClient]);
 
-  /** Lista, której dotyczy zaznaczenie; w innym folderze, skrzynce, filtrze albo wyszukiwaniu nic nie jest zaznaczone. */
-  const listKey = JSON.stringify([activeId, selection.folder, activeSearch, unreadOnly]);
+  /** Lista, której dotyczy zaznaczenie i zwinięte grupy; zmiana widoku czyści oba stany. */
+  const listKey = JSON.stringify([activeId, selection.folder, activeSearch, filter, preferences.listGrouping]);
   const [checkedIn, setCheckedIn] = useState({
     listKey,
     accountId: activeId,
@@ -318,6 +322,19 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   const checkedRows = rows.filter((row) => row.messages.some(({ uid }) => checked.has(uid)));
   const setChecked = (uids: Iterable<number>) =>
     setCheckedIn({ listKey, accountId: activeId, folder: selection.folder, uids: new Set(uids) });
+  const [collapsedIn, setCollapsedIn] = useState({ listKey, ids: NOTHING_COLLAPSED });
+  const collapsed = collapsedIn.listKey === listKey ? collapsedIn.ids : NOTHING_COLLAPSED;
+  const toggleGroup = (id: string) =>
+    setCollapsedIn((current) => {
+      const next = new Set(current.listKey === listKey ? current.ids : NOTHING_COLLAPSED);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return { listKey, ids: next };
+    });
+  const visibleRows = useMemo(
+    () => visibleThreads(groups, (group) => group.title !== "" && collapsed.has(group.id)),
+    [groups, collapsed],
+  );
   const [remoteImagesKey, setRemoteImagesKey] = useState<string | null>(null);
   const activeIdRef = useRef<string | null>(activeId);
   useEffect(() => {
@@ -371,17 +388,19 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   const check = (uid: number, range = false) => {
     const target = rowOfUid(uid);
     if (!target) return;
-    const from = range ? rows.findIndex((row) => row.latest.uid === checkedFrom.current) : -1;
+    const from = range ? visibleRows.findIndex((row) => row.latest.uid === checkedFrom.current) : -1;
     checkedFrom.current = target.latest.uid;
     if (from >= 0) {
-      const to = rows.findIndex((row) => row.latest.uid === target.latest.uid);
-      const between = rows.slice(Math.min(from, to), Math.max(from, to) + 1);
-      setChecked([...checked, ...between.flatMap((row) => row.messages.map((item) => item.uid))]);
-    } else {
-      const rowUids = new Set(target.messages.map((item) => item.uid));
-      const allChecked = target.messages.every((item) => checked.has(item.uid));
-      setChecked(allChecked ? [...checked].filter((other) => !rowUids.has(other)) : [...checked, ...rowUids]);
+      const to = visibleRows.findIndex((row) => row.latest.uid === target.latest.uid);
+      if (to >= 0) {
+        const between = visibleRows.slice(Math.min(from, to), Math.max(from, to) + 1);
+        setChecked([...checked, ...between.flatMap((row) => row.messages.map((item) => item.uid))]);
+        return;
+      }
     }
+    const rowUids = new Set(target.messages.map((item) => item.uid));
+    const allChecked = target.messages.every((item) => checked.has(item.uid));
+    setChecked(allChecked ? [...checked].filter((other) => !rowUids.has(other)) : [...checked, ...rowUids]);
   };
 
   // Otwarta rozmowa staje się przeczytana według ustawienia; zmiana ustawienia w trakcie nie działa wstecz
@@ -416,15 +435,29 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   /** Ostatnio otwarty wiersz i jego miejsce na liście, żeby J i K szły dalej także po jego zamknięciu. */
   const lastOpened = useRef({ listKey, uid: 0, index: 0 });
   useEffect(() => {
-    const index = rows.findIndex((row) => row.latest.uid === selectedRowUid);
+    const index = visibleRows.findIndex((row) => row.latest.uid === selectedRowUid);
     if (selectedRowUid && index >= 0) lastOpened.current = { listKey, uid: selectedRowUid, index };
-  }, [rows, listKey, selectedRowUid]);
+  }, [visibleRows, listKey, selectedRowUid]);
   const step = (by: 1 | -1) => {
     const last = lastOpened.current.listKey === listKey ? lastOpened.current : null;
-    const at = rows.findIndex((row) => row.latest.uid === (selectedRowUid ?? last?.uid));
-    // Na miejscu wiadomości zabranej z listy jest już następna
-    const next = at >= 0 ? at + by : (last?.index ?? 0) + Math.min(by, 0);
-    const item = rows[Math.max(0, Math.min(rows.length - 1, next))];
+    const at = visibleRows.findIndex((row) => row.latest.uid === (selectedRowUid ?? last?.uid));
+    let next: number;
+    if (at >= 0) {
+      next = at + by;
+    } else if (selectedRowUid !== null) {
+      // Gdy otwarta wiadomość leży w zwiniętej grupie, J idzie do pierwszego widocznego wiersza za tą grupą.
+      let slot = 0;
+      for (const group of groups) {
+        if (group.threads.some((row) => row.latest.uid === selectedRowUid)) break;
+        if (group.title === "" || !collapsed.has(group.id)) slot += group.threads.length;
+      }
+      next = slot + Math.min(by, 0);
+      if (next < 0 || next >= visibleRows.length) return;
+    } else {
+      // Na miejscu wiadomości zabranej z listy jest już następna
+      next = (last?.index ?? 0) + Math.min(by, 0);
+    }
+    const item = visibleRows[Math.max(0, Math.min(visibleRows.length - 1, next))];
     if (item) openMessage(item.latest.uid);
   };
 
@@ -508,7 +541,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
       setRemoteImagesKey(null);
       setAccountId(id);
       setSelection(INBOX);
-      setUnreadOnly(false);
+      setFilter("all");
       clearSearch();
     },
     [clearSearch],
@@ -517,7 +550,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   const openFolder = (path: string, uid: number | null = null) => {
     setRemoteImagesKey(null);
     setSelection({ folder: path, uid });
-    setUnreadOnly(false);
+    setFilter("all");
     clearSearch();
     openHash(VIEW_HASHES.mail);
   };
@@ -627,8 +660,8 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key === "a") {
       // Przy otwartej wiadomości Ctrl+A zaznacza jej tekst, chyba że osoba jest na liście
-      if (!allowRead || !list.length || (openUid && messageAt(target) === null)) return;
-      setChecked(list.map(({ uid }) => uid));
+      if (!allowRead || !visibleRows.length || (openUid && messageAt(target) === null)) return;
+      setChecked(visibleRows.flatMap((row) => row.messages.map(({ uid }) => uid)));
       event.preventDefault();
       return;
     }
@@ -687,7 +720,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
                 if (id !== activeId) return;
                 setAccountId(null);
                 setSelection(INBOX);
-                setUnreadOnly(false);
+                setFilter("all");
                 clearSearch();
               }}
             />
@@ -752,7 +785,10 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
           folders={folders.data ?? NO_FOLDERS}
           allowRead={allowRead}
           readingPane={preferences.readingPane}
-          unreadOnly={unreadOnly}
+          filter={filter}
+          grouping={preferences.listGrouping}
+          groups={groups}
+          collapsed={collapsed}
           activeSearch={activeSearch}
           searchInput={searchInput}
           searchRef={searchRef}
@@ -766,7 +802,9 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
           error={activeFeed.error}
           hasNextPage={activeFeed.hasNextPage}
           isFetchingNextPage={activeFeed.isFetchingNextPage}
-          onToggleUnreadOnly={() => setUnreadOnly((current) => !current)}
+          onFilterChange={setFilter}
+          onGroupingChange={(listGrouping) => changePreferences({ listGrouping })}
+          onToggleGroup={toggleGroup}
           onSearchInputChange={setSearchInput}
           onSearchSubmit={submitSearch}
           onSearchClear={clearSearch}
@@ -779,7 +817,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
             setChecked(NOTHING_CHECKED);
           }}
           onCheck={check}
-          onCheckAll={() => setChecked(list.map(({ uid }) => uid))}
+          onCheckAll={() => setChecked(visibleRows.flatMap((row) => row.messages.map(({ uid }) => uid)))}
           onUncheckAll={() => setChecked(NOTHING_CHECKED)}
           onRefresh={() => void refreshLists()}
           onLoadMore={() => void activeFeed.fetchNextPage()}

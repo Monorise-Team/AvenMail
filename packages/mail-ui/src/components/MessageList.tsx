@@ -2,6 +2,11 @@
 
 import {
   errorMessage,
+  groupingLabel,
+  filterEmptyState,
+  LIST_FILTER_LABELS,
+  LIST_FILTERS,
+  LIST_GROUPINGS,
   listDate,
   listPerson,
   SEARCH_EMPTY_DESCRIPTION,
@@ -9,7 +14,10 @@ import {
   searchCountLabel,
   searchPlaceholder,
   threadSenders,
+  type ListFilter,
+  type ListGrouping,
   type Thread,
+  type ThreadGroup,
 } from "@aven/client/display";
 import type { Folder } from "@aven/contracts";
 import {
@@ -24,8 +32,10 @@ import {
   EmptyState,
   ListItem,
   Menu,
+  MenuCheckboxItem,
   MenuContent,
   MenuItem,
+  MenuLabel,
   MenuSeparator,
   MenuTrigger,
   ResizeHandle,
@@ -37,9 +47,10 @@ import {
   Archive,
   Check,
   CheckCheck,
-  Filter,
+  ChevronDown,
   FolderInput,
   Inbox,
+  ListFilter as ListFilterIcon,
   MailOpen,
   MoreHorizontal,
   Paperclip,
@@ -64,7 +75,10 @@ export interface MessageListProps {
   folders: readonly Folder[];
   allowRead: boolean;
   readingPane: ReadingPane;
-  unreadOnly: boolean;
+  filter: ListFilter;
+  grouping: ListGrouping;
+  groups: readonly ThreadGroup[];
+  collapsed: ReadonlySet<string>;
   activeSearch: string | null;
   searchInput: string;
   searchRef: RefObject<HTMLInputElement | null>;
@@ -79,7 +93,9 @@ export interface MessageListProps {
   error: unknown;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
-  onToggleUnreadOnly: () => void;
+  onFilterChange: (filter: ListFilter) => void;
+  onGroupingChange: (grouping: ListGrouping) => void;
+  onToggleGroup: (id: string) => void;
   onSearchInputChange: (value: string) => void;
   onSearchSubmit: () => void;
   onSearchClear: () => void;
@@ -192,7 +208,10 @@ export function MessageList({
   folders,
   allowRead,
   readingPane,
-  unreadOnly,
+  filter,
+  grouping,
+  groups,
+  collapsed,
   activeSearch,
   searchInput,
   searchRef,
@@ -206,7 +225,9 @@ export function MessageList({
   error,
   hasNextPage,
   isFetchingNextPage,
-  onToggleUnreadOnly,
+  onFilterChange,
+  onGroupingChange,
+  onToggleGroup,
   onSearchInputChange,
   onSearchSubmit,
   onSearchClear,
@@ -262,6 +283,91 @@ export function MessageList({
     }
     wasHidden.current = hidden;
   }, [folder, hidden, readingPane]);
+
+  const viewLabel = filter === "all" ? "Widok listy" : `Widok listy: ${LIST_FILTER_LABELS[filter]}`;
+  const hasGroupHeaders = allowRead && !isPending && !error && groups.some((group) => group.title !== "");
+  const filterEmpty = filter === "all" ? null : filterEmptyState(filter);
+  const filterEmptyIcon = filter === "starred" ? <Star /> : filter === "attachments" ? <Paperclip /> : <MailOpen />;
+
+  const renderRow = (thread: Thread) => {
+    const item = thread.latest;
+    const count = thread.messages.length;
+    const person = listPerson(item, folderRole);
+    const isChecked = thread.messages.every(({ uid }) => checked.has(uid));
+    const anyCheckedInRow = thread.messages.some(({ uid }) => checked.has(uid));
+    const hasUnread = thread.messages.some((entry) => !entry.seen);
+    const hasFiles = thread.messages.some((entry) => entry.hasAttachments);
+    const hasStar = thread.messages.some((entry) => entry.flagged);
+    const dragUids = anyCheckedInRow
+      ? checkedThreads.flatMap((entry) => entry.messages.map(({ uid }) => uid))
+      : thread.messages.map(({ uid }) => uid);
+    return (
+      <div
+        role="listitem"
+        key={item.uid}
+        data-uid={item.uid}
+        className="group relative"
+        draggable
+        onDragStart={(event) => startMessageDrag(event, { folder, uids: dragUids })}
+      >
+        <ListItem
+          leading={
+            <Avatar
+              name={person.name}
+              seed={person.address}
+              className={cn("transition-opacity", checkedThreads.length ? "opacity-0" : "group-hover:opacity-0")}
+            />
+          }
+          title={threadSenders(thread, folderRole)}
+          meta={
+            <span className="flex items-baseline gap-1 [&_svg]:size-3.5 [&_svg]:self-center">
+              {count > 1 ? (
+                <span
+                  className="rounded-row border border-border-primary bg-bg-secondary px-1.5 text-[11px] font-semibold text-text-primary"
+                  aria-label={searchCountLabel(count)}
+                >
+                  {count}
+                </span>
+              ) : null}
+              {item.answered ? <Reply aria-label="Odpowiedziano" /> : null}
+              {hasFiles ? <Paperclip aria-label="Ma załączniki" /> : null}
+              {hasStar ? <Star aria-label="Z gwiazdką" className="fill-warning text-warning" /> : null}
+              {listDate(item.date)}
+            </span>
+          }
+          subtitle={item.subject || "(bez tematu)"}
+          preview={item.preview}
+          unread={hasUnread}
+          selected={selectedUid === item.uid}
+          className={isChecked ? "bg-bg-selected hover:bg-bg-selected" : undefined}
+          onClick={(event) => {
+            if (event.shiftKey) onCheck(item.uid, true);
+            else if (event.metaKey || event.ctrlKey) onCheck(item.uid);
+            else onSelect(item.uid);
+          }}
+        />
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={isChecked}
+          aria-label={`Zaznacz: ${item.subject || "(bez tematu)"}`}
+          // Z klawiatury zaznacza `X`; osobny przystanek Tab przy każdym wierszu tylko by przeszkadzał
+          tabIndex={-1}
+          className={cn(
+            "absolute top-[calc(var(--mr-row-py)+0.125rem)] left-[var(--mr-row-px)] flex size-8 items-center justify-center rounded-full border transition-opacity outline-none focus-visible:ring-2 focus-visible:ring-accent",
+            isChecked
+              ? "border-transparent bg-accent text-accent-fg"
+              : "border-border-primary bg-bg-tertiary text-transparent hover:text-text-secondary",
+            !isChecked && checkedThreads.length === 0 && "opacity-0 group-hover:opacity-100",
+          )}
+          onClick={(event) => onCheck(item.uid, event.shiftKey)}
+        >
+          <Check className="size-4" aria-hidden />
+        </button>
+      </div>
+    );
+  };
+
   return (
     <>
       <Card
@@ -295,22 +401,39 @@ export function MessageList({
             <span className="truncate text-sm font-semibold">{folderName}</span>
             {allowRead ? (
               <div className="flex shrink-0 items-center gap-0.5">
-                <Tooltip content="Tylko nieprzeczytane">
-                  <Button
-                    iconOnly
-                    variant="ghost"
-                    aria-label="Tylko nieprzeczytane"
-                    aria-pressed={unreadOnly}
-                    className={
-                      unreadOnly
-                        ? "bg-bg-selected text-accent-strong hover:bg-bg-selected hover:text-accent-strong"
-                        : undefined
-                    }
-                    onClick={onToggleUnreadOnly}
-                  >
-                    <Filter />
-                  </Button>
-                </Tooltip>
+                <Menu>
+                  <Tooltip content={viewLabel}>
+                    <MenuTrigger asChild>
+                      <Button
+                        iconOnly
+                        variant="ghost"
+                        aria-label={viewLabel}
+                        className={
+                          filter !== "all"
+                            ? "bg-bg-selected text-accent-strong hover:bg-bg-selected hover:text-accent-strong"
+                            : undefined
+                        }
+                      >
+                        <ListFilterIcon />
+                      </Button>
+                    </MenuTrigger>
+                  </Tooltip>
+                  <MenuContent align="end" className="w-52">
+                    <MenuLabel>Pokaż</MenuLabel>
+                    {LIST_FILTERS.map((item) => (
+                      <MenuCheckboxItem key={item} checked={filter === item} onSelect={() => onFilterChange(item)}>
+                        {LIST_FILTER_LABELS[item]}
+                      </MenuCheckboxItem>
+                    ))}
+                    <MenuSeparator />
+                    <MenuLabel>Grupuj</MenuLabel>
+                    {LIST_GROUPINGS.map((item) => (
+                      <MenuCheckboxItem key={item} checked={grouping === item} onSelect={() => onGroupingChange(item)}>
+                        {groupingLabel(item, folderRole)}
+                      </MenuCheckboxItem>
+                    ))}
+                  </MenuContent>
+                </Menu>
                 <Button iconOnly variant="ghost" aria-label="Odśwież" onClick={onRefresh} disabled={isFetching}>
                   <RefreshCw className={isFetching ? "animate-spin" : undefined} />
                 </Button>
@@ -333,16 +456,35 @@ export function MessageList({
             />
           </div>
         ) : null}
-        {(activeSearch || unreadOnly) && !isPending && !error ? (
-          <p role="status" className={threads.length > 0 ? "px-4 pt-2 text-xs text-text-secondary" : "sr-only"}>
-            {searchCountLabel(total ?? 0)}
-          </p>
+        {!isPending && !error && (filter !== "all" || activeSearch) ? (
+          filter !== "all" ? (
+            <div className="flex items-center justify-between gap-2 px-4 pt-2 pb-1 text-xs text-text-secondary">
+              <span role="status" className="truncate">
+                {`${LIST_FILTER_LABELS[filter]}: ${searchCountLabel(total ?? 0)}`}
+              </span>
+              <Button
+                variant="ghost"
+                size="xs"
+                className="shrink-0 text-accent-strong hover:text-accent-strong"
+                onClick={() => onFilterChange("all")}
+              >
+                Pokaż wszystkie
+              </Button>
+            </div>
+          ) : (
+            <p role="status" className={threads.length > 0 ? "px-4 pt-2 text-xs text-text-secondary" : "sr-only"}>
+              {searchCountLabel(total ?? 0)}
+            </p>
+          )
         ) : null}
         <ContextMenu>
           <ContextMenuTrigger asChild>
             <div
               ref={listRef}
-              className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2"
+              className={cn(
+                "flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-2",
+                !hasGroupHeaders && "pt-2",
+              )}
               role="list"
               aria-label="Wiadomości"
               onScroll={(event) => {
@@ -382,95 +524,55 @@ export function MessageList({
               ) : threads.length === 0 ? (
                 activeSearch ? (
                   <EmptyState icon={<SearchX />} title={SEARCH_EMPTY_TITLE} description={SEARCH_EMPTY_DESCRIPTION} />
-                ) : unreadOnly ? (
-                  <EmptyState
-                    icon={<MailOpen />}
-                    title="Wszystko przeczytane"
-                    description="W tym folderze nie ma nieprzeczytanych wiadomości."
-                  />
+                ) : filterEmpty ? (
+                  <EmptyState icon={filterEmptyIcon} title={filterEmpty.title} description={filterEmpty.description} />
                 ) : (
                   <EmptyState icon={<Inbox />} title="Pusto" description="W tym folderze nie ma wiadomości." />
                 )
               ) : (
                 <>
-                  {threads.map((thread) => {
-                    const item = thread.latest;
-                    const count = thread.messages.length;
-                    const person = listPerson(item, folderRole);
-                    const isChecked = thread.messages.every(({ uid }) => checked.has(uid));
-                    const anyCheckedInRow = thread.messages.some(({ uid }) => checked.has(uid));
-                    const hasUnread = thread.messages.some((entry) => !entry.seen);
-                    const hasFiles = thread.messages.some((entry) => entry.hasAttachments);
-                    const hasStar = thread.messages.some((entry) => entry.flagged);
-                    const dragUids = anyCheckedInRow
-                      ? checkedThreads.flatMap((entry) => entry.messages.map(({ uid }) => uid))
-                      : thread.messages.map(({ uid }) => uid);
+                  {groups.map((group) => {
+                    if (group.title === "") return group.threads.map(renderRow);
+                    const isCollapsed = collapsed.has(group.id);
+                    const first = group.threads[0];
+                    const person = grouping === "sender" && first ? listPerson(first.latest, folderRole) : null;
                     return (
-                      <div
-                        role="listitem"
-                        key={item.uid}
-                        data-uid={item.uid}
-                        className="group relative"
-                        draggable
-                        onDragStart={(event) => startMessageDrag(event, { folder, uids: dragUids })}
-                      >
-                        <ListItem
-                          leading={
-                            <Avatar
-                              name={person.name}
-                              seed={person.address}
-                              className={cn(
-                                "transition-opacity",
-                                checkedThreads.length ? "opacity-0" : "group-hover:opacity-0",
-                              )}
-                            />
-                          }
-                          title={threadSenders(thread, folderRole)}
-                          meta={
-                            <span className="flex items-baseline gap-1 [&_svg]:size-3.5 [&_svg]:self-center">
-                              {count > 1 ? (
-                                <span
-                                  className="rounded-row border border-border-primary bg-bg-secondary px-1.5 text-[11px] font-semibold text-text-primary"
-                                  aria-label={searchCountLabel(count)}
-                                >
-                                  {count}
-                                </span>
-                              ) : null}
-                              {item.answered ? <Reply aria-label="Odpowiedziano" /> : null}
-                              {hasFiles ? <Paperclip aria-label="Ma załączniki" /> : null}
-                              {hasStar ? <Star aria-label="Z gwiazdką" className="fill-warning text-warning" /> : null}
-                              {listDate(item.date)}
-                            </span>
-                          }
-                          subtitle={item.subject || "(bez tematu)"}
-                          preview={item.preview}
-                          unread={hasUnread}
-                          selected={selectedUid === item.uid}
-                          className={isChecked ? "bg-bg-selected hover:bg-bg-selected" : undefined}
-                          onClick={(event) => {
-                            if (event.shiftKey) onCheck(item.uid, true);
-                            else if (event.metaKey || event.ctrlKey) onCheck(item.uid);
-                            else onSelect(item.uid);
-                          }}
-                        />
+                      <div key={group.id} role="group" aria-label={group.title} className="flex flex-col gap-0.5">
                         <button
                           type="button"
-                          role="checkbox"
-                          aria-checked={isChecked}
-                          aria-label={`Zaznacz: ${item.subject || "(bez tematu)"}`}
-                          // Z klawiatury zaznacza `X`; osobny przystanek Tab przy każdym wierszu tylko by przeszkadzał
-                          tabIndex={-1}
-                          className={cn(
-                            "absolute top-[calc(var(--mr-row-py)+0.125rem)] left-[var(--mr-row-px)] flex size-8 items-center justify-center rounded-full border transition-opacity outline-none focus-visible:ring-2 focus-visible:ring-accent",
-                            isChecked
-                              ? "border-transparent bg-accent text-accent-fg"
-                              : "border-border-primary bg-bg-tertiary text-transparent hover:text-text-secondary",
-                            !isChecked && checkedThreads.length === 0 && "opacity-0 group-hover:opacity-100",
-                          )}
-                          onClick={(event) => onCheck(item.uid, event.shiftKey)}
+                          aria-expanded={!isCollapsed}
+                          onClick={() => onToggleGroup(group.id)}
+                          // Kryjące tło z tokenu karty (`--mr-bg-primary`), żeby przewijane wiersze nie prześwitywały.
+                          className="mr-no-text-shadow sticky top-0 z-10 -mx-2 flex items-center gap-2 border-b border-border-secondary bg-bg-primary px-4 py-1.5 text-left text-xs font-medium text-text-secondary backdrop-blur-md outline-none hover:text-text-primary focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset"
                         >
-                          <Check className="size-4" aria-hidden />
+                          <ChevronDown
+                            aria-hidden
+                            className={cn(
+                              "size-3.5 shrink-0 text-text-tertiary transition-transform",
+                              isCollapsed && "-rotate-90",
+                            )}
+                          />
+                          {person ? (
+                            <span aria-hidden className="inline-flex shrink-0">
+                              <Avatar
+                                name={person.name}
+                                seed={person.address}
+                                size="sm"
+                                className="size-5 text-[9px]"
+                              />
+                            </span>
+                          ) : null}
+                          <span className="min-w-0 flex-1 truncate">{group.title}</span>
+                          {group.unread > 0 ? (
+                            <span
+                              aria-label={`nieprzeczytane: ${group.unread}`}
+                              className="shrink-0 tabular-nums text-[11px] font-medium text-text-tertiary"
+                            >
+                              {group.unread}
+                            </span>
+                          ) : null}
                         </button>
+                        {isCollapsed ? null : group.threads.map(renderRow)}
                       </div>
                     );
                   })}
