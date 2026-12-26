@@ -90,6 +90,7 @@ Klient poczty Monorise i pierwszy produkt (ADR-0095). Jeden silnik poczty na ser
 11. **Jedna wersja**: po zmianie zależności `@monorise-team/*` używaj `pnpm shared:update`; `pnpm check:versions` musi przechodzić.
 12. **Teksty interfejsu** po polsku, bez półpauz i myślników jako separatorów zdań.
 13. **Eksport i usuwanie danych** (K-26, ADR-0120): nową tabelę dopisz do eksportu, do usuwania firmy i do usuwania danych osoby, a zapis nowych danych osoby sprawdza `isActorRemoved`. Hasło do skrzynki nigdy nie trafia do eksportu. Szczegóły w [docs/agents/data-requests.md](docs/agents/data-requests.md).
+14. **Tryb wsparcia** (K-24, ADR-0119): operator Monorise widzi tylko ustawienia skrzynek firmy, nigdy folderów, wiadomości ani haseł. Nowa trasa jest dla niego zamknięta, dopóki nie trafi do `SUPPORT_ROUTES`. Szczegóły w [docs/agents/support-mode.md](docs/agents/support-mode.md).
 
 ## Wyjątki i zasady tego repozytorium
 
@@ -102,5 +103,6 @@ Klient poczty Monorise i pierwszy produkt (ADR-0095). Jeden silnik poczty na ser
 - [Architektura, logowanie, uprawnienia, kanał zdarzeń i polecenia](docs/agents/architecture.md)
 - [Baza danych, migracje i RLS](docs/agents/database.md)
 - [Eksport i usuwanie danych osób i firm](docs/agents/data-requests.md)
+- [Tryb wsparcia dla operatora Monorise](docs/agents/support-mode.md)
 - [API, OpenAPI i zestawy testów](docs/agents/api.md)
 - [Aplikacja na telefon](docs/agents/mobile.md): ekrany, osłony treści HTML, token zamiast sesji i praca na symulatorach

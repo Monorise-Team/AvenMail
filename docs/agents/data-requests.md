@@ -29,9 +29,9 @@ Jedna tabela `skrzynki` w CSV i JSON: właściciel, adres, nazwa nadawcy, login,
 
 - **Zapis nowych danych osoby** sprawdza w swojej transakcji `isActorRemoved` z `@aven/db`. Uprawnienie sprawdzamy przed połączeniem z serwerem poczty, a to trwa. Bez tej blokady skrzynka podłączana w chwili usuwania zostałaby w bazie razem z hasłem.
 - **Osoba:** usuwanie działa w zakresie jej firmy i konta (`applyPersonRemovalScope`), więc wystarcza polityka `owner_isolation`.
-- **Eksport:** wszystkie skrzynki firmy czyta tylko `withCompanyExport`, w transakcji tylko do odczytu, stronami po 500 wierszy (polityka `company_export_select`).
+- **Eksport:** wszystkie skrzynki firmy czyta `readCompanyMailboxes` przez `withCompanyRead`, w transakcji tylko do odczytu, stronami po 500 wierszy (polityka `company_read_select`). Z tego samego odczytu korzysta [tryb wsparcia](support-mode.md).
 - **Firma:** `markCompanyRemoved` czeka na trwające zapisy i wpisuje firmę do `company_removals`, a potem `withCompanyRemoval` usuwa wiersze tabela po tabeli. RLS pozwala w tym trybie tylko czytać i usuwać wiersze jednej, oznaczonej firmy. Zlecenia osób znikają tylko razem z firmą, czego pilnuje wyzwalacz.
-- **Nowa tabela z danymi firmy albo osoby:** dopisz ją do `collectCompanyData` i `EXPORTED_MODELS` albo do `NOT_EXPORTED_MODELS` z powodem, do `DELETE_BY_MODEL` albo do `KEPT_MODELS` z powodem i do `removePersonInTx`, jeśli ma dane osoby. W migracji dodaj polityki `company_removal_select`, `company_removal_delete` i `company_export_select`.
+- **Nowa tabela z danymi firmy albo osoby:** dopisz ją do `collectCompanyData` i `EXPORTED_MODELS` albo do `NOT_EXPORTED_MODELS` z powodem, do `DELETE_BY_MODEL` albo do `KEPT_MODELS` z powodem i do `removePersonInTx`, jeśli ma dane osoby. W migracji dodaj polityki `company_removal_select`, `company_removal_delete` i `company_read_select`.
 - **Każda polityka zezwalająca zaczyna się od `organization_id = current_organization_id()`**, bo inaczej baza przestaje używać indeksów firmy. Pilnuje tego `packages/db/test/rls-indexes.test.ts`.
 
 Testy: `apps/web/test/data-requests-db.test.ts` (PostgreSQL i atrapa Core).

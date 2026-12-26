@@ -63,14 +63,19 @@ AvenMail deklaruje uprawnienia w `packages/contracts/src/permissions.ts` (`defin
 
 - `avenmail.mail.read`: odczyt folderów i wiadomości oraz zarządzanie flagami, przenoszeniem i usuwaniem wiadomości w podłączonych skrzynkach,
 - `avenmail.mail.send`: wysyłanie wiadomości e-mail przez SMTP z podłączonych skrzynek,
-- `avenmail.mailboxes.manage`: dodawanie, testowanie połączenia i odłączanie skrzynek pocztowych.
+- `avenmail.mailboxes.manage`: dodawanie, testowanie połączenia i odłączanie skrzynek pocztowych,
+- `avenmail.mailboxes.read`: podgląd ustawień skrzynek firmy, bez haseł i wiadomości. Działa tylko w trybie wsparcia.
 
 Gotowe role (`AVENMAIL_ROLE_TEMPLATES`):
 
 - **Użytkownik AvenMail** (`avenmail.user`): `avenmail.mail.read`, `avenmail.mail.send`,
-- **Administrator AvenMail** (`avenmail.admin`): wszystkie trzy uprawnienia.
+- **Administrator AvenMail** (`avenmail.admin`): `avenmail.mail.read`, `avenmail.mail.send`, `avenmail.mailboxes.manage`.
 
 Aby korzystać z AvenMail, firma potrzebuje aktywnego dostępu do produktu (`Entitlement`), konto pracownika włączonej aplikacji (`AppAccess`), a osoba odpowiedniej roli (Owner firmy ma pełny dostęp po włączeniu `Entitlement`). Brak produktu w migawce Core daje `403 PRODUCT_ACCESS_REQUIRED`, a brak konkretnego uprawnienia `403 PERMISSION_DENIED`.
+
+### Tryb wsparcia
+
+Owner może w Portalu dać Monorise czasowy dostęp do AvenMail (ADR-0119). Operator widzi wtedy tylko ustawienia skrzynek firmy: właściciela, adres, login i serwery. Nigdy nie widzi folderów, wiadomości ani haseł, niczego nie zmienia, a każde obejrzenie trafia do dziennika firmy. Szczegóły: [`docs/agents/support-mode.md`](docs/agents/support-mode.md).
 
 ### Konfiguracja lokalna w MonoriseCore
 

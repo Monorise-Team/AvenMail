@@ -31,6 +31,14 @@ Każda chroniona trasa poza `GET /api/v1/me` i `GET /api/v1/me/capabilities` wym
 | `GET /api/v1/me`              | Sesja BFF (`sessionCookie`) | Pobiera profil osoby i firmy z Core (`GET /core/v1/me`) oraz `capabilities` (`hasProductAccess`, `readMail`, `sendMail`, `manageMailboxes`). Wywołania z tokenem `Bearer` dostają `403 PERMISSION_DENIED`. |
 | `GET /api/v1/me/capabilities` | `user`                      | Te same `capabilities` dla aplikacji na telefon, która profil osoby i firmy czyta bezpośrednio z Core API. Osoba bez produktu dostaje `hasProductAccess: false`.                                           |
 
+`GET /api/v1/me` zwraca też `support`: koniec dostępu operatora Monorise albo `null` u zwykłej osoby.
+
+### Tryb wsparcia
+
+| Metoda i ścieżka                | Uwierzytelnienie            | Uprawnienie               | Opis                                                                                                                                   |
+| ------------------------------- | --------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/support/mailboxes` | Sesja BFF w trybie wsparcia | `avenmail.mailboxes.read` | Ustawienia skrzynek całej firmy, bez haseł, folderów i wiadomości ([`support-mode.md`](support-mode.md)). Osoba z firmy dostaje `403`. |
+
 Trasy logowania BFF (poza `/api/v1`, bez koperty JSON): `GET /api/auth/sign-in`, `GET /api/auth/callback`, `POST /api/auth/sign-out`.
 
 ### Skrzynki pocztowe
@@ -64,7 +72,7 @@ Trasy logowania BFF (poza `/api/v1`, bez koperty JSON): `GET /api/auth/sign-in`,
 ## Kontrakty i klient
 
 - `packages/contracts`: wspólne schematy Zod, `ERROR_CODES`, `ApiErrorResponse`, `apiSuccessSchema`, `apiErrorSchema`, `Health`, `Capabilities`, `Me`, schematy skrzynek i wiadomości, dostawcy poczty (`MAIL_PROVIDERS`) oraz `permissions.ts` (`AVENMAIL_PERMISSIONS`, `AVENMAIL_PERMISSION_MANIFEST`, `AVENMAIL_ROLE_TEMPLATES`).
-- `packages/client`: `createClient({ baseUrl, getToken, mobileVersion, fetch })` z `health()` i modułami `session`, `accounts` i `mail`, helper `createAppSession` do pojedynczego odświeżania tokenu w aplikacji na komputer, `ApiError` oraz `@aven/client/display` (teksty, daty, szkice odpowiedzi i strona wiadomości wspólne dla przeglądarki, komputera i telefonu).
+- `packages/client`: `createClient({ baseUrl, getToken, mobileVersion, fetch })` z `health()` i modułami `session`, `support`, `accounts` i `mail`, helper `createAppSession` do pojedynczego odświeżania tokenu w aplikacji na komputer, `ApiError` oraz `@aven/client/display` (teksty, daty, szkice odpowiedzi i strona wiadomości wspólne dla przeglądarki, komputera i telefonu).
 
 ## Zestawy testów
 
@@ -73,7 +81,7 @@ Testy bez bazy danych i bez serwera poczty (działają z atrapą `createFakeCore
 - `packages/contracts/test/contracts.test.ts`: manifest uprawnień, gotowe role, schematy kopert, skrzynek i wiadomości.
 - `packages/client/test/client.test.ts`: klient HTTP, nagłówki, ciasteczka, `createAppSession` i mapowanie `ApiError`.
 - `packages/mail-engine/test/hosts.test.ts`: ochrona przed SSRF (`resolveMailHost`).
-- `packages/mail-ui/test/access.test.ts`, `errors.test.ts`, `html.test.ts`: reguły dostępu w interfejsie, komunikaty błędów i bezpieczny dokument HTML.
+- `packages/mail-ui/test/access.test.ts`, `html.test.ts`, `support.test.tsx`: reguły dostępu w interfejsie, bezpieczny dokument HTML i ekran trybu wsparcia.
 - `apps/web/test/contract.test.ts`: kontrakt produktu Monorise (`defineProductContractTests` dla wszystkich tras `/api/v1/*`, spójność OpenAPI 3.1).
 - `apps/web/test/api.test.ts`: `/health`, `/me`, `/me/capabilities`, blokada za starej aplikacji na telefon, błędy Core, PKCE `/api/auth/sign-in`, ochrona CSRF, blokada `PRODUCT_ACCESS_REQUIRED` i `PERMISSION_DENIED` oraz odświeżanie po `authz_rev`.
 - `apps/web/test/permissions.test.ts`: role (`Użytkownik AvenMail`, `Administrator AvenMail`, `Owner`), brak produktu (`403 PRODUCT_ACCESS_REQUIRED`), pamięć podręczna, `authz_rev` i fail-closed `503`.
@@ -87,5 +95,6 @@ Testy wymagające PostgreSQL (i GreenMail dla poczty):
 - `packages/db/test/rls.test.ts`: rola `aven_mail_app`, wymuszone RLS na `mail_accounts`, tabele techniczne kanału zdarzeń i brak dostępu do `_prisma_migrations`.
 - `packages/db/test/rls-indexes.test.ts`: odczyt każdej tabeli z RLS zaczyna się od indeksu firmy.
 - `apps/web/test/data-requests-db.test.ts`: usunięcie danych osoby, eksport i usunięcie danych firmy (K-26) z atrapą Core, bez GreenMail.
+- `apps/web/test/support-mode-db.test.ts`: tryb wsparcia (K-24) na prawdziwych trasach, z atrapą Core, bez GreenMail.
 - `apps/web/test/tenant-isolation.test.ts`: separacja skrzynek między firmami (`checkTenantIsolation` z `@monorise-team/testing`).
 - `apps/web/test/mail-integration.test.ts` i `packages/mail-engine/test/mail.test.ts`: testy IMAP/SMTP i pełnego cyklu skrzynek z GreenMail (`AVEN_TEST_IMAP_HOST=127.0.0.1`).
