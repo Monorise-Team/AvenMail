@@ -30,6 +30,35 @@ describe("klient API", () => {
     expect(seen.init?.credentials).toBe("omit");
   });
 
+  it("wysyła wyszukiwanie jako POST bez frazy w adresie URL", async () => {
+    const seen: { url?: string; init?: RequestInit } = {};
+    const client = createClient({
+      baseUrl: "https://aven.monorise.studio",
+      fetch: fakeFetch(
+        200,
+        { data: { folder: "INBOX", messages: [], total: 0, page: 1, pageSize: 50 }, meta: {}, error: null },
+        seen,
+      ),
+    });
+    await client.mail.search("acc_1", "INBOX", "tajna faktura");
+    expect(seen.init?.method).toBe("POST");
+    expect(seen.url).toBe("https://aven.monorise.studio/api/v1/accounts/acc_1/messages/search");
+    expect(seen.url).not.toContain("tajna");
+    expect(JSON.parse(seen.init?.body as string)).toEqual({
+      folder: "INBOX",
+      query: "tajna faktura",
+      page: 1,
+      pageSize: 50,
+    });
+    await client.mail.search("acc_1", "Archive", "umowa", 2, 20);
+    expect(JSON.parse(seen.init?.body as string)).toEqual({
+      folder: "Archive",
+      query: "umowa",
+      page: 2,
+      pageSize: 20,
+    });
+  });
+
   it("aplikacja na telefon podaje swoją wersję, a przeglądarka nie", async () => {
     const seen: { url?: string; init?: RequestInit } = {};
     const answer = fakeFetch(200, { data: { status: "ok", version: null }, meta: {}, error: null }, seen);

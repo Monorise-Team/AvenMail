@@ -12,6 +12,7 @@ import {
   listFolders,
   listMessages,
   moveMessage,
+  searchMessages,
   sendMessage,
   setFlags,
   verifyMailbox,
@@ -177,6 +178,88 @@ describe.skipIf(!host)("silnik na serwerze GreenMail", () => {
       }
     });
   });
+
+  it(
+    "szuka w folderze po treści, nadawcy, polskich znakach i stronicuje od najnowszych",
+    { timeout: 60_000 },
+    async () => {
+      const folder = `Szukanie-${randomUUID().slice(0, 6)}`;
+      const makeRaw = (from: string, subject: string, body: string) =>
+        [
+          `From: ${from}`,
+          `To: ${user}`,
+          `Subject: ${subject}`,
+          `Date: ${new Date().toUTCString()}`,
+          "MIME-Version: 1.0",
+          "Content-Type: text/plain; charset=utf-8",
+          "Content-Transfer-Encoding: 8bit",
+          "",
+          body,
+        ].join("\r\n");
+
+      const uids = await withImap(config, policy, async (client) => {
+        await client.mailboxCreate(folder);
+        const created: number[] = [];
+        for (const [from, subject, body] of [
+          ["jan@acme.test", "Propozycja", "Cześć, w środku jest słowo kompas."],
+          ["anna@acme.test", "Wycieczka", "Nad jeziorem pływała żółta łódź."],
+          ["marek@acme.test", "Raport pierwszy", "Wspólne hasło: latarnia oraz kartka."],
+          ["marek@acme.test", "Raport drugi", "Wspólne hasło: latarnia i statek."],
+          ["ewa@acme.test", "Raport trzeci", "Wspólne hasło: latarnia na brzegu."],
+        ] as const) {
+          const result = await client.append(folder, makeRaw(from, subject, body));
+          created.push(result ? result.uid! : 0);
+        }
+        return created;
+      });
+
+      const byBody = await searchMessages(config, policy, { folder, query: "kompas", page: 1, pageSize: 10 });
+      expect(byBody.total).toBe(1);
+      expect(byBody.messages[0]?.uid).toBe(uids[0]);
+
+      const bySender = await searchMessages(config, policy, { folder, query: "jan@acme.test", page: 1, pageSize: 10 });
+      expect(bySender.total).toBe(1);
+      expect(bySender.messages[0]?.uid).toBe(uids[0]);
+
+      const polish = await searchMessages(config, policy, { folder, query: "żółta łódź", page: 1, pageSize: 10 });
+      expect(polish.total).toBe(1);
+      expect(polish.messages[0]?.uid).toBe(uids[1]);
+
+      const narrowed = await searchMessages(config, policy, {
+        folder,
+        query: "latarnia kartka",
+        page: 1,
+        pageSize: 10,
+      });
+      expect(narrowed.total).toBe(1);
+      expect(narrowed.messages[0]?.uid).toBe(uids[2]);
+
+      const reversed = await searchMessages(config, policy, {
+        folder,
+        query: "kartka latarnia",
+        page: 1,
+        pageSize: 10,
+      });
+      expect(reversed.total).toBe(1);
+      expect(reversed.messages[0]?.uid).toBe(uids[2]);
+
+      const empty = await searchMessages(config, policy, {
+        folder,
+        query: "nieistniejacehaslo",
+        page: 1,
+        pageSize: 10,
+      });
+      expect(empty).toEqual({ folder, messages: [], total: 0, page: 1, pageSize: 10 });
+
+      const page1 = await searchMessages(config, policy, { folder, query: "latarnia", page: 1, pageSize: 2 });
+      expect(page1.total).toBe(3);
+      expect(page1.messages.map((message) => message.uid)).toEqual([uids[4], uids[3]]);
+
+      const page2 = await searchMessages(config, policy, { folder, query: "latarnia", page: 2, pageSize: 2 });
+      expect(page2.total).toBe(3);
+      expect(page2.messages.map((message) => message.uid)).toEqual([uids[2]]);
+    },
+  );
 
   it("zwraca MAIL_CONNECTION_FAILED, gdy serwer nie odpowiada", async () => {
     await expect(verifyMailbox({ ...config, imap: { ...config.imap, port: 3999 } }, policy)).rejects.toMatchObject({

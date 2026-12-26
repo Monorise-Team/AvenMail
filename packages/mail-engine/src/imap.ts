@@ -1,5 +1,11 @@
 import type { Address, Attachment, Folder, FolderRole, Message, MessagePage, MessageSummary } from "@aven/contracts";
-import { ImapFlow, type FetchMessageObject, type ListResponse, type MessageStructureObject } from "imapflow";
+import {
+  ImapFlow,
+  type FetchMessageObject,
+  type ListResponse,
+  type MessageStructureObject,
+  type SearchObject,
+} from "imapflow";
 import { simpleParser, type AddressObject, type Attachment as ParsedAttachment, type ParsedMail } from "mailparser";
 import { MailError, toMailError } from "./errors.js";
 import { resolveMailHost, type HostPolicy } from "./hosts.js";
@@ -10,6 +16,18 @@ const TIMEOUT_MS = 20_000;
 const PREVIEW_BYTES = 6_144;
 /** Obrazy z załączników wstawiamy w HTML tylko do tej łącznej wielkości. */
 const INLINE_IMAGES_LIMIT = 3 * 1024 * 1024;
+/** Najwyżej tyle słów przekazujemy do IMAP SEARCH w jednym zapytaniu. */
+const MAX_SEARCH_WORDS = 8;
+
+const SUMMARY_FIELDS = {
+  uid: true,
+  flags: true,
+  envelope: true,
+  bodyStructure: true,
+  internalDate: true,
+  size: true,
+  source: { start: 0, maxLength: PREVIEW_BYTES },
+} as const;
 
 /**
  * Jedno połączenie IMAP na jedno zadanie: łączy się, wykonuje `task` i zawsze się wylogowuje. Hasło
@@ -156,6 +174,43 @@ async function toSummary(message: FetchMessageObject): Promise<MessageSummary> {
   };
 }
 
+async function fetchSummaries(
+  client: ImapFlow,
+  range: string | number[],
+  options?: { uid?: boolean },
+): Promise<MessageSummary[]> {
+  const fetched: FetchMessageObject[] = [];
+  for await (const message of client.fetch(range, SUMMARY_FIELDS, options)) {
+    fetched.push(message);
+  }
+  fetched.sort((a, b) => (options?.uid ? b.uid - a.uid : b.seq - a.seq));
+  return Promise.all(fetched.map(toSummary));
+}
+
+/**
+ * Buduje kryterium IMAP SEARCH dla słów z `text`: wszystkie muszą wystąpić w dowolnej kolejności
+ * (nagłówki albo treść). `imapflow` przyjmuje jeden klucz `text` na poziom, więc kolejne słowa łączymy
+ * przez jednoelementowe `or`, które kompilator traktuje jako zwykły warunek AND.
+ */
+export function searchQuery(text: string): SearchObject | null {
+  const seen = new Set<string>();
+  const words: string[] = [];
+  for (const word of text.trim().split(/\s+/)) {
+    if (!word) continue;
+    const key = word.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    words.push(word);
+    if (words.length === MAX_SEARCH_WORDS) break;
+  }
+  if (words.length === 0) return null;
+  let query: SearchObject = { text: words[words.length - 1]! };
+  for (let i = words.length - 2; i >= 0; i--) {
+    query = { text: words[i]!, or: [query] };
+  }
+  return query;
+}
+
 /** Strona wiadomości w folderze, od najnowszych (według kolejności na serwerze). */
 export async function listMessages(
   config: MailboxConfig,
@@ -169,20 +224,36 @@ export async function listMessages(
       const end = total - (page - 1) * pageSize;
       if (end < 1) return { folder, messages: [], total, page, pageSize };
       const start = Math.max(1, end - pageSize + 1);
-      const fetched: FetchMessageObject[] = [];
-      for await (const message of client.fetch(`${start}:${end}`, {
-        uid: true,
-        flags: true,
-        envelope: true,
-        bodyStructure: true,
-        internalDate: true,
-        size: true,
-        source: { start: 0, maxLength: PREVIEW_BYTES },
-      })) {
-        fetched.push(message);
+      const messages = await fetchSummaries(client, `${start}:${end}`);
+      return { folder, messages, total, page, pageSize };
+    } finally {
+      lock.release();
+    }
+  });
+}
+
+/** Szuka wiadomości w folderze na serwerze poczty (IMAP SEARCH), od najnowszych UID. */
+export async function searchMessages(
+  config: MailboxConfig,
+  policy: HostPolicy,
+  { folder, query, page, pageSize }: { folder: string; query: string; page: number; pageSize: number },
+): Promise<MessagePage> {
+  const criteria = searchQuery(query);
+  if (!criteria) return { folder, messages: [], total: 0, page, pageSize };
+  return withImap(config, policy, async (client) => {
+    const lock = await client.getMailboxLock(folder, { readOnly: true });
+    try {
+      const found = await client.search(criteria, { uid: true });
+      if (!found) {
+        throw new MailError("MAIL_REJECTED", "IMAP: serwer odrzucił wyszukiwanie");
       }
-      fetched.sort((a, b) => b.seq - a.seq);
-      return { folder, messages: await Promise.all(fetched.map(toSummary)), total, page, pageSize };
+      const uids = [...found].sort((a, b) => b - a);
+      const total = uids.length;
+      const start = (page - 1) * pageSize;
+      const pageUids = uids.slice(start, start + pageSize);
+      if (pageUids.length === 0) return { folder, messages: [], total, page, pageSize };
+      const messages = await fetchSummaries(client, pageUids, { uid: true });
+      return { folder, messages, total, page, pageSize };
     } finally {
       lock.release();
     }

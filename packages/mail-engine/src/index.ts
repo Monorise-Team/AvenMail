@@ -18,6 +18,8 @@ export {
   listFolders,
   listMessages,
   moveMessage,
+  searchMessages,
+  searchQuery,
   setFlags,
   withImap,
 } from "./imap.js";

@@ -17,7 +17,7 @@ Każda chroniona trasa poza `GET /api/v1/me` i `GET /api/v1/me/capabilities` wym
 
 - Lista skrzynek (`GET /api/v1/accounts`): dostęp do produktu i co najmniej jedno uprawnienie z zestawu `avenmail.*`.
 - Dodawanie, testowanie i usuwanie skrzynek (`POST /api/v1/accounts`, `POST /api/v1/accounts/test`, `DELETE /api/v1/accounts/{id}`): `avenmail.mailboxes.manage`.
-- Foldery i operacje na wiadomościach (`GET /folders`, `GET /messages`, `GET/PATCH/DELETE /messages/{uid}`, `POST /messages/{uid}/move`): `avenmail.mail.read`.
+- Foldery i operacje na wiadomościach (`GET /folders`, `GET /messages`, `POST /messages/search`, `GET/PATCH/DELETE /messages/{uid}`, `POST /messages/{uid}/move`): `avenmail.mail.read`.
 - Wysyłka wiadomości (`POST /api/v1/accounts/{id}/send`): `avenmail.mail.send`.
 - Każda operacja na zapisanej skrzynce dodatkowo działa w transakcji `withUser` (RLS ogranicza odczyt wyłącznie do właściciela skrzynki w jego firmie). Gdy operacja na podłączonej skrzynce zwróci `MAIL_AUTH_FAILED`, pomocnik `withConnectedMailbox` zleca best-effort powiadomienie `avenmail.alerts` w Core.
 
@@ -59,6 +59,7 @@ Trasy logowania BFF (poza `/api/v1`, bez koperty JSON): `GET /api/auth/sign-in`,
 | ------------------------------------------------ | ---------------- | -------------------- | ----------------------------------------------------------------------------------------------- |
 | `GET /api/v1/accounts/{id}/folders`              | `user`           | `avenmail.mail.read` | Lista folderów IMAP i liczniki nieprzeczytanych wiadomości.                                     |
 | `GET /api/v1/accounts/{id}/messages`             | `user`           | `avenmail.mail.read` | Strona nagłówków i podglądów wiadomości z folderu (`folder`, `page`, `pageSize`).               |
+| `POST /api/v1/accounts/{id}/messages/search`     | `user`           | `avenmail.mail.read` | Wyszukiwanie wiadomości w folderze przez IMAP SEARCH (POST, żeby fraza nie trafiała do URL).    |
 | `GET /api/v1/accounts/{id}/messages/{uid}`       | `user`           | `avenmail.mail.read` | Pełna treść pojedynczej wiadomości pobrana na żądanie z IMAP (`?folder=...`).                   |
 | `PATCH /api/v1/accounts/{id}/messages/{uid}`     | `user`           | `avenmail.mail.read` | Aktualizacja flag `seen` i `flagged` wiadomości w folderze (`?folder=...`).                     |
 | `DELETE /api/v1/accounts/{id}/messages/{uid}`    | `user`           | `avenmail.mail.read` | Przeniesienie wiadomości do kosza albo trwałe usunięcie z kosza (`?folder=...`).                |
@@ -85,7 +86,8 @@ Testy bez bazy danych i bez serwera poczty (działają z atrapą `createFakeCore
 - `packages/client/test/client.test.ts`: klient HTTP, nagłówki, ciasteczka i mapowanie `ApiError`.
 - `apps/desktop/test/desktop.test.ts`: logowanie, profil z Core, ponowne uruchomienie, wylogowanie i brak internetu w aplikacji na komputer, ze sztuczną powłoką Tauri.
 - `packages/mail-engine/test/hosts.test.ts`: ochrona przed SSRF (`resolveMailHost`).
-- `packages/mail-ui/test/access.test.ts`, `html.test.ts`, `support.test.tsx`, `sidebar.test.tsx`, `sign-in.test.tsx`: reguły dostępu w interfejsie, bezpieczny dokument HTML, ekran trybu wsparcia, pasek boczny z „Ustawieniami” i logowanie na komputerze.
+- `packages/mail-engine/test/search.test.ts`: budowa zapytania `searchQuery` (słowa, duplikaty, limit 8 słów).
+- `packages/mail-ui/test/access.test.ts`, `html.test.ts`, `search.test.tsx`, `support.test.tsx`, `sidebar.test.tsx`, `sign-in.test.tsx`: reguły dostępu w interfejsie, bezpieczny dokument HTML, wyszukiwanie w folderze, ekran trybu wsparcia, pasek boczny z „Ustawieniami” i logowanie na komputerze.
 - `apps/web/test/contract.test.ts`: kontrakt produktu Monorise (`defineProductContractTests` dla wszystkich tras `/api/v1/*`, spójność OpenAPI 3.1).
 - `apps/web/test/api.test.ts`: `/health`, `/me`, `/me/capabilities`, blokada za starej aplikacji na telefon, błędy Core, PKCE `/api/auth/sign-in`, ochrona CSRF, blokada `PRODUCT_ACCESS_REQUIRED` i `PERMISSION_DENIED` oraz odświeżanie po `authz_rev`.
 - `apps/web/test/permissions.test.ts`: role (`Użytkownik AvenMail`, `Administrator AvenMail`, `Owner`), brak produktu (`403 PRODUCT_ACCESS_REQUIRED`), pamięć podręczna, `authz_rev` i fail-closed `503`.
@@ -101,4 +103,4 @@ Testy wymagające PostgreSQL (i GreenMail dla poczty):
 - `apps/web/test/data-requests-db.test.ts`: usunięcie danych osoby, eksport i usunięcie danych firmy (K-26) z atrapą Core, bez GreenMail.
 - `apps/web/test/support-mode-db.test.ts`: tryb wsparcia (K-24) na prawdziwych trasach, z atrapą Core, bez GreenMail.
 - `apps/web/test/tenant-isolation.test.ts`: separacja skrzynek między firmami (`checkTenantIsolation` z `@monorise-team/testing`).
-- `apps/web/test/mail-integration.test.ts` i `packages/mail-engine/test/mail.test.ts`: testy IMAP/SMTP i pełnego cyklu skrzynek z GreenMail (`AVEN_TEST_IMAP_HOST=127.0.0.1`).
+- `apps/web/test/mail-integration.test.ts` i `packages/mail-engine/test/greenmail.test.ts`: testy IMAP/SMTP (w tym `searchMessages`) i pełnego cyklu skrzynek z GreenMail (`AVEN_TEST_IMAP_HOST=127.0.0.1`).

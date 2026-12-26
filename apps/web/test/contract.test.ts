@@ -126,6 +126,11 @@ await defineProductContractTests({
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1/attachments/2?folder=INBOX` },
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/folders` },
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages?folder=INBOX` },
+    {
+      method: "POST",
+      path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/search`,
+      body: { folder: "INBOX", query: "faktura" },
+    },
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1?folder=INBOX` },
     { method: "PATCH", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1?folder=INBOX`, body: { seen: true } },
     { method: "DELETE", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1?folder=INBOX` },

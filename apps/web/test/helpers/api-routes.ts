@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import * as accountById from "@/app/api/v1/accounts/[id]/route";
 import * as accountFolders from "@/app/api/v1/accounts/[id]/folders/route";
 import * as accountMessages from "@/app/api/v1/accounts/[id]/messages/route";
+import * as accountMessagesSearch from "@/app/api/v1/accounts/[id]/messages/search/route";
 import * as accountMessageByUid from "@/app/api/v1/accounts/[id]/messages/[uid]/route";
 import * as accountAttachment from "@/app/api/v1/accounts/[id]/messages/[uid]/attachments/[attachmentId]/route";
 import * as accountMessageMove from "@/app/api/v1/accounts/[id]/messages/[uid]/move/route";
@@ -53,6 +54,7 @@ export const ROUTE_HANDLERS: Readonly<Record<string, AnyNextRouteHandler>> = {
   "DELETE /api/v1/accounts/{id}": adapt(accountById.DELETE),
   "GET /api/v1/accounts/{id}/folders": adapt(accountFolders.GET),
   "GET /api/v1/accounts/{id}/messages": adapt(accountMessages.GET),
+  "POST /api/v1/accounts/{id}/messages/search": adapt(accountMessagesSearch.POST),
   "GET /api/v1/accounts/{id}/messages/{uid}": adapt(accountMessageByUid.GET),
   "PATCH /api/v1/accounts/{id}/messages/{uid}": adapt(accountMessageByUid.PATCH),
   "DELETE /api/v1/accounts/{id}/messages/{uid}": adapt(accountMessageByUid.DELETE),
@@ -61,8 +63,10 @@ export const ROUTE_HANDLERS: Readonly<Record<string, AnyNextRouteHandler>> = {
   "POST /api/v1/accounts/{id}/send": adapt(accountSend.POST),
 };
 
+const dynamicCount = (key: string) => (key.match(/\{/g) ?? []).length;
+
 const COMPILED_ROUTES: RoutePatternEntry[] = Object.entries(ROUTE_HANDLERS)
-  .sort(([a], [b]) => (a.includes("{") ? 1 : 0) - (b.includes("{") ? 1 : 0))
+  .sort(([a], [b]) => dynamicCount(a) - dynamicCount(b))
   .map(([key, handler]) => {
     const [method, template] = key.split(" ") as [string, string];
     const { regex, paramNames } = compileTemplate(template);
