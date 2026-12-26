@@ -1,6 +1,8 @@
 import "server-only";
 import {
   CLIENT_VERSION_HEADER,
+  DraftForm,
+  DraftRequest,
   MAX_ATTACHMENTS_BYTES,
   SendForm,
   SendRequest,
@@ -72,13 +74,15 @@ function mobileFileName(name: string): string {
   }
 }
 
-/** Wiadomość do wysłania: JSON albo `multipart/form-data` z polem `message` i plikami `files`. */
-export async function readSendRequest(
+/** Wiadomość albo wersja robocza: JSON albo `multipart/form-data` z polem `message` i plikami `files`. */
+async function readComposedRequest<T extends z.ZodType, F extends z.ZodType<{ message: z.output<T>; files: File[] }>>(
   request: NextRequest,
-): Promise<{ message: z.output<typeof SendRequest>; files: AttachmentContent[] }> {
+  jsonSchema: T,
+  formSchema: F,
+): Promise<{ message: z.output<T>; files: AttachmentContent[] }> {
   const contentType = request.headers.get("content-type") ?? "";
   if (!contentType.toLowerCase().startsWith("multipart/form-data")) {
-    return { message: SendRequest.parse(await readJson(request)), files: [] };
+    return { message: jsonSchema.parse(await readJson(request)), files: [] };
   }
   const body = await readBody(request);
   let fields: { message: unknown; files: unknown[] };
@@ -88,7 +92,7 @@ export async function readSendRequest(
   } catch {
     throw new ApiFailure(422, "VALIDATION_FAILED", "Niepoprawna treść multipart/form-data");
   }
-  const { message, files } = SendForm.parse(fields);
+  const { message, files } = formSchema.parse(fields);
   const fromPhone = isMobileClient(request.headers.get(CLIENT_VERSION_HEADER));
   return {
     message,
@@ -101,6 +105,12 @@ export async function readSendRequest(
     ),
   };
 }
+
+/** Wiadomość do wysłania: JSON albo `multipart/form-data` z polem `message` i plikami `files`. */
+export const readSendRequest = (request: NextRequest) => readComposedRequest(request, SendRequest, SendForm);
+
+/** Wersja robocza do zapisania: JSON albo `multipart/form-data` z polem `message` i plikami `files`. */
+export const readDraftRequest = (request: NextRequest) => readComposedRequest(request, DraftRequest, DraftForm);
 
 /** Pliki z wiadomości, które już są w skrzynce, w kolejności `refs`; każdą wiadomość czytamy raz. */
 export async function storedAttachments(

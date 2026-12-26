@@ -135,6 +135,8 @@ await defineProductContractTests({
     { method: "PATCH", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1?folder=INBOX`, body: { seen: true } },
     { method: "DELETE", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1?folder=INBOX` },
     { method: "POST", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1/move?folder=INBOX`, body: { to: "Archive" } },
+    { method: "POST", path: `/api/v1/accounts/${DUMMY_UUID_1}/drafts`, body: {} },
+    { method: "DELETE", path: `/api/v1/accounts/${DUMMY_UUID_1}/drafts/1?folder=Drafts` },
     {
       method: "POST",
       path: `/api/v1/accounts/${DUMMY_UUID_1}/send`,
