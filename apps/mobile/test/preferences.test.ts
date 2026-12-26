@@ -26,12 +26,15 @@ describe("ustawienia poczty na telefonie", () => {
     expect(parsePreferences('"true"')).toEqual(DEFAULT_PREFERENCES);
     expect(parsePreferences('{"groupThreads":"yes"}')).toEqual(DEFAULT_PREFERENCES);
     expect(parsePreferences('{"undoSeconds":7}')).toEqual(DEFAULT_PREFERENCES);
+    expect(parsePreferences('{"listGrouping":"subject"}')).toEqual(DEFAULT_PREFERENCES);
     expect(parsePreferences("{}")).toEqual(DEFAULT_PREFERENCES);
   });
 
   it("odczytuje każde ustawienie osobno, więc wpis ze starszej wersji nadal działa", () => {
     expect(parsePreferences('{"groupThreads":false}')).toEqual({ ...DEFAULT_PREFERENCES, groupThreads: false });
     expect(parsePreferences('{"undoSeconds":0}')).toEqual({ ...DEFAULT_PREFERENCES, undoSeconds: 0 });
+    expect(parsePreferences('{"listGrouping":"sender"}')).toEqual({ ...DEFAULT_PREFERENCES, listGrouping: "sender" });
+    expect(parsePreferences('{"listGrouping":"none"}')).toEqual({ ...DEFAULT_PREFERENCES, listGrouping: "none" });
   });
 
   it("zapisuje wyłącznie ustawienia i toleruje błędy pamięci urządzenia", () => {
@@ -39,9 +42,9 @@ describe("ustawienia poczty na telefonie", () => {
     const store = createPreferencesStore("test.prefs", storage);
     expect(store.read()).toEqual(DEFAULT_PREFERENCES);
 
-    store.write({ groupThreads: false, undoSeconds: 30 });
-    expect(storage.data.get("test.prefs")).toBe('{"groupThreads":false,"undoSeconds":30}');
-    expect(store.read()).toEqual({ groupThreads: false, undoSeconds: 30 });
+    store.write({ groupThreads: false, undoSeconds: 30, listGrouping: "sender" });
+    expect(storage.data.get("test.prefs")).toBe('{"groupThreads":false,"undoSeconds":30,"listGrouping":"sender"}');
+    expect(store.read()).toEqual({ groupThreads: false, undoSeconds: 30, listGrouping: "sender" });
 
     const broken: PreferencesStorage = {
       getItem: () => {

@@ -1,15 +1,24 @@
-import { DEFAULT_UNDO_SECONDS, UNDO_SECONDS, type UndoSeconds } from "@aven/client/display";
+import {
+  DEFAULT_LIST_GROUPING,
+  DEFAULT_UNDO_SECONDS,
+  LIST_GROUPINGS,
+  UNDO_SECONDS,
+  type ListGrouping,
+  type UndoSeconds,
+} from "@aven/client/display";
 
 /** Ustawienia aplikacji na urządzeniu; nie trafiają tu wiadomości, foldery ani adresy (ADR-0124). */
 export interface MailPreferences {
   readonly groupThreads: boolean;
   /** Ile sekund wiadomość czeka po „Wyślij” na „Cofnij”; 0 wysyła od razu. */
   readonly undoSeconds: UndoSeconds;
+  readonly listGrouping: ListGrouping;
 }
 
 export const DEFAULT_PREFERENCES: MailPreferences = {
   groupThreads: true,
   undoSeconds: DEFAULT_UNDO_SECONDS,
+  listGrouping: DEFAULT_LIST_GROUPING,
 };
 
 export interface PreferencesStorage {
@@ -32,6 +41,7 @@ export function parsePreferences(raw: string | null | undefined): MailPreference
     return {
       groupThreads: typeof stored.groupThreads === "boolean" ? stored.groupThreads : DEFAULT_PREFERENCES.groupThreads,
       undoSeconds: UNDO_SECONDS.find((value) => value === stored.undoSeconds) ?? DEFAULT_PREFERENCES.undoSeconds,
+      listGrouping: LIST_GROUPINGS.find((value) => value === stored.listGrouping) ?? DEFAULT_PREFERENCES.listGrouping,
     };
   } catch {
     return DEFAULT_PREFERENCES;
@@ -48,9 +58,9 @@ export function createPreferencesStore(key: string, storage: PreferencesStorage)
         return DEFAULT_PREFERENCES;
       }
     },
-    write({ groupThreads, undoSeconds }) {
+    write({ groupThreads, undoSeconds, listGrouping }) {
       try {
-        storage.setItem(key, JSON.stringify({ groupThreads, undoSeconds }));
+        storage.setItem(key, JSON.stringify({ groupThreads, undoSeconds, listGrouping }));
       } catch {
         // Zmiana działa do zamknięcia aplikacji, tylko się nie zapamięta
       }

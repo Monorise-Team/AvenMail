@@ -90,6 +90,7 @@ export function useMessages(accountId: string, folder: string) {
 }
 
 export function useSearch(accountId: string, folder: string, query: string | null) {
+  const queryClient = useQueryClient();
   const result = useInfiniteQuery({
     queryKey: searchKey(accountId, folder, query ?? ""),
     queryFn: ({ pageParam }) => client.mail.search(accountId, folder, query!, pageParam, PAGE_SIZE),
@@ -99,7 +100,14 @@ export function useSearch(accountId: string, folder: string, query: string | nul
   });
   const messages = useMemo(() => (result.data ? uniqueMessages(result.data.pages) : null), [result.data]);
   const total = result.data?.pages[0]?.total ?? 0;
-  return { ...result, messages, total };
+  const refresh = useCallback(async () => {
+    if (query === null) return;
+    queryClient.setQueryData<Pages>(searchKey(accountId, folder, query), (data) =>
+      data ? { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) } : data,
+    );
+    await refreshLists(queryClient, accountId);
+  }, [queryClient, accountId, folder, query]);
+  return { ...result, messages, total, refresh };
 }
 
 /** Wczytane wiersze listy folderu albo wyników wyszukiwania, ułożone tak jak na ekranie. */

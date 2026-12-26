@@ -125,6 +125,7 @@ describe("ustawienia czytania i filtr nieprzeczytanych", () => {
       markRead: "instant",
       defaultReply: "sender",
       groupThreads: true,
+      listGrouping: "date",
     });
 
     window.localStorage.setItem(
@@ -136,6 +137,7 @@ describe("ustawienia czytania i filtr nieprzeczytanych", () => {
         markRead: "never",
         defaultReply: "nobody",
         groupThreads: "tak",
+        listGrouping: "subject",
       }),
     );
     expect(readPreferences()).toEqual(DEFAULT_PREFERENCES);
@@ -268,13 +270,15 @@ describe("ustawienia czytania i filtr nieprzeczytanych", () => {
     renderApp();
 
     expect(await screen.findByText("Nowa umowa")).toBeInTheDocument();
-    const toggle = screen.getByRole("button", { name: "Tylko nieprzeczytane" });
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    const viewMenu = screen.getByRole("button", { name: "Widok listy" });
 
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    fireEvent.pointerDown(viewMenu, { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "Nieprzeczytane" }));
+    expect(await screen.findByRole("button", { name: "Widok listy: Nieprzeczytane" })).toBeInTheDocument();
     expect(await screen.findByText("Wszystko przeczytane")).toBeInTheDocument();
     expect(search).toHaveBeenLastCalledWith("box-1", "INBOX", "jest:nieprzeczytane", 1, 50);
+    expect(screen.getByRole("status")).toHaveTextContent("Nieprzeczytane: 0 wiadomości");
+    expect(screen.getByRole("button", { name: "Pokaż wszystkie" })).toBeInTheDocument();
 
     const input = screen.getByRole("searchbox", { name: "Szukaj w folderze Odebrane" });
     expect(input).toHaveValue("");
@@ -282,13 +286,10 @@ describe("ustawienia czytania i filtr nieprzeczytanych", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     expect(await screen.findByText("Faktura nieprzeczytana")).toBeInTheDocument();
     expect(search).toHaveBeenLastCalledWith("box-1", "INBOX", "jest:nieprzeczytane faktura", 1, 50);
-    expect(screen.getByRole("status")).toHaveTextContent("1 wiadomość");
+    expect(screen.getByRole("status")).toHaveTextContent("Nieprzeczytane: 1 wiadomość");
 
     fireEvent.click(screen.getByRole("button", { name: "Archiwum" }));
-    expect(await screen.findByRole("button", { name: "Tylko nieprzeczytane" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
+    expect(await screen.findByRole("button", { name: "Widok listy" })).toBeInTheDocument();
   });
 
   it("bez okienka czytania chowa pustą kartę i otwiera wiadomość z przyciskiem „Wróć do listy”", async () => {
