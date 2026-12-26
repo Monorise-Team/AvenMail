@@ -4,25 +4,55 @@ import { useSyncExternalStore } from "react";
 export const UNDO_SECONDS = [0, 5, 10, 20, 30] as const;
 export type UndoSeconds = (typeof UNDO_SECONDS)[number];
 
+/** Położenie okienka czytania względem listy wiadomości. */
+export const READING_PANES = ["right", "bottom", "hidden"] as const;
+export type ReadingPane = (typeof READING_PANES)[number];
+
+/** Kiedy otwarta wiadomość zmienia stan na przeczytaną. */
+export const MARK_READ_MODES = ["instant", "delayed", "manual"] as const;
+export type MarkReadMode = (typeof MARK_READ_MODES)[number];
+
+/** Kogo obejmuje pierwszy przycisk odpowiedzi i klawisz R. */
+export const DEFAULT_REPLIES = ["sender", "all"] as const;
+export type DefaultReply = (typeof DEFAULT_REPLIES)[number];
+
 /** Ustawienia poczty tej osoby na tym urządzeniu. Nie ma w nich nic ze skrzynki, więc serwer ich nie zna. */
 export interface Preferences {
   undoSeconds: UndoSeconds;
   notifications: boolean;
+  readingPane: ReadingPane;
+  markRead: MarkReadMode;
+  defaultReply: DefaultReply;
 }
 
 const STORAGE_KEY = "avenmail.preferences";
-const DEFAULTS: Preferences = { undoSeconds: 5, notifications: false };
+export const DEFAULT_PREFERENCES: Preferences = {
+  undoSeconds: 5,
+  notifications: false,
+  readingPane: "right",
+  markRead: "instant",
+  defaultReply: "sender",
+};
+
+function oneOf<T>(values: readonly T[], candidate: unknown, fallback: T): T {
+  return values.find((value) => value === candidate) ?? fallback;
+}
 
 function parse(raw: string | null): Preferences {
-  if (!raw) return DEFAULTS;
+  if (!raw) return DEFAULT_PREFERENCES;
   try {
-    const stored = JSON.parse(raw) as Partial<Record<keyof Preferences, unknown>> | null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return DEFAULT_PREFERENCES;
+    const stored = parsed as Partial<Record<keyof Preferences, unknown>>;
     return {
-      undoSeconds: UNDO_SECONDS.find((seconds) => seconds === stored?.undoSeconds) ?? DEFAULTS.undoSeconds,
-      notifications: stored?.notifications === true,
+      undoSeconds: oneOf(UNDO_SECONDS, stored.undoSeconds, DEFAULT_PREFERENCES.undoSeconds),
+      notifications: stored.notifications === true,
+      readingPane: oneOf(READING_PANES, stored.readingPane, DEFAULT_PREFERENCES.readingPane),
+      markRead: oneOf(MARK_READ_MODES, stored.markRead, DEFAULT_PREFERENCES.markRead),
+      defaultReply: oneOf(DEFAULT_REPLIES, stored.defaultReply, DEFAULT_PREFERENCES.defaultReply),
     };
   } catch {
-    return DEFAULTS;
+    return DEFAULT_PREFERENCES;
   }
 }
 
@@ -35,7 +65,7 @@ function readStorage(): string | null {
   }
 }
 
-let cached: { raw: string | null; value: Preferences } = { raw: null, value: DEFAULTS };
+let cached: { raw: string | null; value: Preferences } = { raw: null, value: DEFAULT_PREFERENCES };
 const listeners = new Set<() => void>();
 
 export function readPreferences(): Preferences {
@@ -66,4 +96,5 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-export const usePreferences = (): Preferences => useSyncExternalStore(subscribe, readPreferences, () => DEFAULTS);
+export const usePreferences = (): Preferences =>
+  useSyncExternalStore(subscribe, readPreferences, () => DEFAULT_PREFERENCES);

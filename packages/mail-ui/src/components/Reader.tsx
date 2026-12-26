@@ -35,27 +35,32 @@ import {
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
+import type { DefaultReply, ReadingPane } from "../lib/preferences.js";
 import { MessageAttachments } from "./Attachments.js";
 import { MessageBody } from "./MessageBody.js";
 import { MessageDetailsDialog } from "./MessageDetailsDialog.js";
 import { MoveMenuItems } from "./MessageMenu.js";
 
 /** Szersza lista nie ściska treści poniżej wygodnej szerokości; w wąskim oknie karta zajmuje całe miejsce. */
-const CARD = "flex min-w-70 flex-1 flex-col max-[900px]:min-w-0 min-[1100px]:min-w-90";
+const CARD_BY_PANE: Record<ReadingPane, string> = {
+  right: "flex min-w-70 flex-1 flex-col max-[900px]:min-w-0 min-[1100px]:min-w-90",
+  bottom: "flex min-w-0 flex-1 flex-col min-[901px]:min-h-60",
+  hidden: "flex min-w-0 flex-1 flex-col",
+};
 
 /** W wąskim oknie rzadsze działania są w menu „Więcej”, żeby pasek się zmieścił. */
 const WIDE = "max-[520px]:hidden";
 const NARROW = "min-[521px]:hidden";
 
 export interface ReaderActions {
-  /** Zamyka wiadomość; w wąskim oknie to powrót do listy. */
+  /** Zamyka wiadomość; w wąskim oknie i przy wyłączonym okienku czytania to powrót do listy. */
   onBack: () => void;
   onContinueDraft?: () => void;
   onReply: () => void;
   onReplyAll: () => void;
   onForward: () => void;
   onToggleFlag: () => void;
-  onMarkUnread: () => void;
+  onToggleSeen: () => void;
   /** Brak, gdy z otwartego folderu nie ma dokąd archiwizować. */
   onArchive?: () => void;
   onMove: (to: string) => void;
@@ -67,9 +72,11 @@ export interface ReaderActions {
   onMailto?: (href: string) => void;
 }
 
-/** Karta wiadomości. W wąskim oknie zajmuje miejsce listy, więc bez otwartej wiadomości (`open`) znika. */
+/** Karta wiadomości. W wąskim oknie i przy wyłączonym okienku czytania zajmuje miejsce listy, więc bez `open` znika. */
 export function Reader({
   open,
+  readingPane,
+  defaultReply,
   accountId,
   folder,
   folders,
@@ -79,6 +86,8 @@ export function Reader({
   actions,
 }: {
   open: boolean;
+  readingPane: ReadingPane;
+  defaultReply: DefaultReply;
   accountId: string;
   folder: string;
   folders: readonly Folder[];
@@ -90,12 +99,14 @@ export function Reader({
   // Tylko dla tej wiadomości; następna znów pokazuje się w kolorach aplikacji
   const [originalColorsUid, setOriginalColorsUid] = useState<number | null>(null);
   const [detailsUid, setDetailsUid] = useState<number | null>(null);
+  const card = CARD_BY_PANE[readingPane];
+  const hideBackOnWide = readingPane !== "hidden";
   const back = (
     <Button
       iconOnly
       variant="ghost"
       aria-label="Wróć do listy"
-      className="self-start min-[901px]:hidden"
+      className={cn("self-start", hideBackOnWide && "min-[901px]:hidden")}
       onClick={actions.onBack}
     >
       <ArrowLeft />
@@ -103,7 +114,7 @@ export function Reader({
   );
   if (loading) {
     return (
-      <Card surface="reading" className={cn(CARD, "gap-4 p-6")} aria-busy>
+      <Card surface="reading" className={cn(card, "gap-4 p-6")} aria-busy>
         {back}
         <Skeleton className="h-6 w-2/3" />
         <div className="flex items-center gap-3">
@@ -117,15 +128,21 @@ export function Reader({
     );
   }
   if (error || !message) {
+    if (readingPane === "hidden" && !open) return null;
     return (
-      <Card surface="reading" className={cn(CARD, "items-center justify-center", !open && "max-[900px]:hidden")}>
+      <Card surface="reading" className={cn(card, "items-center justify-center", !open && "max-[900px]:hidden")}>
         <EmptyState
           icon={<MailOpen />}
           title={error ? "Nie udało się otworzyć wiadomości" : "Wybierz wiadomość"}
           description={error ?? "Kliknij wiadomość na liście albo użyj klawiszy J i K."}
           action={
             open ? (
-              <Button variant="secondary" icon={<ArrowLeft />} className="min-[901px]:hidden" onClick={actions.onBack}>
+              <Button
+                variant="secondary"
+                icon={<ArrowLeft />}
+                className={hideBackOnWide ? "min-[901px]:hidden" : undefined}
+                onClick={actions.onBack}
+              >
                 Wróć do listy
               </Button>
             ) : null
@@ -136,8 +153,11 @@ export function Reader({
   }
 
   const originalColors = originalColorsUid === message.uid;
+  const replyAllFirst = defaultReply === "all";
+  const seenLabel = message.seen ? "Oznacz jako nieprzeczytane" : "Oznacz jako przeczytane";
+  const seenIcon = message.seen ? <Mail /> : <MailOpen />;
   return (
-    <Card surface="reading" className={CARD}>
+    <Card surface="reading" className={card}>
       <CardHeader className="justify-between">
         <Toolbar aria-label="Działania na wiadomości">
           {back}
@@ -149,20 +169,28 @@ export function Reader({
             ) : null
           ) : (
             <>
-              <Tooltip content="Odpowiedz" shortcut="R">
-                <Button iconOnly variant="ghost" aria-label="Odpowiedz" onClick={actions.onReply}>
-                  <Reply />
-                </Button>
-              </Tooltip>
-              <Tooltip content="Odpowiedz wszystkim" shortcut="A">
+              <Tooltip content={replyAllFirst ? "Odpowiedz wszystkim" : "Odpowiedz"} shortcut="R">
                 <Button
                   iconOnly
                   variant="ghost"
-                  aria-label="Odpowiedz wszystkim"
-                  className={WIDE}
-                  onClick={actions.onReplyAll}
+                  aria-label={replyAllFirst ? "Odpowiedz wszystkim" : "Odpowiedz"}
+                  onClick={replyAllFirst ? actions.onReplyAll : actions.onReply}
                 >
-                  <ReplyAll />
+                  {replyAllFirst ? <ReplyAll /> : <Reply />}
+                </Button>
+              </Tooltip>
+              <Tooltip
+                content={replyAllFirst ? "Odpowiedz" : "Odpowiedz wszystkim"}
+                shortcut={replyAllFirst ? undefined : "A"}
+              >
+                <Button
+                  iconOnly
+                  variant="ghost"
+                  aria-label={replyAllFirst ? "Odpowiedz" : "Odpowiedz wszystkim"}
+                  className={WIDE}
+                  onClick={replyAllFirst ? actions.onReply : actions.onReplyAll}
+                >
+                  {replyAllFirst ? <Reply /> : <ReplyAll />}
                 </Button>
               </Tooltip>
               <Tooltip content="Przekaż dalej" shortcut="F">
@@ -190,15 +218,9 @@ export function Reader({
               <Star className={message.flagged ? "fill-warning text-warning" : undefined} />
             </Button>
           </Tooltip>
-          <Tooltip content="Oznacz jako nieprzeczytane" shortcut="U">
-            <Button
-              iconOnly
-              variant="ghost"
-              aria-label="Oznacz jako nieprzeczytane"
-              className={WIDE}
-              onClick={actions.onMarkUnread}
-            >
-              <Mail />
+          <Tooltip content={seenLabel} shortcut="U">
+            <Button iconOnly variant="ghost" aria-label={seenLabel} className={WIDE} onClick={actions.onToggleSeen}>
+              {seenIcon}
             </Button>
           </Tooltip>
           <Separator vertical />
@@ -238,16 +260,20 @@ export function Reader({
             <MenuContent align="end">
               {message.draft ? null : (
                 <>
-                  <MenuItem icon={<ReplyAll />} className={NARROW} onSelect={actions.onReplyAll}>
-                    Odpowiedz wszystkim
+                  <MenuItem
+                    icon={replyAllFirst ? <Reply /> : <ReplyAll />}
+                    className={NARROW}
+                    onSelect={replyAllFirst ? actions.onReply : actions.onReplyAll}
+                  >
+                    {replyAllFirst ? "Odpowiedz" : "Odpowiedz wszystkim"}
                   </MenuItem>
                   <MenuItem icon={<Forward />} className={NARROW} onSelect={actions.onForward}>
                     Przekaż dalej
                   </MenuItem>
                 </>
               )}
-              <MenuItem icon={<Mail />} className={NARROW} onSelect={actions.onMarkUnread}>
-                Oznacz jako nieprzeczytane
+              <MenuItem icon={seenIcon} className={NARROW} onSelect={actions.onToggleSeen}>
+                {seenLabel}
               </MenuItem>
               {message.html ? (
                 <MenuItem icon={<Palette />} onSelect={() => setOriginalColorsUid(originalColors ? null : message.uid)}>
