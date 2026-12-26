@@ -19,6 +19,9 @@ import { useState } from "react";
 import { MessageAttachments } from "./Attachments.js";
 import { MessageBody } from "./MessageBody.js";
 
+/** Szersza lista nie ściska treści poniżej wygodnej szerokości; w wąskim oknie karta zajmuje całe miejsce. */
+const CARD = "flex min-w-70 flex-1 flex-col max-[900px]:min-w-0 min-[1100px]:min-w-90";
+
 export interface ReaderActions {
   /** Zamyka wiadomość; w wąskim oknie to powrót do listy. */
   onBack: () => void;
@@ -64,7 +67,7 @@ export function Reader({
   );
   if (loading) {
     return (
-      <Card surface="reading" className="flex min-w-0 flex-1 flex-col gap-4 p-6" aria-busy>
+      <Card surface="reading" className={cn(CARD, "gap-4 p-6")} aria-busy>
         {back}
         <Skeleton className="h-6 w-2/3" />
         <div className="flex items-center gap-3">
@@ -79,10 +82,7 @@ export function Reader({
   }
   if (error || !message) {
     return (
-      <Card
-        surface="reading"
-        className={cn("flex min-w-0 flex-1 flex-col items-center justify-center", !open && "max-[900px]:hidden")}
-      >
+      <Card surface="reading" className={cn(CARD, "items-center justify-center", !open && "max-[900px]:hidden")}>
         <EmptyState
           icon={<MailOpen />}
           title={error ? "Nie udało się otworzyć wiadomości" : "Wybierz wiadomość"}
@@ -102,7 +102,7 @@ export function Reader({
   const attachments = listedAttachments(message);
   const originalColors = originalColorsUid === message.uid;
   return (
-    <Card surface="reading" className="flex min-w-0 flex-1 flex-col">
+    <Card surface="reading" className={CARD}>
       <CardHeader className="justify-between">
         <Toolbar aria-label="Działania na wiadomości">
           {back}
