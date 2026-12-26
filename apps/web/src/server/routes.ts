@@ -35,6 +35,7 @@ import {
   SendResult,
   SupportMailboxesList,
   TestAccountResult,
+  ThreadMessagesList,
   type ErrorCode,
 } from "@aven/contracts";
 import { z } from "zod";
@@ -569,6 +570,35 @@ export const ROUTES = {
     dataSchema: MessageDetails,
     responseSchemaName: "MessageDetailsResponse",
     responseDescription: "Nagłówki i wynik sprawdzenia nadawcy wiadomości.",
+    errors: {
+      401: ["UNAUTHENTICATED"],
+      403: ["PRODUCT_ACCESS_REQUIRED", "PERMISSION_DENIED"],
+      404: ["NOT_FOUND"],
+      422: ["VALIDATION_FAILED", "MAIL_AUTH_FAILED", "MAIL_HOST_NOT_ALLOWED"],
+      500: ["INTERNAL_ERROR"],
+      502: ["MAIL_CONNECTION_FAILED"],
+      503: ["INTERNAL_ERROR"],
+      504: ["MAIL_TIMEOUT"],
+    },
+  },
+  getMessageThread: {
+    method: "GET",
+    path: `${API_PREFIX}/accounts/{id}/messages/{uid}/thread`,
+    operationId: "getMessageThread",
+    tag: "Mail",
+    summary: "Wiadomości tej samej rozmowy",
+    description:
+      "Wyszukuje w skrzynce IMAP wiadomości powiązane identyfikatorami `Message-ID`, `In-Reply-To` i `References` " +
+      "(w otwartym folderze, Odebranych, Wysłanych i Archiwum albo Całej poczcie), bez zapisywania w bazie. " +
+      "Zwraca najwyżej 100 wiadomości od najstarszej do najnowszej. Wymaga uprawnienia `avenmail.mail.read`.",
+    auth: "user",
+    successStatus: 200,
+    envelope: true,
+    parameters: [ACCOUNT_ID_PARAM, MESSAGE_UID_PARAM, REQUIRED_FOLDER_QUERY_PARAM],
+    dataSchemaName: "ThreadMessagesList",
+    dataSchema: ThreadMessagesList,
+    responseSchemaName: "ThreadMessagesListResponse",
+    responseDescription: "Lista wiadomości tej samej rozmowy od najstarszej do najnowszej.",
     errors: {
       401: ["UNAUTHENTICATED"],
       403: ["PRODUCT_ACCESS_REQUIRED", "PERMISSION_DENIED"],

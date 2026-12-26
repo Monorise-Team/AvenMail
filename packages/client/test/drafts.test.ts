@@ -63,6 +63,24 @@ describe("szkic odpowiedzi", () => {
     expect(replyDraft(message, jan, true).cc).toBe("marek@nowak.test, biuro@nowak.test");
   });
 
+  it("odpowiedź na własną wysłaną wiadomość idzie do jej odbiorców", () => {
+    const sent = { ...message, from: { name: "Jan", address: "jan@acme.test" }, to: [message.from!] };
+    expect(replyDraft(sent, jan, false)).toMatchObject({ to: "anna@acme.test", cc: "" });
+    expect(replyDraft(sent, jan, true)).toMatchObject({ to: "anna@acme.test", cc: "biuro@nowak.test" });
+    // Notatka do siebie zostaje u siebie
+    expect(replyDraft({ ...sent, to: [message.to[0]!], cc: [] }, jan, true)).toMatchObject({
+      to: "jan@acme.test",
+      cc: "",
+    });
+  });
+
+  it("bardzo długa rozmowa zachowuje początek i ostatnie wiadomości", () => {
+    const references = Array.from({ length: 150 }, (_, index) => `<${index}@acme.test>`);
+    const kept = replyDraft({ ...message, references }, jan, false).references!;
+    expect(kept).toHaveLength(100);
+    expect([kept[0], kept[1], kept.at(-1)]).toEqual(["<0@acme.test>", "<52@acme.test>", "<b@acme.test>"]);
+  });
+
   it("przekazanie dalej zaczyna nowy wątek bez odbiorców", () => {
     const draft = forwardDraft(message, "INBOX", jan);
     expect(draft).toMatchObject({ to: "", cc: "", subject: "Fwd: Umowa", attachments: [] });

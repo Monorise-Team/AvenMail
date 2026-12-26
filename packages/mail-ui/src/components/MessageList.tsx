@@ -8,8 +8,10 @@ import {
   SEARCH_EMPTY_TITLE,
   searchCountLabel,
   searchPlaceholder,
+  threadSenders,
+  type Thread,
 } from "@aven/client/display";
-import type { Folder, MessageSummary } from "@aven/contracts";
+import type { Folder } from "@aven/contracts";
 import {
   Avatar,
   Button,
@@ -70,7 +72,7 @@ export interface MessageListProps {
   selectedUid: number | null;
   /** Zaznaczone wiadomości, na których można zrobić coś naraz. */
   checked: ReadonlySet<number>;
-  messages: MessageSummary[];
+  threads: readonly Thread[];
   total: number | undefined;
   isPending: boolean;
   isFetching: boolean;
@@ -104,7 +106,8 @@ export function messageAt(target: EventTarget | null): number | null {
 
 /** Pasek nad listą, gdy coś jest zaznaczone: liczba, archiwum, kosz i menu z resztą działań. */
 function CheckedBar({
-  messages,
+  threads,
+  checkedCount,
   folder,
   folders,
   actions,
@@ -115,9 +118,9 @@ function CheckedBar({
   onUncheckAll,
 }: Pick<
   MessageListProps,
-  "messages" | "folder" | "folders" | "actions" | "write" | "moving" | "onMovingChange" | "onCheckAll" | "onUncheckAll"
->) {
-  const uids = messages.map(({ uid }) => uid);
+  "threads" | "folder" | "folders" | "actions" | "write" | "moving" | "onMovingChange" | "onCheckAll" | "onUncheckAll"
+> & { checkedCount: number }) {
+  const uids = threads.flatMap((thread) => thread.messages.map(({ uid }) => uid));
   const { archive } = actions;
   return (
     <CardHeader className="justify-between gap-1">
@@ -128,7 +131,7 @@ function CheckedBar({
           </Button>
         </Tooltip>
         <span role="status" className="truncate text-sm font-semibold">
-          Zaznaczone: {messages.length}
+          Zaznaczone: {checkedCount}
         </span>
       </div>
       <div className="flex shrink-0 items-center" role="toolbar" aria-label="Działania na zaznaczonych">
@@ -169,7 +172,7 @@ function CheckedBar({
             <MenuSeparator />
             <MessageMenuItems
               kind="dropdown"
-              messages={messages}
+              threads={threads}
               folder={folder}
               folders={folders}
               actions={actions}
@@ -196,7 +199,7 @@ export function MessageList({
   hidden,
   selectedUid,
   checked,
-  messages,
+  threads,
   total,
   isPending,
   isFetching,
@@ -219,11 +222,20 @@ export function MessageList({
   onLoadMore,
 }: MessageListProps) {
   const folderRole = folders.find(({ path }) => path === folder)?.role;
-  const checkedMessages = messages.filter(({ uid }) => checked.has(uid));
+  const checkedThreads = threads.filter((thread) => thread.messages.some(({ uid }) => checked.has(uid)));
+  const checkedCount = threads.reduce(
+    (sum, thread) => sum + thread.messages.filter(({ uid }) => checked.has(uid)).length,
+    0,
+  );
   /** Wiersz, na którym otwarto menu. Zaznaczony oznacza wszystkie zaznaczone, a inny tylko siebie. */
   const [menuUid, setMenuUid] = useState<number | null>(null);
-  const menuMessages =
-    menuUid !== null && checked.has(menuUid) ? checkedMessages : messages.filter(({ uid }) => uid === menuUid);
+  const menuTarget = threads.find((thread) => thread.latest.uid === menuUid);
+  const menuThreads =
+    menuTarget && menuTarget.messages.some(({ uid }) => checked.has(uid))
+      ? checkedThreads
+      : menuTarget
+        ? [menuTarget]
+        : [];
   const pointAt = (event: SyntheticEvent) => setMenuUid(messageAt(event.target));
   const placeholder = searchPlaceholder(folderName);
   const horizontal = useResizablePanel({
@@ -265,9 +277,10 @@ export function MessageList({
           hidden && (readingPane === "hidden" ? "hidden" : "max-[900px]:hidden"),
         )}
       >
-        {checkedMessages.length ? (
+        {checkedThreads.length ? (
           <CheckedBar
-            messages={checkedMessages}
+            threads={checkedThreads}
+            checkedCount={checkedCount}
             folder={folder}
             folders={folders}
             actions={actions}
@@ -321,7 +334,7 @@ export function MessageList({
           </div>
         ) : null}
         {(activeSearch || unreadOnly) && !isPending && !error ? (
-          <p role="status" className={messages.length > 0 ? "px-4 pt-2 text-xs text-text-secondary" : "sr-only"}>
+          <p role="status" className={threads.length > 0 ? "px-4 pt-2 text-xs text-text-secondary" : "sr-only"}>
             {searchCountLabel(total ?? 0)}
           </p>
         ) : null}
@@ -366,7 +379,7 @@ export function MessageList({
                   title="Nie udało się pobrać wiadomości"
                   description={errorMessage(error)}
                 />
-              ) : messages.length === 0 ? (
+              ) : threads.length === 0 ? (
                 activeSearch ? (
                   <EmptyState icon={<SearchX />} title={SEARCH_EMPTY_TITLE} description={SEARCH_EMPTY_DESCRIPTION} />
                 ) : unreadOnly ? (
@@ -380,9 +393,18 @@ export function MessageList({
                 )
               ) : (
                 <>
-                  {messages.map((item) => {
+                  {threads.map((thread) => {
+                    const item = thread.latest;
+                    const count = thread.messages.length;
                     const person = listPerson(item, folderRole);
-                    const isChecked = checked.has(item.uid);
+                    const isChecked = thread.messages.every(({ uid }) => checked.has(uid));
+                    const anyCheckedInRow = thread.messages.some(({ uid }) => checked.has(uid));
+                    const hasUnread = thread.messages.some((entry) => !entry.seen);
+                    const hasFiles = thread.messages.some((entry) => entry.hasAttachments);
+                    const hasStar = thread.messages.some((entry) => entry.flagged);
+                    const dragUids = anyCheckedInRow
+                      ? checkedThreads.flatMap((entry) => entry.messages.map(({ uid }) => uid))
+                      : thread.messages.map(({ uid }) => uid);
                     return (
                       <div
                         role="listitem"
@@ -390,12 +412,7 @@ export function MessageList({
                         data-uid={item.uid}
                         className="group relative"
                         draggable
-                        onDragStart={(event) =>
-                          startMessageDrag(event, {
-                            folder,
-                            uids: isChecked ? checkedMessages.map(({ uid }) => uid) : [item.uid],
-                          })
-                        }
+                        onDragStart={(event) => startMessageDrag(event, { folder, uids: dragUids })}
                       >
                         <ListItem
                           leading={
@@ -404,24 +421,30 @@ export function MessageList({
                               seed={person.address}
                               className={cn(
                                 "transition-opacity",
-                                checkedMessages.length ? "opacity-0" : "group-hover:opacity-0",
+                                checkedThreads.length ? "opacity-0" : "group-hover:opacity-0",
                               )}
                             />
                           }
-                          title={person.title}
+                          title={threadSenders(thread, folderRole)}
                           meta={
                             <span className="flex items-baseline gap-1 [&_svg]:size-3.5 [&_svg]:self-center">
-                              {item.answered ? <Reply aria-label="Odpowiedziano" /> : null}
-                              {item.hasAttachments ? <Paperclip aria-label="Ma załączniki" /> : null}
-                              {item.flagged ? (
-                                <Star aria-label="Z gwiazdką" className="fill-warning text-warning" />
+                              {count > 1 ? (
+                                <span
+                                  className="rounded-row border border-border-primary bg-bg-secondary px-1.5 text-[11px] font-semibold text-text-primary"
+                                  aria-label={searchCountLabel(count)}
+                                >
+                                  {count}
+                                </span>
                               ) : null}
+                              {item.answered ? <Reply aria-label="Odpowiedziano" /> : null}
+                              {hasFiles ? <Paperclip aria-label="Ma załączniki" /> : null}
+                              {hasStar ? <Star aria-label="Z gwiazdką" className="fill-warning text-warning" /> : null}
                               {listDate(item.date)}
                             </span>
                           }
                           subtitle={item.subject || "(bez tematu)"}
                           preview={item.preview}
-                          unread={!item.seen}
+                          unread={hasUnread}
                           selected={selectedUid === item.uid}
                           className={isChecked ? "bg-bg-selected hover:bg-bg-selected" : undefined}
                           onClick={(event) => {
@@ -442,7 +465,7 @@ export function MessageList({
                             isChecked
                               ? "border-transparent bg-accent text-accent-fg"
                               : "border-border-primary bg-bg-tertiary text-transparent hover:text-text-secondary",
-                            !isChecked && checkedMessages.length === 0 && "opacity-0 group-hover:opacity-100",
+                            !isChecked && checkedThreads.length === 0 && "opacity-0 group-hover:opacity-100",
                           )}
                           onClick={(event) => onCheck(item.uid, event.shiftKey)}
                         >
@@ -460,11 +483,11 @@ export function MessageList({
               )}
             </div>
           </ContextMenuTrigger>
-          {menuMessages.length ? (
+          {menuThreads.length ? (
             <ContextMenuContent>
               <MessageMenuItems
                 kind="context"
-                messages={menuMessages}
+                threads={menuThreads}
                 folder={folder}
                 folders={folders}
                 actions={actions}

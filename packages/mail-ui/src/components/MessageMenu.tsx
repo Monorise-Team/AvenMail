@@ -1,7 +1,7 @@
 "use client";
 
-import { folderLabel, moveTargets } from "@aven/client/display";
-import type { Folder, MessageSummary } from "@aven/contracts";
+import { folderLabel, moveTargets, type Thread } from "@aven/client/display";
+import type { Folder } from "@aven/contracts";
 import {
   ContextMenuItem,
   ContextMenuSeparator,
@@ -60,17 +60,17 @@ export interface MessageEntry {
   onSelect: () => void;
 }
 
-/** Działania, które otwierają okno pisania; tylko dla jednej wiadomości. */
+/** Działania, które otwierają okno pisania; dla rozmowy dotyczą najnowszej wiadomości. */
 export interface WriteActions {
-  onReply: (uid: number) => void;
-  onReplyAll: (uid: number) => void;
-  onForward: (uid: number) => void;
+  onReply: (uid: number, folder?: string) => void;
+  onReplyAll: (uid: number, folder?: string) => void;
+  onForward: (uid: number, folder?: string) => void;
   onContinueDraft: (uid: number) => void;
 }
 
 interface MessageEntriesProps {
-  /** Wiadomości, których dotyczą działania. */
-  messages: readonly MessageSummary[];
+  /** Wiersze listy (rozmowy albo pojedyncze wiadomości), których dotyczą działania. */
+  threads: readonly Thread[];
   folder: string;
   folders: readonly Folder[];
   actions: MessageActions;
@@ -98,11 +98,12 @@ export function MoveMenuItems({
 }
 
 /** Działania możliwe na tych wiadomościach, takie same w menu i w palecie poleceń. */
-export function messageEntries({ messages, folder, folders, actions, write }: MessageEntriesProps) {
+export function messageEntries({ threads, folder, folders, actions, write }: MessageEntriesProps) {
+  const messages = threads.flatMap((thread) => thread.messages);
   const uids = messages.map(({ uid }) => uid);
   const role = folders.find(({ path }) => path === folder)?.role;
   const junk = folders.find((target) => target.role === "junk");
-  const only = messages.length === 1 ? messages[0] : undefined;
+  const only = threads.length === 1 ? threads[0]!.latest : undefined;
   const { archive } = actions;
 
   const writing: MessageEntry[] = [];
@@ -135,8 +136,9 @@ export function messageEntries({ messages, folder, folders, actions, write }: Me
       onSelect: () => actions.setFlags(uids, { seen: false }),
     });
   }
+  // Gwiazdkę dodajemy do najnowszej wiadomości rozmowy, a usuwamy ze wszystkich w tym folderze
   marking.push(
-    messages.every(({ flagged }) => flagged)
+    threads.every((thread) => thread.messages.some(({ flagged }) => flagged))
       ? {
           label: "Usuń gwiazdkę",
           icon: <StarOff />,
@@ -147,7 +149,11 @@ export function messageEntries({ messages, folder, folders, actions, write }: Me
           label: "Oznacz gwiazdką",
           icon: <Star />,
           shortcut: "S",
-          onSelect: () => actions.setFlags(uids, { flagged: true }),
+          onSelect: () =>
+            actions.setFlags(
+              threads.map(({ latest }) => latest.uid),
+              { flagged: true },
+            ),
         },
   );
 
@@ -177,8 +183,8 @@ export function messageEntries({ messages, folder, folders, actions, write }: Me
 
 export function MessageMenuItems({ kind, ...props }: MessageMenuItemsProps) {
   const { Item, Separator, Sub, SubTrigger, SubContent } = KITS[kind];
-  const { messages, folder, folders, actions } = props;
-  const uids = messages.map(({ uid }) => uid);
+  const { threads, folder, folders, actions } = props;
+  const uids = threads.flatMap((thread) => thread.messages.map(({ uid }) => uid));
   const { writing, marking, taking, removing } = messageEntries(props);
 
   const item = ({ label, ...entry }: MessageEntry) => (

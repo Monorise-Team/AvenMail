@@ -30,6 +30,7 @@ import {
   type SendRequest,
   type SendResult,
   type SupportMailbox,
+  type ThreadMessage,
 } from "@aven/contracts";
 
 export class ApiError extends Error {
@@ -153,6 +154,9 @@ export function createClient({ baseUrl = "", getToken, mobileVersion, fetch: fet
       search: (id: string, folder: string, query: string, page = 1, pageSize = 50) =>
         request<MessagePage>("POST", `${account(id)}/messages/search`, { folder, query, page, pageSize }),
       message: (id: string, folder: string, uid: number) => request<Message>("GET", message(id, folder, uid)),
+      /** Wiadomości tej samej rozmowy ze skrzynki, od najstarszej do najnowszej. */
+      thread: (id: string, folder: string, uid: number) =>
+        request<ThreadMessage[]>("GET", `${account(id)}/messages/${uid}/thread?folder=${encodeURIComponent(folder)}`),
       /** Szczegóły nagłówków i wynik sprawdzenia nadawcy (bez treści wiadomości). */
       messageDetails: (id: string, folder: string, uid: number) =>
         request<MessageDetails>("GET", `${account(id)}/messages/${uid}/details?folder=${encodeURIComponent(folder)}`),
@@ -220,6 +224,7 @@ export type {
   MessageRef,
   MessageSummary,
   SupportMailbox,
+  ThreadMessage,
 } from "@aven/contracts";
 
 export { profileFromCore, type CoreProfile } from "./profile.js";

@@ -87,6 +87,7 @@ export function useOutbox({
     toast({ tone: "success", title: "Wysłano", description: subject || undefined });
     if (draft.saved) onDraftRemoved(accountId, draft.saved);
     void invalidateDraftQueries(queryClient, accountId, draft.saved?.folder);
+    void queryClient.invalidateQueries({ queryKey: ["thread", accountId] });
     // Nowa osoba ma się podpowiadać już w następnej wiadomości
     void queryClient.invalidateQueries({ queryKey: ["contacts", accountId] });
     return true;

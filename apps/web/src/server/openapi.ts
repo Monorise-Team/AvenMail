@@ -31,6 +31,7 @@ import {
   Security,
   ServerSettings,
   SupportMailbox,
+  ThreadMessage,
 } from "@aven/contracts";
 import { z } from "zod";
 import {
@@ -184,6 +185,7 @@ function buildSchemaRegistry(routes: readonly RouteDefinition[]) {
   register("Address", Address);
   register("MessageRef", MessageRef);
   register("MessageSummary", MessageSummary);
+  register("ThreadMessage", ThreadMessage);
   register("AuthenticationStatus", AuthenticationStatus);
   register("AuthenticationCheck", AuthenticationCheck);
   register("MessageAuthentication", MessageAuthentication);

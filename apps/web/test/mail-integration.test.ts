@@ -15,6 +15,7 @@ import * as folders from "@/app/api/v1/accounts/[id]/folders/route";
 import * as messages from "@/app/api/v1/accounts/[id]/messages/route";
 import * as batch from "@/app/api/v1/accounts/[id]/messages/batch/route";
 import * as attachment from "@/app/api/v1/accounts/[id]/messages/[uid]/attachments/[attachmentId]/route";
+import * as messageThread from "@/app/api/v1/accounts/[id]/messages/[uid]/thread/route";
 import * as one from "@/app/api/v1/accounts/[id]/messages/[uid]/route";
 import * as mailbox from "@/app/api/v1/accounts/[id]/route";
 import * as send from "@/app/api/v1/accounts/[id]/send/route";
@@ -250,6 +251,53 @@ describe.skipIf(!host)("API z prawdziwym serwerem poczty (GreenMail)", () => {
       { id, uid: String(uid) },
     );
     expect(opened.body.data.text).toContain("start w środę");
+
+    const replySent = await call(
+      send.POST,
+      `/accounts/${id}/send`,
+      {
+        method: "POST",
+        token,
+        body: {
+          to: [{ name: null, address: email }],
+          subject: `Re: ${subject}`,
+          text: "Potwierdzam termin.",
+          inReplyTo: opened.body.data.messageId,
+          references: opened.body.data.messageId ? [opened.body.data.messageId] : [],
+        },
+      },
+      { id },
+    );
+    expect(replySent.status).toBe(200);
+
+    let replyUid = 0;
+    for (let i = 0; i < 20 && !replyUid; i++) {
+      const page = await call(messages.GET, `/accounts/${id}/messages?folder=INBOX`, { token }, { id });
+      replyUid = page.body.data.messages.find((m: { subject: string }) => m.subject === `Re: ${subject}`)?.uid ?? 0;
+      if (!replyUid) await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    expect(replyUid).toBeGreaterThan(0);
+
+    const thread = await call(
+      messageThread.GET,
+      `/accounts/${id}/messages/${replyUid}/thread?folder=INBOX`,
+      { token },
+      { id, uid: String(replyUid) },
+    );
+    expect(thread.status).toBe(200);
+    expect(thread.body.data.map((m: { uid: number; folder: string }) => ({ uid: m.uid, folder: m.folder }))).toEqual([
+      { uid, folder: "INBOX" },
+      { uid: replyUid, folder: "INBOX" },
+    ]);
+
+    const { token: threadStranger } = await signInAsAdmin();
+    const foreignThread = await call(
+      messageThread.GET,
+      `/accounts/${id}/messages/${replyUid}/thread?folder=INBOX`,
+      { token: threadStranger },
+      { id, uid: String(replyUid) },
+    );
+    expect(foreignThread.status).toBe(404);
 
     const flagged = await call(
       one.PATCH,

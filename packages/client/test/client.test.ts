@@ -182,6 +182,14 @@ describe("klient API", () => {
     expect(await detailsClient.mail.messageDetails("acc_1", "INBOX/Bank", 12)).toEqual(detailsPayload);
     expect(seen.url).toBe("/api/v1/accounts/acc_1/messages/12/details?folder=INBOX%2FBank");
 
+    const threadSeen: { url?: string; init?: RequestInit } = {};
+    const threadClient = createClient({
+      fetch: fakeFetch(200, { data: [], meta: {}, error: null }, threadSeen),
+    });
+    expect(await threadClient.mail.thread("acc_1", "INBOX/Bank", 12)).toEqual([]);
+    expect(threadSeen.url).toBe("/api/v1/accounts/acc_1/messages/12/thread?folder=INBOX%2FBank");
+    expect(threadSeen.init?.method).toBe("GET");
+
     const raw = new TextEncoder().encode("From: noreply@bank.test\r\n\r\nCześć");
     const urls: string[] = [];
     const sourceClient = createClient({

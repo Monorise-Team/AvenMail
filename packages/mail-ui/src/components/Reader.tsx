@@ -1,9 +1,8 @@
 "use client";
 
-import { displayName, formatAddresses, readerDate, splitLinks } from "@aven/client/display";
+import { mayHaveThread, type Thread } from "@aven/client/display";
 import type { Folder, Message } from "@aven/contracts";
 import {
-  Avatar,
   Button,
   Card,
   CardHeader,
@@ -34,13 +33,11 @@ import {
   Star,
   Trash2,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { DefaultReply, ReadingPane } from "../lib/preferences.js";
-import { MessageAttachments } from "./Attachments.js";
-import { MessageBody } from "./MessageBody.js";
+import { Conversation, type ConversationWriteActions } from "./Conversation.js";
 import { MessageDetailsDialog } from "./MessageDetailsDialog.js";
 import { MoveMenuItems } from "./MessageMenu.js";
-import { Unsubscribe } from "./Unsubscribe.js";
 
 /** Szersza lista nie ściska treści poniżej wygodnej szerokości; w wąskim oknie karta zajmuje całe miejsce. */
 const CARD_BY_PANE: Record<ReadingPane, string> = {
@@ -78,6 +75,8 @@ export function Reader({
   open,
   readingPane,
   defaultReply,
+  groupThreads,
+  threadGroup,
   accountId,
   folder,
   folders,
@@ -85,10 +84,13 @@ export function Reader({
   loading,
   error,
   actions,
+  write,
 }: {
   open: boolean;
   readingPane: ReadingPane;
   defaultReply: DefaultReply;
+  groupThreads: boolean;
+  threadGroup?: Thread;
   accountId: string;
   folder: string;
   folders: readonly Folder[];
@@ -96,10 +98,12 @@ export function Reader({
   loading: boolean;
   error: string | null;
   actions: ReaderActions;
+  write?: ConversationWriteActions;
 }) {
   // Tylko dla tej wiadomości; następna znów pokazuje się w kolorach aplikacji
   const [originalColorsUid, setOriginalColorsUid] = useState<number | null>(null);
   const [detailsUid, setDetailsUid] = useState<number | null>(null);
+  const articleRef = useRef<HTMLElement>(null);
   const card = CARD_BY_PANE[readingPane];
   const hideBackOnWide = readingPane !== "hidden";
   const back = (
@@ -288,47 +292,24 @@ export function Reader({
           </Menu>
         </Toolbar>
       </CardHeader>
-      <article className="mr-enter flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6" key={message.uid}>
+      <article
+        ref={articleRef}
+        className="mr-enter flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6"
+        key={`${folder}\0${message.uid}`}
+      >
         <h1 className="font-display text-xl font-semibold break-words">{message.subject || "(bez tematu)"}</h1>
-        <div className="flex flex-wrap items-start gap-3">
-          <Avatar name={displayName(message.from)} seed={message.from?.address ?? "?"} size="lg" />
-          <div className="min-w-0 flex-1 basis-40">
-            <p className="truncate text-sm font-semibold">{displayName(message.from)}</p>
-            <p className="truncate text-xs text-text-tertiary">
-              {message.from?.address} · do: {formatAddresses(message.to) || "—"}
-              {message.cc.length ? ` · DW: ${formatAddresses(message.cc)}` : ""}
-              {message.bcc.length ? ` · UDW: ${formatAddresses(message.bcc)}` : ""}
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-3">
-            <time className="text-xs text-text-tertiary" dateTime={message.date}>
-              {readerDate(message.date)}
-            </time>
-            <Unsubscribe accountId={accountId} folder={folder} message={message} canSend={Boolean(actions.onMailto)} />
-          </div>
-        </div>
-        {message.html ? (
-          <MessageBody html={message.html} originalColors={originalColors} onMailto={actions.onMailto} />
-        ) : (
-          <div className="text-sm leading-relaxed whitespace-pre-wrap text-text-secondary">
-            {splitLinks(message.text ?? "").map((part, index) =>
-              part.href ? (
-                <a
-                  key={index}
-                  href={part.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="break-all text-link hover:underline"
-                >
-                  {part.text}
-                </a>
-              ) : (
-                part.text
-              ),
-            )}
-          </div>
-        )}
-        <MessageAttachments accountId={accountId} folder={folder} message={message} />
+        <Conversation
+          articleRef={articleRef}
+          accountId={accountId}
+          folder={folder}
+          folders={folders}
+          message={message}
+          originalColors={originalColors}
+          enabled={groupThreads && mayHaveThread(message, threadGroup)}
+          unreadUids={threadGroup?.messages.filter(({ seen }) => !seen).map(({ uid }) => uid)}
+          write={write}
+          onMailto={actions.onMailto}
+        />
       </article>
       {detailsUid === message.uid ? (
         <MessageDetailsDialog

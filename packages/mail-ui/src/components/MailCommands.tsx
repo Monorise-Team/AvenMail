@@ -1,7 +1,7 @@
 "use client";
 
-import { folderLabel, moveTargets, normalizeSearch } from "@aven/client/display";
-import type { Folder, MailAccount, MessageSummary } from "@aven/contracts";
+import { folderLabel, moveTargets, normalizeSearch, type Thread } from "@aven/client/display";
+import type { Folder, MailAccount } from "@aven/contracts";
 import { CommandPalette, type CommandPaletteGroup, type CommandPaletteItem } from "@monorise-team/ui";
 import { FolderInput, Inbox, Keyboard, Palette, PenSquare, RefreshCw, Search, Settings, Users } from "lucide-react";
 import type { MessageActions } from "../lib/message-actions.js";
@@ -16,8 +16,9 @@ export interface MailCommandsProps {
   accountId: string | null;
   folder: string;
   folders: readonly Folder[];
-  /** Zaznaczone albo otwarta wiadomość; puste w „Ustawieniach”, gdzie poczty nie widać. */
-  messages: readonly MessageSummary[];
+  /** Zaznaczone albo otwarta rozmowa; puste w „Ustawieniach”, gdzie poczty nie widać. */
+  threads: readonly Thread[];
+  hasChecked?: boolean;
   actions: MessageActions;
   write?: WriteActions;
   /** Brak, gdy rola nie pozwala wysyłać wiadomości. */
@@ -81,7 +82,8 @@ function commandGroups({
   accountId,
   folder,
   folders,
-  messages,
+  threads,
+  hasChecked,
   actions,
   write,
   onCompose,
@@ -96,11 +98,18 @@ function commandGroups({
     if (items.length) groups.push({ id, label, items });
   };
 
+  const messages = threads.flatMap((thread) => thread.messages);
   if (messages.length) {
-    const { writing, marking, taking, removing } = messageEntries({ messages, folder, folders, actions, write });
+    const { writing, marking, taking, removing } = messageEntries({ threads, folder, folders, actions, write });
+    const heading =
+      messages.length === 1
+        ? "Ta wiadomość"
+        : !hasChecked && threads.length === 1
+          ? "Ta rozmowa"
+          : `Zaznaczone wiadomości: ${messages.length}`;
     add(
       "messages",
-      messages.length === 1 ? "Ta wiadomość" : `Zaznaczone wiadomości: ${messages.length}`,
+      heading,
       [...writing, ...marking, ...taking, removing].map(({ label, icon, shortcut, onSelect }) => ({
         id: `message-${label}`,
         label,
