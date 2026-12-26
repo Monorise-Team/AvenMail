@@ -1,7 +1,7 @@
 "use client";
 
-import { errorMessage, folderLabel } from "@aven/client/display";
-import type { Folder, FolderRole, MailAccount, Me } from "@aven/contracts";
+import { errorMessage, folderLabel, moveTargets } from "@aven/client/display";
+import type { Folder, MailAccount, Me } from "@aven/contracts";
 import {
   Avatar,
   Button,
@@ -21,33 +21,12 @@ import {
   cn,
   useSidebar,
 } from "@monorise-team/ui";
-import {
-  Archive,
-  ChevronsUpDown,
-  FileText,
-  Folder as FolderIcon,
-  Inbox,
-  PenSquare,
-  Plus,
-  Send,
-  ShieldAlert,
-  Star,
-  Trash2,
-} from "lucide-react";
-import type { ReactNode } from "react";
+import { ChevronsUpDown, PenSquare, Plus } from "lucide-react";
+import { useState } from "react";
+import { carriesMessages, droppedMessages, type DraggedMessages } from "../lib/message-drag.js";
 import type { AppView } from "../lib/views.js";
 import { AppSidebarFooter, AppSidebarHeader } from "./AppSidebar.js";
-
-const ROLE_ICONS: Record<FolderRole, ReactNode> = {
-  inbox: <Inbox />,
-  flagged: <Star />,
-  drafts: <FileText />,
-  sent: <Send />,
-  archive: <Archive />,
-  junk: <ShieldAlert />,
-  trash: <Trash2 />,
-  all: <FolderIcon />,
-};
+import { FOLDER_ICONS } from "./FolderIcon.js";
 
 export interface MailSidebarProps {
   me: Me;
@@ -63,6 +42,8 @@ export interface MailSidebarProps {
   allowManageMailboxes: boolean;
   onOpenAccount: (id: string) => void;
   onOpenFolder: (path: string) => void;
+  /** Wiadomości przeciągnięte z listy na folder. */
+  onDropMessages: (dragged: DraggedMessages, to: string) => void;
   onAddAccount: () => void;
   /** Brak, gdy rola nie pozwala wysyłać wiadomości. */
   onCompose?: () => void;
@@ -95,10 +76,14 @@ function MailNavigation({
   allowManageMailboxes,
   onOpenAccount,
   onOpenFolder,
+  onDropMessages,
   onAddAccount,
   onCompose,
 }: MailSidebarProps & { account: MailAccount }) {
   const { collapsed } = useSidebar();
+  /** Folder, nad którym osoba trzyma przeciągane wiadomości. */
+  const [dropFolder, setDropFolder] = useState<string | null>(null);
+  const targets = new Set(moveTargets(folders.data ?? [], folder).map(({ path }) => path));
   const item = (entry: Folder) => {
     const { path, role } = entry;
     const label = folderLabel(entry);
@@ -106,12 +91,26 @@ function MailNavigation({
     return (
       <SidebarItem
         key={path}
-        icon={role ? ROLE_ICONS[role] : <FolderIcon />}
+        icon={FOLDER_ICONS[role ?? "own"]}
         label={label}
         count={unread || undefined}
         active={view === "mail" && folder === path}
         aria-label={unread ? `${label}, nieprzeczytane: ${unread}` : undefined}
         onClick={() => onOpenFolder(path)}
+        className={dropFolder === path ? "bg-sidebar-hover ring-2 ring-accent" : undefined}
+        onDragOver={(event) => {
+          if (!targets.has(path) || !carriesMessages(event)) return;
+          event.preventDefault();
+          setDropFolder(path);
+        }}
+        onDragLeave={() => setDropFolder((current) => (current === path ? null : current))}
+        onDrop={(event) => {
+          setDropFolder(null);
+          const dragged = droppedMessages(event);
+          if (!dragged || !targets.has(path)) return;
+          event.preventDefault();
+          onDropMessages(dragged, path);
+        }}
       />
     );
   };

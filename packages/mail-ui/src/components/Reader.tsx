@@ -1,7 +1,7 @@
 "use client";
 
 import { displayName, formatAddresses, readerDate, splitLinks } from "@aven/client/display";
-import type { Message } from "@aven/contracts";
+import type { Folder, Message } from "@aven/contracts";
 import {
   Avatar,
   Button,
@@ -9,15 +9,32 @@ import {
   CardHeader,
   cn,
   EmptyState,
+  Menu,
+  MenuContent,
+  MenuTrigger,
   Separator,
   Skeleton,
   Toolbar,
   Tooltip,
 } from "@monorise-team/ui";
-import { ArrowLeft, Forward, MailOpen, Palette, Pencil, Reply, ReplyAll, Star, Trash2 } from "lucide-react";
+import {
+  Archive,
+  ArrowLeft,
+  FolderInput,
+  Forward,
+  Mail,
+  MailOpen,
+  Palette,
+  Pencil,
+  Reply,
+  ReplyAll,
+  Star,
+  Trash2,
+} from "lucide-react";
 import { useState } from "react";
 import { MessageAttachments } from "./Attachments.js";
 import { MessageBody } from "./MessageBody.js";
+import { MoveMenuItems } from "./MessageMenu.js";
 
 /** Szersza lista nie ściska treści poniżej wygodnej szerokości; w wąskim oknie karta zajmuje całe miejsce. */
 const CARD = "flex min-w-70 flex-1 flex-col max-[900px]:min-w-0 min-[1100px]:min-w-90";
@@ -31,6 +48,12 @@ export interface ReaderActions {
   onForward: () => void;
   onToggleFlag: () => void;
   onMarkUnread: () => void;
+  /** Brak, gdy z otwartego folderu nie ma dokąd archiwizować. */
+  onArchive?: () => void;
+  onMove: (to: string) => void;
+  /** Otwarte menu z folderami. */
+  moving: boolean;
+  onMovingChange: (open: boolean) => void;
   onDelete: () => void;
 }
 
@@ -39,6 +62,7 @@ export function Reader({
   open,
   accountId,
   folder,
+  folders,
   message,
   loading,
   error,
@@ -47,6 +71,7 @@ export function Reader({
   open: boolean;
   accountId: string;
   folder: string;
+  folders: readonly Folder[];
   message: Message | undefined;
   loading: boolean;
   error: string | null;
@@ -144,9 +169,29 @@ export function Reader({
           </Tooltip>
           <Tooltip content="Oznacz jako nieprzeczytane" shortcut="U">
             <Button iconOnly variant="ghost" aria-label="Oznacz jako nieprzeczytane" onClick={actions.onMarkUnread}>
-              <MailOpen />
+              <Mail />
             </Button>
           </Tooltip>
+          <Separator vertical />
+          {actions.onArchive ? (
+            <Tooltip content="Archiwizuj" shortcut="E">
+              <Button iconOnly variant="ghost" aria-label="Archiwizuj" onClick={actions.onArchive}>
+                <Archive />
+              </Button>
+            </Tooltip>
+          ) : null}
+          <Menu open={actions.moving} onOpenChange={actions.onMovingChange}>
+            <Tooltip content="Przenieś do folderu" shortcut="V">
+              <MenuTrigger asChild>
+                <Button iconOnly variant="ghost" aria-label="Przenieś do folderu">
+                  <FolderInput />
+                </Button>
+              </MenuTrigger>
+            </Tooltip>
+            <MenuContent align="start" className="max-h-80 overflow-y-auto">
+              <MoveMenuItems kind="dropdown" folder={folder} folders={folders} onMove={actions.onMove} />
+            </MenuContent>
+          </Menu>
           <Tooltip content="Usuń" shortcut="#">
             <Button iconOnly variant="ghost" aria-label="Usuń" onClick={actions.onDelete}>
               <Trash2 />
