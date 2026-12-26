@@ -37,7 +37,7 @@ const TAGS = new Set(
 );
 
 /** Znikają razem z zawartością. Pozostałe nieznane znaczniki znikają same, a ich tekst zostaje. */
-const DROPPED = new Set(
+export const DROPPED = new Set(
   "applet audio embed iframe math noembed noframes noscript object script select svg template textarea title video".split(
     " ",
   ),

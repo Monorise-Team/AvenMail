@@ -1,9 +1,17 @@
 "use client";
 
-import { displayName, formatAddresses, isForwarded, readerDate } from "@aven/client/display";
+import {
+  displayName,
+  formatAddresses,
+  formatLinkWarnings,
+  isForwarded,
+  LINK_WARNING_TITLE,
+  readerDate,
+} from "@aven/client/display";
 import type { Message } from "@aven/contracts";
-import { Avatar } from "@monorise-team/ui";
-import type { ReactNode } from "react";
+import { Avatar, Banner } from "@monorise-team/ui";
+import { useMemo, type ReactNode } from "react";
+import { suspiciousLinks } from "../lib/link-check.js";
 import { MessageAttachments } from "./Attachments.js";
 import { MessageBody } from "./MessageBody.js";
 import { MessageText } from "./MessageText.js";
@@ -33,6 +41,7 @@ export function MessageContent({
   headerActions?: ReactNode;
   footerActions?: ReactNode;
 }) {
+  const linkWarnings = useMemo(() => suspiciousLinks({ html: message.html }), [message.html]);
   const unsubscribe = (
     <Unsubscribe accountId={accountId} folder={folder} message={message} canSend={Boolean(onMailto)} />
   );
@@ -77,6 +86,21 @@ export function MessageContent({
         {onCollapse ? unsubscribe : null}
         {headerActions}
       </div>
+      {linkWarnings.length > 0 ? (
+        <Banner
+          tone="warning"
+          title={LINK_WARNING_TITLE}
+          message={
+            <ul className="space-y-0.5">
+              {formatLinkWarnings(linkWarnings).map((line, index) => (
+                <li key={index} className="break-words">
+                  {line}
+                </li>
+              ))}
+            </ul>
+          }
+        />
+      ) : null}
       {message.html ? (
         <MessageBody
           html={message.html}

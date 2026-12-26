@@ -52,6 +52,7 @@ Poza zakresem, tak jak w przeglądarce: odłączanie skrzynki. Powiadomień push
 - **Szerokie newslettery** zwężają się do ekranu: `cleanMessageHtml` zamienia stałe szerokości powyżej 320 px na `100%`, a `messagePage` z `target: "phone"` pilnuje tabel i bloków. Style strony muszą ustępować stylom nadawcy (dlatego `:where(a[href])`), inaczej znika np. biały napis na kolorowym przycisku.
 - **Treść leży wprost na karcie:** widok strony jest przezroczysty, a kolory dopasowuje `cleanMessageHtml` z `mode`. Bez `mode` („Oryginalne kolory”) to biała kartka. Zasady są w [`message-content.md`](message-content.md).
 - **Obrazy z internetu** dopiero po „Pokaż obrazy” i tylko przez HTTPS. Bez zgody adresu obrazu nie ma nawet w stronie.
+- **Podejrzane linki** zbiera osobny przebieg `htmlparser2` w `src/link-check.ts` i przekazuje do wspólnych reguł z `@aven/client/display`. `HtmlMessage.tsx` wyświetla ten sam baner ostrzegawczy nad treścią, a `openLink` przed otwarciem podejrzanego adresu pyta przez `Alert.alert` („Otworzyć ten link?”).
 - To, co wolno osobie, sprawdza serwer. Telefon tylko chowa akcje według `capabilities`.
 - Teksty, daty, szkice odpowiedzi i komunikaty błędów bierz z `@aven/client/display`, tak jak przeglądarka i komputer. Nową wspólną logikę dodawaj tam, a nie w jednej z aplikacji.
 - Ikony importuj pojedynczo z `lucide-react-native/icons/<nazwa>`; główna paczka dołączyłaby cały zestaw.
