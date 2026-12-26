@@ -9,24 +9,23 @@ import type { MailboxConfig } from "./types.js";
 
 export { composeMessage, type ComposableMessage } from "./compose.js";
 export { listContacts, rankContacts, type ContactObservation, type RankContactsOptions } from "./contacts.js";
+export { getMessageDetails, getMessageSource, parseAuthenticationResults } from "./details.js";
 export { MailError, toMailError } from "./errors.js";
 export { isPrivateAddress, resolveMailHost, type HostPolicy } from "./hosts.js";
 export {
   appendToSent,
+  changeMessages,
   deleteDraft,
-  deleteMessage,
   folderRole,
   getAttachments,
   getMessage,
   listFolders,
   listMessages,
-  moveMessage,
   saveDraft,
   searchMessages,
-  searchQuery,
-  setFlags,
   withImap,
 } from "./imap.js";
+export { searchQuery } from "./search.js";
 export { sendMessage, verifySmtp } from "./smtp.js";
 export type { AttachmentContent, MailboxConfig } from "./types.js";
 

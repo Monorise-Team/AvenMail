@@ -13,6 +13,18 @@ function trimUrl(url: string): string {
   return end;
 }
 
+/** Adres wpisany w oknie linku, np. „acme.com” albo „anna@acme.com”, jako pełny link; `null`, gdy to nie adres. */
+export function linkAddress(value: string): string | null {
+  const text = value.trim();
+  if (!text || /\s/.test(text)) return null;
+  if (/^(?:mailto|tel):./i.test(text)) return text;
+  if (/^[^@/:]+@[^@/:]+\.[^@/:]+$/.test(text)) return `mailto:${text}`;
+  const url = /^https?:\/\//i.test(text) ? text : `https://${text}`;
+  if (!URL.canParse(url)) return null;
+  const { hostname, username } = new URL(url);
+  return !username && (hostname === "localhost" || /[^.]\.[^.]+$/.test(hostname)) ? url : null;
+}
+
 /** Dzieli tekst wiadomości na zwykłe fragmenty i adresy `http(s)`, żeby dało się je otworzyć. */
 export function splitLinks(text: string): TextPart[] {
   const parts: TextPart[] = [];

@@ -17,7 +17,7 @@ Każda chroniona trasa poza `GET /api/v1/me` i `GET /api/v1/me/capabilities` wym
 
 - Lista skrzynek (`GET /api/v1/accounts`): dostęp do produktu i co najmniej jedno uprawnienie z zestawu `avenmail.*`.
 - Dodawanie, testowanie i usuwanie skrzynek (`POST /api/v1/accounts`, `POST /api/v1/accounts/test`, `DELETE /api/v1/accounts/{id}`): `avenmail.mailboxes.manage`.
-- Foldery i operacje na wiadomościach (`GET /folders`, `GET /messages`, `POST /messages/search`, `GET/PATCH/DELETE /messages/{uid}`, `POST /messages/{uid}/move`) i pobranie załącznika: `avenmail.mail.read`.
+- Foldery i operacje na wiadomościach (`GET /folders`, `GET /messages`, `POST /messages/search`, `GET/PATCH/DELETE /messages/{uid}`, `GET /messages/{uid}/details`, `GET /messages/{uid}/source`, `POST /messages/{uid}/move`, `POST /messages/batch`) i pobranie załącznika: `avenmail.mail.read`.
 - Wysyłka wiadomości (`POST /api/v1/accounts/{id}/send`): `avenmail.mail.send`, a z plikami ze skrzynki albo z `draft` także `avenmail.mail.read`.
 - Wersje robocze (`POST /api/v1/accounts/{id}/drafts`, `DELETE /api/v1/accounts/{id}/drafts/{uid}`): `avenmail.mail.send`; zapis z plikami ze skrzynki albo z `replaces` oraz usuwanie wymagają także `avenmail.mail.read`. Obie trasy są zamknięte w trybie wsparcia.
 - Każda operacja na zapisanej skrzynce dodatkowo działa w transakcji `withUser` (RLS ogranicza odczyt wyłącznie do właściciela skrzynki w jego firmie). Gdy operacja na podłączonej skrzynce zwróci `MAIL_AUTH_FAILED`, pomocnik `withConnectedMailbox` zleca best-effort powiadomienie `avenmail.alerts` w Core.
@@ -58,17 +58,33 @@ Trasy logowania BFF (poza `/api/v1`, bez koperty JSON): `GET /api/auth/sign-in`,
 
 | Metoda i ścieżka                                                      | Uwierzytelnienie | Uprawnienie                                 | Opis                                                                                                                                         |
 | --------------------------------------------------------------------- | ---------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/v1/accounts/{id}/folders`                                   | `user`           | `avenmail.mail.read`                        | Lista folderów IMAP i liczniki nieprzeczytanych wiadomości.                                                                                  |
+| `GET /api/v1/accounts/{id}/folders`                                   | `user`           | `avenmail.mail.read`                        | Lista folderów IMAP z liczbą nieprzeczytanych i numerem następnej wiadomości (`uidNext`).                                                    |
 | `GET /api/v1/accounts/{id}/messages`                                  | `user`           | `avenmail.mail.read`                        | Strona nagłówków i podglądów wiadomości z folderu (`folder`, `page`, `pageSize`).                                                            |
-| `POST /api/v1/accounts/{id}/messages/search`                          | `user`           | `avenmail.mail.read`                        | Wyszukiwanie wiadomości w folderze przez IMAP SEARCH (POST, żeby fraza nie trafiała do URL).                                                 |
+| `POST /api/v1/accounts/{id}/messages/search`                          | `user`           | `avenmail.mail.read`                        | Wyszukiwanie wiadomości w folderze przez IMAP SEARCH, także z warunkami (POST, żeby fraza nie trafiała do URL).                              |
 | `GET /api/v1/accounts/{id}/messages/{uid}`                            | `user`           | `avenmail.mail.read`                        | Pełna treść pojedynczej wiadomości pobrana na żądanie z IMAP (`?folder=...`).                                                                |
+| `GET /api/v1/accounts/{id}/messages/{uid}/details`                    | `user`           | `avenmail.mail.read`                        | Nagłówki wiadomości i wynik sprawdzenia nadawcy (`?folder=...`).                                                                             |
+| `GET /api/v1/accounts/{id}/messages/{uid}/source`                     | `user`           | `avenmail.mail.read`                        | Źródło wiadomości (`.eml`) do pobrania, bez koperty JSON, do 25 MB (`?folder=...`).                                                          |
 | `PATCH /api/v1/accounts/{id}/messages/{uid}`                          | `user`           | `avenmail.mail.read`                        | Aktualizacja flag `seen` i `flagged` wiadomości w folderze (`?folder=...`).                                                                  |
 | `DELETE /api/v1/accounts/{id}/messages/{uid}`                         | `user`           | `avenmail.mail.read`                        | Przeniesienie wiadomości do kosza albo trwałe usunięcie z kosza (`?folder=...`).                                                             |
 | `POST /api/v1/accounts/{id}/messages/{uid}/move`                      | `user`           | `avenmail.mail.read`                        | Przeniesienie wiadomości do docelowego folderu IMAP (`?folder=...`, `{ to }`).                                                               |
+| `POST /api/v1/accounts/{id}/messages/batch`                           | `user`           | `avenmail.mail.read`                        | Jedno działanie na najwyżej 200 wiadomościach z folderu: znaczniki, przeniesienie, archiwum albo usunięcie.                                  |
 | `GET /api/v1/accounts/{id}/messages/{uid}/attachments/{attachmentId}` | `user`           | `avenmail.mail.read`                        | Plik z wiadomości do pobrania, bez koperty JSON (`?folder=...`).                                                                             |
 | `POST /api/v1/accounts/{id}/drafts`                                   | `user`           | `avenmail.mail.send`                        | Zapis wersji roboczej w folderze wersji roboczych IMAP (limit 600/h na osobę; `replaces` i `attachments` wymagają też `avenmail.mail.read`). |
 | `DELETE /api/v1/accounts/{id}/drafts/{uid}`                           | `user`           | `avenmail.mail.send` + `avenmail.mail.read` | Trwałe usunięcie jednej wersji roboczej (`?folder=...`), wyłącznie gdy leży w folderze wersji roboczych i ma flagę `\Draft`.                 |
 | `POST /api/v1/accounts/{id}/send`                                     | `user`           | `avenmail.mail.send`                        | Wysłanie wiadomości przez SMTP, zapis kopii w folderze Wysłane (gdy serwer nie robi tego sam) i usunięcie `draft`.                           |
+
+### Wiele wiadomości naraz
+
+- `POST /messages/batch` (`changeMessages` w `packages/mail-engine`) robi wszystko w jednym połączeniu i jednym poleceniu IMAP. Trasy dla jednej wiadomości używają tej samej funkcji.
+- Archiwum to folder z rolą `archive`, w Gmailu „Cała poczta”, a gdy skrzynka nie ma żadnego, serwer zakłada `Archive`.
+- `moved.uids` to numery wiadomości w nowym folderze, potrzebne do „Cofnij”. Lista jest pusta, gdy serwer poczty ich nie podaje (bez `UIDPLUS`), i wtedy nie pokazujemy „Cofnij”.
+- Serwer poczty układa folder według dodania. Każdą stronę listy sortujemy więc według daty, żeby cofnięta wiadomość wróciła na swoje miejsce. Uszkodzoną datę nadawcy zastępuje data przyjęcia przez serwer.
+
+### Treść z formatowaniem
+
+- `POST /send` i `POST /drafts` przyjmują obok `text` opcjonalne `html` (najwyżej 4 000 000 znaków) z całą treścią i cytatem. `text` podaj zawsze: czytają go programy bez HTML.
+- Obrazy w `html` mają adres `data:image/…;base64,…`. Serwer wysyła je jako części wiadomości, a `GET …/messages/{uid}` oddaje je znowu jako `data:`.
+- HTML czyści aplikacja: przy pisaniu `quotedMessage`, przy czytaniu `messageDocument` albo `cleanMessageHtml`. Serwer nie zmienia go poza obrazami i nigdy nie pokazuje sam.
 
 ### Wersje robocze
 
@@ -84,6 +100,7 @@ Przykład: Ewa z biura rachunkowego przysyła Annie fakturę w PDF, Anna ją otw
 - **Numer pliku** (`Attachment.id`) to numer części wiadomości z IMAP, np. `2` albo `1.2`. `inline` mają tylko obrazy, które naprawdę widać w treści; reszta jest na liście plików, także PDF, który Apple Mail oznacza jako wstawiony.
 - **Pliki są w pamięci tylko na czas żądania.** Nie zapisuj ich w bazie, w magazynie plików ani w logach. Nazwa pliku to też treść maila.
 - **Pobieranie** zawsze jako `Content-Disposition: attachment` z `sandbox` w CSP, bo HTML albo SVG od obcej osoby nie może otworzyć się pod adresem AvenMail.
+- **Tylko potrzebne części:** `getAttachments` prosi serwer poczty o same części z plikami (`BODY.PEEK[2.MIME]` i `BODY.PEEK[2]`), więc miniatura jednego zdjęcia nie ściąga całej wiadomości. Gdy serwer albo budowa wiadomości na to nie pozwala, czyta całą.
 - **Wysyłanie:** `POST /send` przyjmuje JSON albo `multipart/form-data` z polem `message` (ten sam JSON) i plikami `files`. Pliki, które już są w skrzynce, podaje się w `message.attachments` jako `{ folder, uid, id }` i serwer bierze je prosto z IMAP, więc „Przekaż dalej” niczego nie pobiera na urządzenie.
 - **Limit** to 25 MB razem (`MAX_ATTACHMENTS_BYTES`), potem `413 PAYLOAD_TOO_LARGE`. `proxyClientMaxBodySize` w `next.config.ts` musi być większe, bo inaczej Next.js ucina treść bez błędu.
 - **Nazwy z telefonu** Expo zapisuje przez `encodeURIComponent`, więc `readSendRequest` odczytuje je tylko dla klienta `avenmail-mobile`.
@@ -108,9 +125,10 @@ Testy bez bazy danych i bez serwera poczty (działają z atrapą `createFakeCore
 - `packages/client/test/client.test.ts`: klient HTTP, nagłówki, ciasteczka i mapowanie `ApiError`.
 - `apps/desktop/test/desktop.test.ts`: logowanie, profil z Core, ponowne uruchomienie, wylogowanie i brak internetu w aplikacji na komputer, ze sztuczną powłoką Tauri.
 - `packages/mail-engine/test/hosts.test.ts`: ochrona przed SSRF (`resolveMailHost`).
-- `packages/mail-engine/test/search.test.ts`: budowa zapytania `searchQuery` (słowa, duplikaty, limit 8 słów).
+- `packages/mail-engine/test/search.test.ts`: budowa zapytania `searchQuery` (słowa, duplikaty, limit 8 słów, warunki PL/EN, cudzysłowy, powtarzane warunki i błędne daty) oraz kompilacja przez `imapflow`.
+- `packages/mail-engine/test/details.test.ts`: parser `Authentication-Results` (Gmail, Microsoft, komentarze, wiele wyników DKIM, sfałszowany drugi nagłówek, brak nagłówka).
 - `packages/mail-engine/test/text.test.ts`: kodowanie polskich znaków i tekst podglądu, bez serwera poczty.
-- `packages/mail-ui/test/access.test.ts`, `attachments.test.tsx`, `drafts.test.tsx`, `html.test.ts`, `search.test.tsx`, `support.test.tsx`, `sidebar.test.tsx`, `sign-in.test.tsx`: reguły dostępu w interfejsie, pobieranie i dodawanie plików, automatyczne zapisywanie wersji roboczych, bezpieczny dokument HTML, wyszukiwanie w folderze, ekran trybu wsparcia, pasek boczny z „Ustawieniami” i logowanie na komputerze.
+- `packages/mail-ui/test/access.test.ts`, `attachments.test.tsx`, `composer.test.tsx`, `details.test.tsx`, `drafts.test.tsx`, `html.test.ts`, `message-actions.test.tsx`, `new-mail.test.tsx`, `search.test.tsx`, `sending.test.tsx`, `support.test.tsx`, `sidebar.test.tsx`, `sign-in.test.tsx`: reguły dostępu w interfejsie, pobieranie i dodawanie plików, szczegóły wiadomości i źródło jako tekst, automatyczne zapisywanie wersji roboczych, bezpieczny dokument HTML, działania na wielu wiadomościach, wysyłanie z „Cofnij”, nowa poczta i powiadomienia, paleta poleceń, wyszukiwanie w folderze z podpowiedziami warunków, ekran trybu wsparcia, pasek boczny z „Ustawieniami” i logowanie na komputerze.
 - `apps/web/test/contract.test.ts`: kontrakt produktu Monorise (`defineProductContractTests` dla wszystkich tras `/api/v1/*`, spójność OpenAPI 3.1).
 - `apps/web/test/api.test.ts`: `/health`, `/me`, `/me/capabilities`, blokada za starej aplikacji na telefon, błędy Core, PKCE `/api/auth/sign-in`, ochrona CSRF, blokada `PRODUCT_ACCESS_REQUIRED` i `PERMISSION_DENIED` oraz odświeżanie po `authz_rev`.
 - `apps/web/test/permissions.test.ts`: role (`Użytkownik AvenMail`, `Administrator AvenMail`, `Owner`), brak produktu (`403 PRODUCT_ACCESS_REQUIRED`), pamięć podręczna, `authz_rev` i fail-closed `503`.

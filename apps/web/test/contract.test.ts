@@ -125,12 +125,19 @@ await defineProductContractTests({
     { method: "DELETE", path: `/api/v1/accounts/${DUMMY_UUID_1}` },
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1/attachments/2?folder=INBOX` },
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/contacts` },
+    { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1/details?folder=INBOX` },
+    { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1/source?folder=INBOX` },
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/folders` },
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages?folder=INBOX` },
     {
       method: "POST",
       path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/search`,
       body: { folder: "INBOX", query: "faktura" },
+    },
+    {
+      method: "POST",
+      path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/batch`,
+      body: { folder: "INBOX", uids: [1, 2], action: { type: "archive" } },
     },
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1?folder=INBOX` },
     { method: "PATCH", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1?folder=INBOX`, body: { seen: true } },
@@ -146,7 +153,7 @@ await defineProductContractTests({
   ],
   openApi: () => buildOpenApiDocument(),
   openApiOptions: {
-    rawResponseOperations: ["getAttachment"],
+    rawResponseOperations: ["getAttachment", "getMessageSource"],
     nonPaginatedOperations: ["listAccounts", "listContacts", "listFolders", "listSupportMailboxes"],
   },
 });

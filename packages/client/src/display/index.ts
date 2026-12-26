@@ -4,11 +4,16 @@
  */
 export * from "./access.js";
 export * from "./contacts.js";
+export * from "./actions.js";
+export * from "./details.js";
 export * from "./drafts.js";
 export * from "./errors.js";
+export * from "./files.js";
 export * from "./format.js";
 export * from "./links.js";
+export * from "./mailto.js";
 export * from "./message-clean.js";
 export * from "./message-colors.js";
 export * from "./message-page.js";
+export * from "./rich.js";
 export * from "./search.js";

@@ -160,6 +160,49 @@ describe("klient API", () => {
     });
   });
 
+  it("pobiera szczegóły i surowe źródło wiadomości, a błąd zamienia na ApiError", async () => {
+    const detailsPayload = {
+      from: { name: "Bank", address: "noreply@bank.test" },
+      sender: null,
+      replyTo: [],
+      returnPath: null,
+      to: [{ name: null, address: "piotr@acme.test" }],
+      cc: [],
+      date: "2026-12-20T10:00:00.000Z",
+      receivedAt: "2026-12-20T10:00:05.000Z",
+      messageId: "<1@bank.test>",
+      size: 512,
+      authentication: null,
+      mailer: null,
+    };
+    const seen: { url?: string; init?: RequestInit } = {};
+    const detailsClient = createClient({
+      fetch: fakeFetch(200, { data: detailsPayload, meta: {}, error: null }, seen),
+    });
+    expect(await detailsClient.mail.messageDetails("acc_1", "INBOX/Bank", 12)).toEqual(detailsPayload);
+    expect(seen.url).toBe("/api/v1/accounts/acc_1/messages/12/details?folder=INBOX%2FBank");
+
+    const raw = new TextEncoder().encode("From: noreply@bank.test\r\n\r\nCześć");
+    const urls: string[] = [];
+    const sourceClient = createClient({
+      fetch: (async (url: string) => {
+        urls.push(url);
+        return urls.length === 1
+          ? new Response(raw)
+          : Response.json(
+              { data: null, meta: {}, error: { code: "PAYLOAD_TOO_LARGE", message: "Za duża", details: [] } },
+              { status: 413 },
+            );
+      }) as unknown as typeof fetch,
+    });
+    expect(new Uint8Array(await sourceClient.mail.messageSource("acc_1", "INBOX/Bank", 12))).toEqual(raw);
+    expect(urls[0]).toBe("/api/v1/accounts/acc_1/messages/12/source?folder=INBOX%2FBank");
+    await expect(sourceClient.mail.messageSource("acc_1", "INBOX", 13)).rejects.toMatchObject({
+      code: "PAYLOAD_TOO_LARGE",
+      status: 413,
+    });
+  });
+
   it("nieudane odświeżenie tokenu w aplikacji to brak połączenia, bez wysyłania żądania", async () => {
     const send = vi.fn<typeof fetch>();
     const client = createClient({ getToken: () => Promise.reject(new Error("offline")), fetch: send });

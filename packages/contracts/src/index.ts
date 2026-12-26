@@ -194,6 +194,8 @@ export const Folder = z.object({
   delimiter: z.string().nullable(),
   total: z.number().int(),
   unread: z.number().int(),
+  /** Numer, który dostanie następna wiadomość w folderze; rośnie tylko wtedy, gdy coś do niego przyszło. */
+  uidNext: z.number().int().optional(),
 });
 export type Folder = z.infer<typeof Folder>;
 
@@ -245,6 +247,11 @@ export type MessagePage = z.infer<typeof MessagePage>;
 export const MAX_ATTACHMENTS_BYTES = 25 * 1024 * 1024;
 const MAX_ATTACHMENTS = 100;
 
+/** Treść z formatowaniem razem z obrazami wklejonymi w tekst (około 3 MB obrazów). */
+export const MAX_HTML_LENGTH = 4_000_000;
+/** Ta sama treść z formatowaniem; `text` zostaje dla programów, które nie pokazują HTML. */
+const MessageHtml = z.string().max(MAX_HTML_LENGTH).optional();
+
 /** Numer części wiadomości z plikiem, taki jak w IMAP: `2` albo `2.1`. */
 export const AttachmentId = z
   .string()
@@ -287,6 +294,53 @@ export const Message = MessageSummary.extend({
 });
 export type Message = z.infer<typeof Message>;
 
+export const AUTHENTICATION_STATUSES = [
+  "pass",
+  "fail",
+  "softfail",
+  "neutral",
+  "none",
+  "temperror",
+  "permerror",
+] as const;
+export const AuthenticationStatus = z.enum(AUTHENTICATION_STATUSES);
+export type AuthenticationStatus = (typeof AUTHENTICATION_STATUSES)[number];
+
+export const AuthenticationCheck = z.object({
+  result: AuthenticationStatus,
+  domain: z.string().nullable(),
+});
+export type AuthenticationCheck = z.infer<typeof AuthenticationCheck>;
+
+export const MessageAuthentication = z.object({
+  spf: AuthenticationCheck.nullable(),
+  dkim: AuthenticationCheck.nullable(),
+  dmarc: AuthenticationCheck.nullable(),
+  /** Serwer, który podał wynik; Microsoft nie podaje nazwy. */
+  server: z.string().nullable(),
+  /** Wynik podał serwer tej skrzynki. Gdy nie, nagłówek mógł wpisać sam nadawca. */
+  trusted: z.boolean(),
+});
+export type MessageAuthentication = z.infer<typeof MessageAuthentication>;
+
+/** Nagłówki i wynik sprawdzenia nadawcy wiadomości (bez treści i bez zapisu w bazie). */
+export const MessageDetails = z.object({
+  from: Address.nullable(),
+  /** Nagłówek `Sender`, gdy różni się od adresu `From`. */
+  sender: Address.nullable(),
+  replyTo: z.array(Address),
+  returnPath: z.string().nullable(),
+  to: z.array(Address),
+  cc: z.array(Address),
+  date: z.string().nullable(),
+  receivedAt: z.string().nullable(),
+  messageId: z.string().nullable(),
+  size: z.number().int(),
+  authentication: MessageAuthentication.nullable(),
+  mailer: z.string().nullable(),
+});
+export type MessageDetails = z.infer<typeof MessageDetails>;
+
 export const PageQuery = z.object({
   folder: z.string().min(1).max(1000).default("INBOX"),
   page: z.coerce.number().int().min(1).max(100000).default(1),
@@ -315,6 +369,34 @@ export type FlagsRequest = z.infer<typeof FlagsRequest>;
 export const MoveRequest = z.object({ to: z.string().min(1).max(1000) });
 export type MoveRequest = z.infer<typeof MoveRequest>;
 
+/** Najwięcej wiadomości w jednym działaniu; dłuższe zaznaczenie aplikacja dzieli na części. */
+export const MAX_BATCH = 200;
+
+const BatchAction = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("flags"), seen: z.boolean().optional(), flagged: z.boolean().optional() }),
+  z.object({ type: z.literal("move"), to: z.string().min(1).max(1000) }),
+  /** Do Archiwum; gdy skrzynka go nie ma, serwer zakłada folder `Archive`. */
+  z.object({ type: z.literal("archive") }),
+  /** Do Kosza, a z Kosza albo bez niego na stałe. */
+  z.object({ type: z.literal("delete") }),
+]);
+export type BatchAction = z.infer<typeof BatchAction>;
+
+/** Jedno działanie na wielu wiadomościach z tego samego folderu. */
+export const BatchRequest = z.object({
+  folder: z.string().min(1).max(1000),
+  uids: z.array(z.number().int().positive()).min(1).max(MAX_BATCH),
+  action: BatchAction,
+});
+export type BatchRequest = z.infer<typeof BatchRequest>;
+
+export const BatchResult = z.object({
+  /** Folder docelowy i nowe numery wiadomości w nim, potrzebne do „Cofnij”; puste, gdy serwer poczty ich nie podał. */
+  moved: z.object({ folder: z.string(), uids: z.array(z.number().int()) }).nullable(),
+  permanently: z.boolean(),
+});
+export type BatchResult = z.infer<typeof BatchResult>;
+
 export const DeleteMessageResult = z.object({
   permanently: z.boolean(),
 });
@@ -329,6 +411,7 @@ export const SendRequest = z.object({
   bcc: z.array(Address).max(100).default([]),
   subject: z.string().max(998).default(""),
   text: z.string().max(1_000_000),
+  html: MessageHtml,
   inReplyTo: z.string().max(998).optional(),
   references: z.array(z.string().max(998)).max(100).optional(),
   /** Załączniki z innych wiadomości skrzynki, np. przy przekazaniu dalej; serwer bierze je sam. */
@@ -357,6 +440,7 @@ export const DraftRequest = z.object({
   bcc: z.array(Address).max(100).default([]),
   subject: z.string().max(998).default(""),
   text: z.string().max(1_000_000).default(""),
+  html: MessageHtml,
   inReplyTo: z.string().max(998).optional(),
   references: z.array(z.string().max(998)).max(100).optional(),
   attachments: z.array(AttachmentRef).max(MAX_ATTACHMENTS).default([]),

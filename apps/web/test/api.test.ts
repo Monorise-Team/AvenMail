@@ -18,11 +18,14 @@ import * as contacts from "@/app/api/v1/accounts/[id]/contacts/route";
 import * as drafts from "@/app/api/v1/accounts/[id]/drafts/route";
 import * as draftByUid from "@/app/api/v1/accounts/[id]/drafts/[uid]/route";
 import * as folders from "@/app/api/v1/accounts/[id]/folders/route";
+import * as messageDetails from "@/app/api/v1/accounts/[id]/messages/[uid]/details/route";
+import * as messageSource from "@/app/api/v1/accounts/[id]/messages/[uid]/source/route";
 import * as send from "@/app/api/v1/accounts/[id]/send/route";
 import * as accounts from "@/app/api/v1/accounts/route";
 import * as health from "@/app/api/v1/health/route";
 import * as meCapabilities from "@/app/api/v1/me/capabilities/route";
 import * as me from "@/app/api/v1/me/route";
+import { MailError } from "@aven/mail-engine";
 import { route } from "@/server/api";
 import { getAuth, requireUser, resetAuthForTests } from "@/server/auth";
 import { resetMachineCoreTokenCache } from "@/server/core";
@@ -583,5 +586,54 @@ describe("API: sesja, Core SDK, uprawnienia i ochrona CSRF", () => {
       status: 404,
       body: { error: { code: "NOT_FOUND" } },
     });
+  });
+
+  it("wymaga mail.read dla szczegółów i źródła wiadomości, mapuje PAYLOAD_TOO_LARGE na 413 i zachowuje nagłówki pliku", async () => {
+    const sendOnlyRole = acme.addRole({
+      name: "Tylko wysyłka",
+      product: "avenmail",
+      permissions: [AVENMAIL_PERMISSIONS.keys["mail.send"]],
+    });
+    const sender = acme.addEmployee({ firstName: "Jan", lastName: "Wysyła", products: ["avenmail"] });
+    acme.assignRole({ accountId: sender.accountId, roleId: sendOnlyRole.id, scope: { type: "ORGANIZATION" } });
+    const senderToken = await acme.signUserToken(sender.accountId, { audience: API });
+    const id = "019a0000-0000-7000-8000-000000000001";
+
+    expect(
+      await call(
+        messageDetails.GET,
+        `/accounts/${id}/messages/1/details?folder=INBOX`,
+        { token: senderToken },
+        { id, uid: "1" },
+      ),
+    ).toMatchObject({ status: 403, body: { error: { code: "PERMISSION_DENIED" } } });
+
+    expect(
+      await call(
+        messageSource.GET,
+        `/accounts/${id}/messages/1/source?folder=INBOX`,
+        { token: senderToken },
+        { id, uid: "1" },
+      ),
+    ).toMatchObject({ status: 403, body: { error: { code: "PERMISSION_DENIED" } } });
+
+    const tooLarge = route(async () => {
+      throw new MailError("PAYLOAD_TOO_LARGE", "Za duża wiadomość");
+    });
+    expect(await call(tooLarge, "/too-large")).toMatchObject({
+      status: 413,
+      body: { error: { code: "PAYLOAD_TOO_LARGE" } },
+    });
+
+    const fileRoute = route(async () => {
+      return new Response("raw", {
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "Cache-Control": "private, no-store",
+        },
+      });
+    });
+    const fileRes = await fileRoute(new NextRequest(`${BASE}/source`), { params: Promise.resolve({}) });
+    expect(fileRes.headers.get("cache-control")).toBe("private, no-store");
   });
 });

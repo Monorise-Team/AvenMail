@@ -2,13 +2,15 @@
 import { ApiError, type AvenClient } from "@aven/client";
 import { emptyDraft } from "@aven/client/display";
 import type { DraftResult, Me, Message, MessageRef } from "@aven/contracts";
-import { ThemeProvider } from "@monorise-team/ui";
+import { ThemeProvider, TooltipProvider } from "@monorise-team/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Composer } from "../src/components/Composer.js";
 import { MailApp } from "../src/index.js";
 import { MailContext } from "../src/lib/context.js";
+import type { OutgoingMessage } from "../src/lib/outbox.js";
+import { writeContent } from "./editor.js";
 
 const me: Me = {
   account: { id: "acc", email: "anna@acme.test" },
@@ -57,7 +59,7 @@ function renderComposer({
   initial = emptyDraft,
   saveDraft = vi.fn<AvenClient["mail"]["saveDraft"]>(),
   deleteDraft = vi.fn<AvenClient["mail"]["deleteDraft"]>(),
-  send = vi.fn<AvenClient["mail"]["send"]>(),
+  onSend = vi.fn<(message: OutgoingMessage) => void>(),
   onClose = vi.fn(),
   onDraftRemoved = vi.fn<(ref: MessageRef) => void>(),
 } = {}) {
@@ -68,24 +70,27 @@ function renderComposer({
   );
   const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
   const client = {
-    mail: { saveDraft, deleteDraft, send },
+    mail: { saveDraft, deleteDraft },
   } as unknown as AvenClient;
   render(
     <ThemeProvider>
       <MailContext value={{ client, platform: "web", saveFile: vi.fn() }}>
         <QueryClientProvider client={queryClient}>
-          <Composer
-            accountId="box"
-            from="Anna Nowak <anna@acme.test>"
-            draft={initial}
-            onClose={onClose}
-            onDraftRemoved={onDraftRemoved}
-          />
+          <TooltipProvider>
+            <Composer
+              accountId="box"
+              from="Anna Nowak <anna@acme.test>"
+              draft={initial}
+              onSend={onSend}
+              onClose={onClose}
+              onDraftRemoved={onDraftRemoved}
+            />
+          </TooltipProvider>
         </QueryClientProvider>
       </MailContext>
     </ThemeProvider>,
   );
-  return { saveDraft, deleteDraft, send, onClose, onDraftRemoved, invalidateSpy };
+  return { saveDraft, deleteDraft, onSend, onClose, onDraftRemoved, invalidateSpy };
 }
 
 const flush = async () => {
@@ -161,7 +166,7 @@ describe("zapisywanie wersji roboczych w Composer", () => {
     });
     expect(saveDraft).toHaveBeenCalledTimes(1);
 
-    fireEvent.change(screen.getByLabelText("Treść"), { target: { value: "Dopisek w trakcie" } });
+    writeContent(screen.getByLabelText("Treść"), "<p>Dopisek w trakcie</p>");
     await act(async () => {
       vi.advanceTimersByTime(10_000);
     });
@@ -179,14 +184,13 @@ describe("zapisywanie wersji roboczych w Composer", () => {
     await flush();
   });
 
-  it("nieudany autozapis pokazuje błąd, nie blokuje pisania ani wysyłki i ponawia się po następnej zmianie", async () => {
+  it("nieudany autozapis pokazuje błąd, nie blokuje pisania i ponawia się po następnej zmianie", async () => {
     vi.useFakeTimers();
     const saveDraft = vi
       .fn<AvenClient["mail"]["saveDraft"]>()
       .mockRejectedValueOnce(new Error("offline"))
       .mockResolvedValueOnce({ folder: "Drafts", uid: 7, attachments: [] });
-    const send = vi.fn<AvenClient["mail"]["send"]>().mockResolvedValue({ messageId: "<1@a>", savedToSent: true });
-    renderComposer({ saveDraft, send });
+    renderComposer({ saveDraft });
 
     fireEvent.change(screen.getByLabelText("Do"), { target: { value: "jan@acme.test" } });
     await act(async () => {
@@ -195,7 +199,7 @@ describe("zapisywanie wersji roboczych w Composer", () => {
     await flush();
     expect(screen.getByRole("status")).toHaveTextContent("Nie udało się zapisać wersji roboczej");
 
-    fireEvent.change(screen.getByLabelText("Treść"), { target: { value: "Poprawka" } });
+    writeContent(screen.getByLabelText("Treść"), "<p>Poprawka</p>");
     await act(async () => {
       vi.advanceTimersByTime(5_000);
     });
@@ -213,7 +217,7 @@ describe("zapisywanie wersji roboczych w Composer", () => {
     renderComposer({ saveDraft });
 
     const type = async (second: number) => {
-      fireEvent.change(screen.getByLabelText("Treść"), { target: { value: `Tekst ${second}` } });
+      writeContent(screen.getByLabelText("Treść"), `<p>Tekst ${second}</p>`);
       await act(async () => {
         vi.advanceTimersByTime(2_000);
       });
@@ -243,7 +247,7 @@ describe("zapisywanie wersji roboczych w Composer", () => {
 
     first.onClose.mockReset();
     saveDraft.mockRejectedValueOnce(new ApiError(500, { code: "INTERNAL_ERROR", message: "Błąd", details: [] }));
-    fireEvent.change(screen.getByLabelText("Treść"), { target: { value: "Ważna oferta" } });
+    writeContent(screen.getByLabelText("Treść"), "<p>Ważna oferta</p>");
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     await flush();
     expect(saveDraft).toHaveBeenCalledTimes(1);
@@ -271,13 +275,12 @@ describe("zapisywanie wersji roboczych w Composer", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("Wyślij czeka na trwający zapis, wysyła najnowszy draft oraz UDW i nie zapisuje później", async () => {
+  it("Wyślij od razu zamyka okno i oddaje najnowszą wiadomość z UDW po trwającym zapisie", async () => {
     vi.useFakeTimers();
     const saving = deferred<DraftResult>();
     const saveDraft = vi.fn<AvenClient["mail"]["saveDraft"]>().mockReturnValue(saving.promise);
-    const send = vi.fn<AvenClient["mail"]["send"]>().mockResolvedValue({ messageId: "<m@a>", savedToSent: true });
     const onClose = vi.fn();
-    renderComposer({ saveDraft, send, onClose });
+    const { onSend } = renderComposer({ saveDraft, onClose });
 
     fireEvent.change(screen.getByLabelText("Do"), { target: { value: "jan@acme.test" } });
     fireEvent.click(screen.getByRole("button", { name: "UDW" }));
@@ -288,22 +291,26 @@ describe("zapisywanie wersji roboczych w Composer", () => {
     expect(saveDraft).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Wyślij" }));
-    await flush();
-    expect(send).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onSend).toHaveBeenCalledTimes(1);
 
     saving.resolve({ folder: "Drafts", uid: 21, attachments: [] });
-    await flush();
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0]![1]).toMatchObject({
-      bcc: [{ name: null, address: "ewa@acme.test" }],
-      draft: { folder: "Drafts", uid: 21 },
+    await expect(onSend.mock.calls[0]![0].prepared).resolves.toMatchObject({
+      draft: { to: "jan@acme.test", bcc: "ewa@acme.test", saved: { folder: "Drafts", uid: 21 } },
+      unsaved: false,
     });
-    expect(onClose).toHaveBeenCalledTimes(1);
-
     await act(async () => {
       vi.advanceTimersByTime(30_000);
     });
     expect(saveDraft).toHaveBeenCalledTimes(1);
+  });
+
+  it("bez odbiorcy nie wysyła i mówi, czego brakuje", () => {
+    const { onSend, onClose } = renderComposer();
+    fireEvent.click(screen.getByRole("button", { name: "Wyślij" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Podaj co najmniej jednego odbiorcę");
+    expect(onSend).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });
 
@@ -347,7 +354,7 @@ describe("wersje robocze w MailApp i Reader", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pisz dalej" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText("UDW")).toHaveValue("Ewa <ewa@acme.test>");
-    expect(within(dialog).getByLabelText("Treść")).toHaveValue("Dzień dobry, oferta");
+    expect(within(dialog).getByLabelText("Treść")).toHaveTextContent("Dzień dobry, oferta");
   });
 
   it("wraca do listy bez błędu, gdy otwarta wersja robocza zwraca NOT_FOUND", async () => {

@@ -1,27 +1,19 @@
 import {
   folderLabel,
+  insertSearchCondition,
   normalizeSearch,
+  SEARCH_CONDITIONS,
   SEARCH_EMPTY_DESCRIPTION,
   SEARCH_EMPTY_TITLE,
   SEARCH_MAX_LENGTH,
   searchCountLabel,
   searchPlaceholder,
 } from "@aven/client/display";
-import {
-  AppText,
-  Card,
-  EmptyState,
-  Screen,
-  ScreenHeader,
-  Separator,
-  TextField,
-  useMobileTheme,
-} from "@monorise-team/mobile/ui";
+import { AppText, Card, Screen, ScreenHeader, Separator, TextField, useMobileTheme } from "@monorise-team/mobile/ui";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import SearchIcon from "lucide-react-native/icons/search";
 import SearchX from "lucide-react-native/icons/search-x";
-import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { useRef, useState, type ComponentRef } from "react";
+import { Platform, Pressable, ScrollView, StyleSheet, View, type TextInput } from "react-native";
 import type { RootStackParams } from "../navigation";
 import { MessageList } from "../parts/MessageList";
 import { useFolder, useSearch } from "../queries";
@@ -29,10 +21,11 @@ import { useFolder, useSearch } from "../queries";
 /** Wyszukiwanie wiadomości w otwartym folderze; wyniki żyją tylko w pamięci (ADR-0124). */
 export function Search({ route, navigation }: NativeStackScreenProps<RootStackParams, "Search">) {
   const { accountId, folder: path } = route.params;
-  const { gap } = useMobileTheme();
+  const { colors, gap } = useMobileTheme();
   const folder = useFolder(accountId, path);
   const folderName = folder ? folderLabel(folder) : path === "INBOX" ? "Odebrane" : path;
   const placeholder = searchPlaceholder(folderName);
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const [input, setInput] = useState("");
   const [submitted, setSubmitted] = useState<string | null>(null);
   const search = useSearch(accountId, path, submitted);
@@ -51,6 +44,7 @@ export function Search({ route, navigation }: NativeStackScreenProps<RootStackPa
         <Card fill>
           <View style={styles.field}>
             <TextField
+              ref={inputRef}
               label={placeholder}
               placeholder={placeholder}
               autoFocus
@@ -70,11 +64,33 @@ export function Search({ route, navigation }: NativeStackScreenProps<RootStackPa
           </View>
           <Separator />
           {submitted === null ? (
-            <EmptyState
-              icon={SearchIcon}
-              title="Szukaj w folderze"
-              description="Wpisz co najmniej dwa znaki i zatwierdź na klawiaturze."
-            />
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.hints}>
+              <AppText variant="heading" style={styles.hintsTitle}>
+                Szukaj z warunkami
+              </AppText>
+              <AppText variant="muted" style={styles.hintsLead}>
+                Wpisz co najmniej dwa znaki albo dotknij warunku, żeby wstawić go do pola.
+              </AppText>
+              {SEARCH_CONDITIONS.map((condition, index) => (
+                <View key={condition.label}>
+                  {index > 0 ? <Separator /> : null}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${condition.label} ${condition.description}`}
+                    onPress={() => {
+                      setInput((current) => insertSearchCondition(current, condition));
+                      inputRef.current?.focus();
+                    }}
+                    style={({ pressed }) => [styles.hintRow, pressed && { backgroundColor: colors.pressed }]}
+                  >
+                    <AppText style={[styles.hintLabel, { color: colors.text }]}>{condition.label}</AppText>
+                    <AppText variant="muted" style={styles.hintDesc}>
+                      {condition.description}
+                    </AppText>
+                  </Pressable>
+                </View>
+              ))}
+            </ScrollView>
           ) : (
             <MessageList
               key={submitted}
@@ -109,4 +125,17 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   field: { padding: 12 },
   count: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 },
+  hints: { paddingHorizontal: 16, paddingVertical: 12 },
+  hintsTitle: { marginBottom: 4 },
+  hintsLead: { marginBottom: 12 },
+  hintRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 4,
+  },
+  hintLabel: { fontFamily: Platform.select({ ios: "Menlo", android: "monospace" }), fontSize: 13 },
+  hintDesc: { flex: 1, textAlign: "right" },
 });

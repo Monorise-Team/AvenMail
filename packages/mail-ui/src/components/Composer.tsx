@@ -1,87 +1,113 @@
 "use client";
 
-import { attachmentsProblem, draftToSend, errorMessage, type Draft } from "@aven/client/display";
+import { draftToSend, messageHtml, sizeProblem, type Draft } from "@aven/client/display";
 import type { MessageRef } from "@aven/contracts";
-import { Button, Dialog, TextArea, TextField } from "@monorise-team/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Paperclip, Send } from "lucide-react";
+import { Button, cn, Dialog, TextField } from "@monorise-team/ui";
+import { useQueryClient } from "@tanstack/react-query";
+import { ChevronRight, Paperclip, PencilLine, Send, X } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
-import { useMailClient } from "../lib/context.js";
-import { invalidateDraftQueries, useDraftSaving } from "../lib/draft-saving.js";
+import { useDraftSaving } from "../lib/draft-saving.js";
 import { filesFrom, useFileDrop } from "../lib/files.js";
+import { splitContent } from "../lib/html.js";
+import type { OutgoingMessage } from "../lib/outbox.js";
+import { usePreferences } from "../lib/preferences.js";
 import { DraftAttachments } from "./Attachments.js";
+import { MessageBody } from "./MessageBody.js";
+import { insertImages, RichText, useRichEditor } from "./RichText.js";
 
 /**
- * Nowa wiadomość, odpowiedź albo przekazanie dalej; zwykły tekst i pliki (z dysku, upuszczone na okno albo ze
- * schowka). Ctrl/⌘ + Enter wysyła. Wersja robocza zapisuje się sama na serwerze poczty (IMAP).
+ * Nowa wiadomość, odpowiedź albo przekazanie dalej: treść z formatowaniem i obrazami, cytat pod nią i pliki (z dysku,
+ * upuszczone na okno albo ze schowka). Ctrl/⌘ + Enter wysyła. Wersja robocza zapisuje się sama na serwerze poczty (IMAP). Po „Wyślij” okno
+ * oddaje wiadomość przez `onSend` i od razu się zamyka.
  */
 export function Composer({
   accountId,
   from,
   draft,
+  unsaved,
+  problem,
+  onSend,
   onClose,
   onDraftRemoved,
 }: {
   accountId: string;
   from: string;
   draft: Draft;
+  /** Treści nie ma w wersjach roboczych, choć osoba jej tu jeszcze nie zmieniła. */
+  unsaved?: boolean;
+  /** Powód, dla którego wiadomość wróciła niewysłana. */
+  problem?: string;
+  onSend: (message: OutgoingMessage) => void;
   onClose: () => void;
   onDraftRemoved?: (ref: MessageRef) => void;
 }) {
-  const { client } = useMailClient();
   const queryClient = useQueryClient();
-  const saving = useDraftSaving({ accountId, initial: draft, queryClient, onDraftRemoved });
+  const { undoSeconds } = usePreferences();
+  const saving = useDraftSaving({ accountId, initial: draft, unsaved, queryClient, onDraftRemoved });
   const { value, status, statusText, update } = saving;
   const [bccShown, setBccShown] = useState(draft.bcc !== "");
-  const [invalid, setInvalid] = useState<string | null>(null);
+  const [invalid, setInvalid] = useState<string | null>(problem ?? null);
   const [closing, setClosing] = useState(false);
   const [discarding, setDiscarding] = useState(false);
 
-  const send = useMutation({
-    mutationFn: async () => {
-      const check = draftToSend(saving.getLatest());
-      if ("problem" in check) throw new Error(check.problem);
-      const finalDraft = await saving.prepareSend();
-      const ready = draftToSend(finalDraft);
-      if ("problem" in ready) {
-        saving.resume();
-        throw new Error(ready.problem);
-      }
-      try {
-        await client.mail.send(accountId, ready.input, ready.files);
-      } catch (error) {
-        saving.resume();
-        throw error;
-      }
-      return finalDraft.saved;
-    },
-    onSuccess: async (savedDraft) => {
-      if (savedDraft) onDraftRemoved?.(savedDraft);
-      await invalidateDraftQueries(queryClient, accountId, savedDraft?.folder);
-      onClose();
-    },
-    onError: (error) => setInvalid(error instanceof Error && !("code" in error) ? error.message : null),
-  });
-
-  const busy = send.isPending || closing || discarding;
+  const busy = closing || discarding;
 
   const picker = useRef<HTMLInputElement>(null);
   function addFiles(files: readonly File[]) {
     if (!files.length || busy) return;
     const added = files.map((file) => ({ name: file.name, size: file.size, file }));
     update((current) => {
-      const attachments = [...current.attachments, ...added];
-      setInvalid(attachmentsProblem(attachments));
-      return { ...current, attachments };
+      const next = { ...current, attachments: [...current.attachments, ...added] };
+      setInvalid(sizeProblem(next));
+      return next;
     });
+  }
+
+  // Cytat zostaje poza edytorem, bo ten uprościłby tabele i kolory z cudzej wiadomości
+  const [initial] = useState(() => splitContent(draft.html ?? ""));
+  const [quote, setQuote] = useState(initial.quote);
+  const changeContent = (html: string, nextQuote: string | null) =>
+    update((current) => {
+      const next = { ...current, html: messageHtml(html, nextQuote) };
+      if (sizeProblem(next) || sizeProblem(current)) setInvalid(sizeProblem(next));
+      return next;
+    });
+  const editor = useRichEditor({
+    content: initial.editor,
+    label: "Treść",
+    placeholder: "Treść wiadomości",
+    autoFocus: draft.to ? "end" : false,
+    onImages: (images) => void addImages(images),
+    onChange: (html) => changeContent(html, quote),
+  });
+  async function addImages(images: readonly File[]) {
+    const failed = await insertImages(editor, images);
+    if (failed.length) setInvalid(`Tego obrazu nie da się wstawić w treść: ${failed[0]!.name}. Dodaj go jako plik.`);
+  }
+  function removeQuote() {
+    setQuote(null);
+    changeContent(editor.getHTML(), null);
+    editor.commands.focus("end");
+  }
+  /** Cytat jako zwykła treść, np. do odpowiadania pod każdym pytaniem; układ tabel się wtedy upraszcza. */
+  function editQuote() {
+    setQuote(null);
+    const end = editor.state.doc.content.size;
+    editor.commands.insertContentAt(end, quote ?? "", { updateSelection: false });
+    changeContent(editor.getHTML(), null);
+    editor.commands.focus("start");
   }
   const dragging = useFileDrop(addFiles);
 
   function submit(event?: FormEvent) {
     event?.preventDefault();
     if (busy) return;
-    setInvalid(null);
-    send.mutate();
+    const latest = saving.getLatest();
+    const ready = draftToSend(latest);
+    if ("problem" in ready) return setInvalid(ready.problem);
+    // Czekająca na „Cofnij” wiadomość leży w wersjach roboczych, więc zamknięcie karty jej nie zgubi
+    onSend({ accountId, subject: latest.subject, prepared: saving.prepareSend({ save: undoSeconds > 0 }) });
+    onClose();
   }
 
   async function handleClose() {
@@ -115,7 +141,7 @@ export function Composer({
         if (!open) void handleClose();
       }}
       title={value.subject || "Nowa wiadomość"}
-      className="max-w-2xl"
+      className="max-w-3xl"
     >
       <form
         className="flex flex-col gap-3"
@@ -124,8 +150,8 @@ export function Composer({
           if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) submit();
         }}
         onPaste={(event) => {
-          // Word i Excel obok tekstu dają też jego obraz; wtedy wklejamy sam tekst
-          if (event.clipboardData.types.includes("text/plain")) return;
+          // Edytor wkleił to już w treść, albo obok pliku jest tekst (Word i Excel dodają obraz tekstu)
+          if (event.defaultPrevented || event.clipboardData.types.includes("text/plain")) return;
           const files = filesFrom(event.clipboardData);
           if (!files.length) return;
           event.preventDefault();
@@ -172,21 +198,21 @@ export function Composer({
           value={value.subject}
           onChange={(e) => update((current) => ({ ...current, subject: e.target.value }))}
         />
-        <TextArea
-          aria-label="Treść"
+        <RichText
+          editor={editor}
+          onPickImages={(images) => void addImages(images)}
           // Niższa w niskim oknie, żeby pliki i „Wyślij” były widoczne bez przewijania
-          style={{ height: "clamp(7rem, 28vh, 20rem)" }}
-          value={value.text}
-          onChange={(e) => update((current) => ({ ...current, text: e.target.value }))}
-          autoFocus={Boolean(value.to)}
+          className="h-[clamp(7rem,32vh,24rem)]"
         />
+        {quote ? <QuotePreview html={quote} onEdit={editQuote} onRemove={removeQuote} /> : null}
         <DraftAttachments
+          accountId={accountId}
           attachments={value.attachments}
           disabled={busy}
           onRemove={(removed) => {
             update((current) => {
               const attachments = current.attachments.filter((attachment) => attachment !== removed);
-              setInvalid(attachmentsProblem(attachments));
+              setInvalid(sizeProblem({ ...current, attachments }));
               return { ...current, attachments };
             });
           }}
@@ -196,7 +222,11 @@ export function Composer({
             Upuść pliki, żeby dodać je do wiadomości
           </p>
         ) : null}
-        {invalid || send.error ? <p className="text-sm text-danger">{invalid ?? errorMessage(send.error)}</p> : null}
+        {invalid ? (
+          <p role="alert" className="text-sm text-danger">
+            {invalid}
+          </p>
+        ) : null}
         <div className="flex items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-3">
             <input
@@ -227,11 +257,42 @@ export function Composer({
               Odrzuć
             </Button>
             <Button type="submit" variant="primary" size="md" icon={<Send />} disabled={busy}>
-              {send.isPending ? "Wysyłanie…" : "Wyślij"}
+              Wyślij
             </Button>
           </div>
         </div>
       </form>
     </Dialog>
+  );
+}
+
+/** Zwinięta cytowana wiadomość pod treścią; po rozwinięciu wygląda jak oryginał. */
+function QuotePreview({ html, onEdit, onRemove }: { html: string; onEdit: () => void; onRemove: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section aria-label="Cytowana wiadomość" className="rounded-control border border-border-secondary">
+      <div className="flex flex-wrap items-center gap-1 px-1.5 py-1">
+        <Button
+          size="sm"
+          aria-expanded={open}
+          icon={<ChevronRight className={cn("transition-transform", open && "rotate-90")} />}
+          onClick={() => setOpen((shown) => !shown)}
+          className="mr-auto"
+        >
+          Cytowana wiadomość
+        </Button>
+        <Button size="sm" variant="ghost" icon={<PencilLine />} onClick={onEdit}>
+          Wstaw do treści
+        </Button>
+        <Button size="sm" variant="ghost" icon={<X />} onClick={onRemove}>
+          Usuń cytat
+        </Button>
+      </div>
+      {open ? (
+        <div className="max-h-72 overflow-y-auto border-t border-border-secondary px-3 py-2">
+          <MessageBody html={html} originalColors={false} />
+        </div>
+      ) : null}
+    </section>
   );
 }

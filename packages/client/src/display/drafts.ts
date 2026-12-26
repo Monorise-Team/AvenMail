@@ -1,5 +1,6 @@
 import {
   MAX_ATTACHMENTS_BYTES,
+  MAX_HTML_LENGTH,
   type Attachment,
   type AttachmentRef,
   type DraftRequest,
@@ -9,10 +10,16 @@ import {
   type MessageRef,
   type SendRequest,
 } from "@aven/contracts";
-import { formatAddresses, formatSize, parseAddresses, prefixSubject, quoteForReply } from "./format.js";
+import { forwardHeader, formatAddresses, formatSize, parseAddresses, prefixSubject, quoteForReply } from "./format.js";
+import { htmlToText } from "./rich.js";
 
 /** Plik przy pisanej wiadomości: nowy z urządzenia (`file`) albo z innej wiadomości w skrzynce (`ref`). */
-export type DraftAttachment = { name: string; size: number } & ({ file: Blob } | { ref: AttachmentRef });
+export type DraftAttachment = {
+  name: string;
+  size: number;
+  /** Skąd plik jest naprawdę. Każdy zapis wersji roboczej zmienia `ref`, a miniatura nie może pobierać się od nowa. */
+  origin?: Blob | AttachmentRef;
+} & ({ file: Blob } | { ref: AttachmentRef });
 
 /** Pisana wiadomość; adresy zostają tekstem z pola, dopóki osoba nie wyśle. */
 export interface Draft {
@@ -20,7 +27,10 @@ export interface Draft {
   cc: string;
   bcc: string;
   subject: string;
+  /** Zwykły tekst; nieużywany, gdy wiadomość ma `html`. */
   text: string;
+  /** Treść z formatowaniem, gotowa do wysłania razem z cytatem; zwykły tekst powstaje z niej przy zapisie. */
+  html?: string;
   attachments: DraftAttachment[];
   inReplyTo?: string;
   references?: string[];
@@ -41,7 +51,7 @@ export function replyDraft(message: Message, account: Pick<MailAccount, "email">
     cc: others.map((a) => a.address).join(", "),
     bcc: "",
     subject: prefixSubject("Re", message.subject),
-    text: quoteForReply(message.text, message.from, message.date),
+    text: quoteForReply(message),
     attachments: [],
     inReplyTo: message.messageId ?? undefined,
     references: [...message.references, ...(message.messageId ? [message.messageId] : [])],
@@ -56,6 +66,7 @@ export function draftFromMessage(message: Message, folder: string): Draft {
     bcc: formatAddresses(message.bcc),
     subject: message.subject,
     text: message.text ?? "",
+    html: message.html ?? undefined,
     attachments: listedAttachments(message).map((attachment) => ({
       name: attachmentName(attachment),
       size: attachment.size,
@@ -72,7 +83,7 @@ export function forwardDraft(message: Message, folder: string): Draft {
   return {
     ...emptyDraft,
     subject: prefixSubject("Fwd", message.subject),
-    text: quoteForReply(message.text, message.from, message.date),
+    text: `\n\n${forwardHeader(message)}\n\n${message.text ?? ""}`,
     attachments: listedAttachments(message).map((attachment) => ({
       name: attachmentName(attachment),
       size: attachment.size,
@@ -94,6 +105,15 @@ export function attachmentsProblem(attachments: readonly DraftAttachment[]): str
   return `Załączniki mają razem ${formatSize(size)}, a mogą mieć najwyżej 25 MB.`;
 }
 
+/** Powód, dla którego nie da się zapisać ani wysłać wiadomości o takiej wielkości, albo `null`. */
+export function sizeProblem({ attachments, html = "" }: Pick<Draft, "attachments" | "html">): string | null {
+  if (html.length > MAX_HTML_LENGTH) return "Obrazy w treści są razem za duże. Dodaj je jako pliki.";
+  return attachmentsProblem(attachments);
+}
+
+const contentOf = ({ text, html }: Pick<Draft, "text" | "html">) =>
+  html === undefined ? { text } : { text: htmlToText(html), html };
+
 function sameAttachment(a: DraftAttachment, b: DraftAttachment): boolean {
   if (a === b) return true;
   if ("ref" in a && "ref" in b) {
@@ -109,7 +129,7 @@ export function sameDraft(a: Draft, b: Draft): boolean {
     a.cc === b.cc &&
     a.bcc === b.bcc &&
     a.subject === b.subject &&
-    a.text === b.text &&
+    (a.html ?? a.text) === (b.html ?? b.text) &&
     a.attachments.length === b.attachments.length &&
     a.attachments.every((attachment, index) => sameAttachment(attachment, b.attachments[index]!))
   );
@@ -123,14 +143,15 @@ export function isEmptyDraft(draft: Draft, initial?: Draft): boolean {
     draft.cc.trim() === "" &&
     draft.bcc.trim() === "" &&
     draft.subject.trim() === "" &&
-    draft.text.trim() === "" &&
+    contentOf(draft).text.trim() === "" &&
+    !/<img\s/i.test(draft.html ?? "") &&
     draft.attachments.length === 0
   );
 }
 
-/** Wersja robocza do zapisu: niedokończone adresy pomija, a sprawdza tylko łączny rozmiar plików. */
+/** Wersja robocza do zapisu: niedokończone adresy pomija, a sprawdza tylko wielkość wiadomości. */
 export function draftToSave(draft: Draft): { input: DraftRequest; files: Blob[] } | { problem: string } {
-  const tooLarge = attachmentsProblem(draft.attachments);
+  const tooLarge = sizeProblem(draft);
   if (tooLarge) return { problem: tooLarge };
   return {
     input: {
@@ -138,7 +159,7 @@ export function draftToSave(draft: Draft): { input: DraftRequest; files: Blob[] 
       cc: parseAddresses(draft.cc).addresses,
       bcc: parseAddresses(draft.bcc).addresses,
       subject: draft.subject,
-      text: draft.text,
+      ...contentOf(draft),
       inReplyTo: draft.inReplyTo,
       references: draft.references,
       attachments: draft.attachments.flatMap((attachment) => ("ref" in attachment ? [attachment.ref] : [])),
@@ -164,6 +185,7 @@ export function afterSave(current: Draft, savedSnapshot: Draft, result: DraftRes
     mapped.set(attachment, {
       name: stored.filename ?? attachment.name,
       size: stored.size,
+      origin: attachment.origin ?? ("file" in attachment ? attachment.file : attachment.ref),
       ref: { folder: result.folder, uid: result.uid, id: stored.id },
     });
   });
@@ -182,7 +204,7 @@ export function draftToSend(draft: Draft): { input: SendRequest; files: Blob[] }
   const invalid = [...to.invalid, ...cc.invalid, ...bcc.invalid];
   if (invalid.length) return { problem: `Niepoprawny adres: ${invalid.join(", ")}` };
   if (!to.addresses.length) return { problem: "Podaj co najmniej jednego odbiorcę" };
-  const tooLarge = attachmentsProblem(draft.attachments);
+  const tooLarge = sizeProblem(draft);
   if (tooLarge) return { problem: tooLarge };
   return {
     input: {
@@ -190,7 +212,7 @@ export function draftToSend(draft: Draft): { input: SendRequest; files: Blob[] }
       cc: cc.addresses,
       bcc: bcc.addresses,
       subject: draft.subject,
-      text: draft.text,
+      ...contentOf(draft),
       inReplyTo: draft.inReplyTo,
       references: draft.references,
       attachments: draft.attachments.flatMap((attachment) => ("ref" in attachment ? [attachment.ref] : [])),
