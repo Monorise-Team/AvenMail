@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppState as PhoneState, Platform } from "react-native";
 import { client, coreClient, describeError, isUpdateRequired, personLine } from "./api";
 import { AppStateContext, type AppState } from "./app-state";
+import { clearFiles } from "./files";
 import type { RootStackParams } from "./navigation";
 import { AddAccount } from "./screens/AddAccount";
 import { Compose } from "./screens/Compose";
@@ -48,10 +49,19 @@ export interface SignedInProps {
   onUpdateRequired: () => void;
 }
 
-/** Aplikacja po zalogowaniu. Pobrana poczta żyje w `QueryClient` tej osoby i znika razem z nim przy wylogowaniu. */
+/**
+ * Aplikacja po zalogowaniu. Pobrana poczta żyje w `QueryClient` tej osoby i znika razem z nim przy wylogowaniu, tak jak
+ * kopie otwartych załączników. Start usuwa kopie, które zostały po zamknięciu aplikacji.
+ */
 export function SignedIn({ onUpdateRequired, ...props }: SignedInProps) {
   const [queryClient] = useState(() => createQueryClient(onUpdateRequired));
-  useEffect(() => () => queryClient.clear(), [queryClient]);
+  useEffect(() => {
+    clearFiles();
+    return () => {
+      queryClient.clear();
+      clearFiles();
+    };
+  }, [queryClient]);
 
   // Po powrocie do aplikacji odświeżamy to, co się zestarzało, tak jak przeglądarka po powrocie do karty
   useEffect(() => {

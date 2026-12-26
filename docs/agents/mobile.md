@@ -14,6 +14,7 @@ AvenMail na telefonie to ta sama poczta co w przeglądarce i na komputerze. Przy
 | `src/App.tsx`               | wybór ekranu: aktualizacja, wczytywanie, logowanie albo aplikacja; motyw i tryb zapamiętane w telefonie                                |
 | `src/SignedIn.tsx`          | dostęp do AvenMail, pamięć poczty tej osoby (`QueryClient`), wspólny stan (`useAppState()`) i stos ekranów (React Navigation)          |
 | `src/queries.ts`            | skrzynki, foldery, lista i wiadomość z TanStack Query (klucze i czasy jak w przeglądarce) oraz zmiany: flagi, przeniesienie, usunięcie |
+| `src/files.ts`              | podgląd załącznika, wybór plików i zdjęć oraz usuwanie ich kopii z telefonu                                                            |
 | `src/message-html.ts`       | czyszczenie HTML wiadomości i decyzja, co zrobić z dotkniętym adresem                                                                  |
 | `src/parts/HtmlMessage.tsx` | odizolowany widok strony z treścią HTML                                                                                                |
 | `src/parts/`                | wiersze folderów i list, pola formularzy, pasek działań, przełączanie skrzynek                                                         |
@@ -23,16 +24,19 @@ AvenMail na telefonie to ta sama poczta co w przeglądarce i na komputerze. Przy
 
 - **Wiadomości:** lista otwartego folderu, starsze doczytują się przy przewijaniu, pociągnięcie odświeża. „Napisz” w nagłówku.
 - **Foldery:** odpowiednik paska bocznego: skrzynka z przełącznikiem i foldery z licznikami.
-- **Wiadomość:** gwiazdka, nieprzeczytane, odpowiedź, odpowiedź wszystkim, przekazanie, przeniesienie i usunięcie. Usunięcie na stałe (z Kosza albo bez Kosza) wymaga potwierdzenia.
-- **Pisanie:** zwykły tekst; szkiców nie zapisujemy, więc wyjście w połowie pisania wymaga potwierdzenia.
+- **Wiadomość:** gwiazdka, nieprzeczytane, odpowiedź, odpowiedź wszystkim, przekazanie, przeniesienie i usunięcie. Dotknięty załącznik otwiera się w podglądzie iPhone'a albo w aplikacji, którą wskaże Android. Usunięcie na stałe (z Kosza albo bez Kosza) wymaga potwierdzenia.
+- **Pisanie:** zwykły tekst, pliki, zdjęcia z galerii i z aparatu, razem do 25 MB; szkiców nie zapisujemy, więc wyjście w połowie pisania wymaga potwierdzenia.
 - **Dodawanie skrzynki:** te same podpowiedzi serwerów co w przeglądarce (`detectProvider`, `guessServers`).
 - **Ustawienia:** wygląd, skrzynki, konto z wersją aplikacji i wylogowanie.
 
-Poza zakresem, tak jak w przeglądarce: pobieranie i dodawanie załączników, szukanie, wersje robocze i odłączanie skrzynki. Powiadomień push o nowej poczcie nie ma, bo serwer nie czyta skrzynek w tle.
+Poza zakresem, tak jak w przeglądarce: szukanie, wersje robocze i odłączanie skrzynki. Powiadomień push o nowej poczcie nie ma, bo serwer nie czyta skrzynek w tle.
 
 ## Zasady
 
 - **Poczta tylko w pamięci aplikacji (ADR-0124).** Nie zapisuj w telefonie wiadomości, folderów ani adresów, nie dodawaj zapisu `QueryClient` na dysk i nie wypisuj ich w logach. Zapisujemy wyłącznie token odświeżania (w sejfie systemu) i wybrany wygląd. Wylogowanie usuwa resztę.
+- **Pliki idą tylko przez `src/files.ts`.** Podgląd telefonu czyta z dysku, więc otwarty załącznik ma kopię w pamięci podręcznej aplikacji do następnego otwarcia, startu albo wylogowania (`clearFiles`). Wybrane pliki trzymamy w pamięci, a kopie po bibliotekach Expo usuwamy zaraz po odczycie. Nowa biblioteka, która zostawia pliki, wymaga dopisania jej folderu do `PICKED`.
+- **Zdjęcia zapisujemy od nowa** jako JPEG do 2048 px: iPhone robi HEIC, którego wiele komputerów nie otworzy, a oryginał zdradza miejsce zrobienia. Kto chce wysłać oryginał, dodaje go przez „Pliki”.
+- **Formularz z plikiem** składa Expo, a nie React Native: `{ uri }` w nim nie działa, tylko obiekt z `name`, `type` i `bytes()`.
 - **HTML wiadomości ma cztery osłony** i żadnej nie wolno zdjąć:
   1. `cleanMessageHtml` przepisuje wiadomość od nowa i przepuszcza tylko znane znaczniki, atrybuty i adresy. DOMPurify z przeglądarki potrzebuje DOM, którego React Native nie ma.
   2. Strona z `messagePage` (`@aven/client/display`) ma CSP `default-src 'none'`.
@@ -48,7 +52,7 @@ Poza zakresem, tak jak w przeglądarce: pobieranie i dodawanie załączników, s
 
 Na nowym telefonie Jan wybiera „Zaloguj kodem QR” i skanuje kod z komputera, na którym ma już otwarte konto Monorise (ADR-0126). Hasła nie wpisuje: na komputerze podaje numer z telefonu, a na telefonie wybiera „Kontynuuj”. Skaner i sprawdzenie kodu są w `@monorise-team/mobile/scanner` i `@monorise-team/auth/app`.
 
-- iPhone pyta o aparat dopiero po stuknięciu przycisku. Android nie pyta, bo skanuje aplikacja Google (`blockedPermissions` w `app.config.ts`).
+- iPhone pyta o aparat dopiero po stuknięciu przycisku. Android przy skanowaniu nie pyta, bo skanuje aplikacja Google; o zgodę prosi dopiero „Zrób zdjęcie”. Napis przy zgodzie musi być ten sam w `expo-camera` i `expo-image-picker` (`app.config.ts`).
 - W symulatorze iPhone'a przycisk jest, ale skaner się nie otworzy. Na emulatorze Androida bez usług Google przycisku nie ma. Skanowanie sprawdzaj na prawdziwym telefonie.
 
 ## Praca nad aplikacją

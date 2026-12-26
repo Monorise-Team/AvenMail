@@ -1,14 +1,39 @@
 import type { SendRequest } from "@aven/contracts";
-import { draftToSend, type Draft } from "@aven/client/display";
-import { Button, Card, Screen, ScreenHeader, TextField, useMobileTheme } from "@monorise-team/mobile/ui";
+import { attachmentsProblem, draftToSend, type Draft } from "@aven/client/display";
+import {
+  Button,
+  Card,
+  IconButton,
+  OptionItem,
+  Screen,
+  ScreenHeader,
+  Sheet,
+  TextField,
+  useMobileTheme,
+} from "@monorise-team/mobile/ui";
 import { usePreventRemove } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useMutation } from "@tanstack/react-query";
+import Camera from "lucide-react-native/icons/camera";
+import File from "lucide-react-native/icons/file";
+import Image from "lucide-react-native/icons/image";
+import Paperclip from "lucide-react-native/icons/paperclip";
 import Send from "lucide-react-native/icons/send";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
-import { Alert, KeyboardAvoidingView, StyleSheet, View, type TextInput, type TextInputProps } from "react-native";
+import {
+  Alert,
+  Keyboard,
+  KeyboardAvoidingView,
+  Linking,
+  StyleSheet,
+  View,
+  type TextInput,
+  type TextInputProps,
+} from "react-native";
 import { client, describeError } from "../api";
+import { makePhoto, pickFiles, pickPhotos, tooLargeMessage, type PickedFiles } from "../files";
 import type { RootStackParams } from "../navigation";
+import { AttachmentChip, AttachmentRow } from "../parts/AttachmentChip";
 import { HeaderField } from "../parts/FormField";
 import { ListBanner } from "../parts/ListStatus";
 import { useAccounts, useRefreshLists } from "../queries";
@@ -21,12 +46,22 @@ const ADDRESS_INPUT: TextInputProps = {
 };
 
 const isChanged = (value: Draft, draft: Draft): boolean =>
-  value.to !== draft.to || value.cc !== draft.cc || value.subject !== draft.subject || value.text !== draft.text;
+  value.to !== draft.to ||
+  value.cc !== draft.cc ||
+  value.subject !== draft.subject ||
+  value.text !== draft.text ||
+  value.attachments !== draft.attachments;
+
+const SOURCES = [
+  { icon: File, label: "Pliki", pick: pickFiles },
+  { icon: Image, label: "Zdjęcia", pick: pickPhotos },
+  { icon: Camera, label: "Zrób zdjęcie", pick: makePhoto },
+];
 
 /** Nowa wiadomość, odpowiedź albo przekazanie dalej; zwykły tekst, jak w przeglądarce. */
 export function Compose({ route, navigation }: NativeStackScreenProps<RootStackParams, "Compose">) {
   const { accountId, draft } = route.params;
-  const { gap } = useMobileTheme();
+  const { gap, colors } = useMobileTheme();
   const account = useAccounts().data?.find((item) => item.id === accountId);
   const refreshLists = useRefreshLists();
   const body = useRef<ComponentRef<typeof TextInput>>(null);
@@ -41,6 +76,28 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
   const { isPending: sending, isSuccess: sent } = send;
 
   const change = (next: Partial<Draft>) => setValue((current) => ({ ...current, ...next }));
+
+  // Systemowe okno wyboru otwiera się nad arkuszem, który znika dopiero po nim: iPhone nie pokaże go nad zamykanym
+  const [choosing, setChoosing] = useState(false);
+  const add = useMutation({
+    mutationFn: (pick: () => Promise<PickedFiles | null>) => pick(),
+    onSuccess: (picked) => {
+      if (!picked) {
+        Alert.alert("AvenMail nie ma dostępu do aparatu", "Zgodę możesz włączyć w ustawieniach telefonu.", [
+          { text: "Anuluj", style: "cancel" },
+          { text: "Otwórz ustawienia", onPress: () => void Linking.openSettings() },
+        ]);
+        return;
+      }
+      if (picked.attachments.length) {
+        setValue((current) => ({ ...current, attachments: [...current.attachments, ...picked.attachments] }));
+      }
+      setProblem(picked.tooLarge.length ? tooLargeMessage(picked.tooLarge) : null);
+    },
+    onError: () => setProblem("Nie udało się odczytać pliku. Spróbuj wybrać go jeszcze raz."),
+    onSettled: () => setChoosing(false),
+  });
+
   const submit = () => {
     const ready = draftToSend(value);
     if ("problem" in ready) {
@@ -54,7 +111,7 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
   // Szkiców nie zapisujemy, więc wyjście w połowie pisania wymaga potwierdzenia
   usePreventRemove(!sent && (sending || isChanged(value, draft)), ({ data }) => {
     if (sending) return;
-    Alert.alert("Odrzucić wiadomość?", "Napisany tekst zniknie.", [
+    Alert.alert("Odrzucić wiadomość?", "Napisany tekst i dodane pliki znikną.", [
       { text: "Pisz dalej", style: "cancel" },
       { text: "Odrzuć", style: "destructive", onPress: () => navigation.dispatch(data.action) },
     ]);
@@ -63,7 +120,7 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
     if (sent) navigation.goBack();
   }, [sent, navigation]);
 
-  const error = problem ?? (send.error ? describeError(send.error) : null);
+  const error = problem ?? attachmentsProblem(value.attachments) ?? (send.error ? describeError(send.error) : null);
   const from = account ? (account.displayName ? `${account.displayName} <${account.email}>` : account.email) : null;
   return (
     <Screen>
@@ -75,6 +132,15 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
             subtitle={from ? `Od: ${from}` : undefined}
             onBack={() => navigation.goBack()}
           >
+            <IconButton
+              icon={Paperclip}
+              label="Dodaj załącznik"
+              disabled={sending}
+              onPress={() => {
+                Keyboard.dismiss();
+                setChoosing(true);
+              }}
+            />
             <View style={styles.send}>
               <Button size="sm" icon={Send} label={sending ? "Wysyłanie…" : "Wyślij"} busy={sending} onPress={submit} />
             </View>
@@ -111,6 +177,22 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
                 value={value.subject}
                 onChangeText={(subject) => change({ subject })}
               />
+              {value.attachments.length > 0 ? (
+                <AttachmentRow>
+                  {value.attachments.map((attachment, index) => (
+                    <AttachmentChip
+                      key={`${index}-${attachment.name}`}
+                      name={attachment.name}
+                      size={attachment.size}
+                      disabled={sending}
+                      onRemove={() => {
+                        setProblem(null);
+                        change({ attachments: value.attachments.filter((item) => item !== attachment) });
+                      }}
+                    />
+                  ))}
+                </AttachmentRow>
+              ) : null}
               <TextField
                 ref={body}
                 label="Treść"
@@ -132,6 +214,23 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
           </Card>
         </View>
       </KeyboardAvoidingView>
+      <Sheet
+        open={choosing}
+        title="Dodaj załącznik"
+        onClose={() => {
+          if (!add.isPending) setChoosing(false);
+        }}
+      >
+        {SOURCES.map(({ icon: Icon, label, pick }) => (
+          <OptionItem
+            key={label}
+            label={label}
+            leading={<Icon size={20} color={colors.textSecondary} />}
+            disabled={add.isPending}
+            onPress={() => add.mutate(pick)}
+          />
+        ))}
+      </Sheet>
     </Screen>
   );
 }
