@@ -37,7 +37,7 @@ import { useAppState } from "../app-state";
 import type { RootStackParams } from "../navigation";
 import { useOutbox } from "../outbox";
 import { FieldLabel, FormField } from "../parts/FormField";
-import { removeAccountQueries, useAccounts } from "../queries";
+import { removeAccountQueries, useAccount, useAccounts } from "../queries";
 
 const FORMATTED_SIGNATURE_NOTICE = "Ten podpis ma formatowanie. Zmienisz go w przeglądarce albo na komputerze.";
 
@@ -61,6 +61,7 @@ export function Mailbox({ navigation, route }: NativeStackScreenProps<RootStackP
   const outbox = useOutbox();
   const queryClient = useQueryClient();
   const account = useAccounts().data?.find((item) => item.id === accountId);
+  const isOpen = useAccount()?.id === accountId;
 
   const initialDisplayName = account?.displayName ?? "";
   const initialSignatureHtml = account?.signature ?? "";
@@ -97,10 +98,14 @@ export function Mailbox({ navigation, route }: NativeStackScreenProps<RootStackP
 
   const disconnect = useMutation({
     mutationFn: () => client.accounts.remove(accountId),
-    onSuccess: async () => {
+    onSuccess: () => {
+      // Najpierw lista skrzynek, żeby otwarte pod spodem ekrany nie pytały o pocztę odłączonej
+      queryClient.setQueryData<MailAccount[]>(["accounts"], (accounts) =>
+        accounts?.filter((item) => item.id !== accountId),
+      );
+      if (isOpen) openAccount(null);
       removeAccountQueries(queryClient, accountId);
-      await queryClient.refetchQueries({ queryKey: ["accounts"] });
-      openAccount(null);
+      void queryClient.invalidateQueries({ queryKey: ["accounts"] });
       toast({ tone: "success", title: MAILBOX_DISCONNECTED_TOAST });
       setLeaving("top");
     },
