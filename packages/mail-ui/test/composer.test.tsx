@@ -10,7 +10,7 @@ import { Composer } from "../src/components/Composer.js";
 import { MailContext } from "../src/lib/context.js";
 import type { OutgoingMessage } from "../src/lib/outbox.js";
 import { changePreferences } from "../src/lib/preferences.js";
-import { richDraft, richForward, richReply } from "../src/lib/rich-drafts.js";
+import { richDraft, richForward, richNew, richReply } from "../src/lib/rich-drafts.js";
 import { editorOf, writeContent } from "./editor.js";
 
 const newsletter: Message = {
@@ -36,6 +36,8 @@ const newsletter: Message = {
   text: "Cena: 100 zł",
   attachments: [],
 };
+
+const JAN = { email: "jan@acme.test", signature: null };
 
 const onSend = vi.fn<(message: OutgoingMessage) => void>();
 
@@ -124,8 +126,28 @@ describe("treść z formatowaniem", () => {
   });
 });
 
+describe("podpis skrzynki", () => {
+  const signed = {
+    ...JAN,
+    signature: '<p><strong>Jan</strong></p><p>Acme<img src="https://zle.test/a.png"><script>alert(1)</script></p>',
+  };
+
+  it("jest pod pustym miejscem na treść, bez skryptów i obrazów z internetu", async () => {
+    const text = open(richNew(signed, { to: "anna@acme.test", text: "Dzień dobry" }));
+    expect(editorOf(text).getHTML()).toBe("<p>Dzień dobry</p><p></p><p><strong>Jan</strong></p><p>Acme</p>");
+    expect(await sentHtml()).not.toMatch(/zle\.test|alert/);
+  });
+
+  it("w odpowiedzi stoi nad cytatem, a pisanie zaczyna się nad nim", () => {
+    const text = open(richReply(newsletter, signed, false));
+    expect(screen.getByRole("region", { name: "Cytowana wiadomość" })).toBeInTheDocument();
+    act(() => void editorOf(text).commands.insertContent("Biorę dwie"));
+    expect(editorOf(text).getHTML()).toBe("<p>Biorę dwie</p><p></p><p><strong>Jan</strong></p><p>Acme</p>");
+  });
+});
+
 describe("cytat pod treścią", () => {
-  const reply = richReply(newsletter, { email: "jan@acme.test" }, false);
+  const reply = richReply(newsletter, JAN, false);
 
   it("wychodzi z wyglądem oryginału, a po ponownym otwarciu nadal jest osobno", async () => {
     const text = open(reply);
@@ -160,10 +182,10 @@ describe("cytat pod treścią", () => {
   it("przekazanie dalej ma dane oryginału, a obrazy za duże na treść idą jako pliki", () => {
     const picture = `<img alt="Plan" src="data:image/png;base64,${"A".repeat(3_100_000)}">`;
     const inline = { id: "2", filename: "plan.png", contentType: "image/png", size: 9, inline: true };
-    const small = richForward({ ...newsletter, attachments: [inline] }, "INBOX");
+    const small = richForward({ ...newsletter, attachments: [inline] }, "INBOX", JAN);
     expect(small.html).toMatch(/Marta.*Oferta.*<table bgcolor="#ffeecc">/s);
     expect(small.attachments).toEqual([]);
-    const large = richForward({ ...newsletter, html: picture, attachments: [inline] }, "INBOX");
+    const large = richForward({ ...newsletter, html: picture, attachments: [inline] }, "INBOX", JAN);
     expect(large.html).toContain("Plan");
     expect(large.html).not.toContain("data:image");
     expect(large.attachments).toEqual([{ name: "plan.png", size: 9, ref: { folder: "INBOX", uid: 7, id: "2" } }]);

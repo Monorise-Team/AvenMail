@@ -38,13 +38,23 @@ export interface RichEditorOptions {
   label: string;
   placeholder?: string;
   autoFocus?: "start" | "end" | false;
+  /** `false` nie wpuszcza do treści obrazów, także wklejonych razem z tekstem. */
+  images?: boolean;
   /** Obraz ze schowka trafia do treści; bez tego edytor oddaje go dalej, np. do załączników. */
   onImages?: (images: File[]) => void;
   onChange: (html: string) => void;
 }
 
 /** Edytor treści wiadomości i podpisu; pokazuje go `RichText`. */
-export function useRichEditor({ content, label, placeholder, autoFocus, onImages, onChange }: RichEditorOptions) {
+export function useRichEditor({
+  content,
+  label,
+  placeholder,
+  autoFocus,
+  images = true,
+  onImages,
+  onChange,
+}: RichEditorOptions) {
   return useEditor({
     immediatelyRender: true,
     injectCSS: false,
@@ -55,7 +65,7 @@ export function useRichEditor({ content, label, placeholder, autoFocus, onImages
         heading: { levels: [1, 2, 3] },
         link: { openOnClick: false, defaultProtocol: "https", HTMLAttributes: { target: null, rel: null } },
       }),
-      EmbeddedImage.configure({ inline: true, allowBase64: true }),
+      ...(images ? [EmbeddedImage.configure({ inline: true, allowBase64: true })] : []),
       Placeholder.configure({ placeholder: placeholder ?? "" }),
     ],
     editorProps: {

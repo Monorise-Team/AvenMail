@@ -1,6 +1,6 @@
 "use client";
 
-import { errorMessage, readerDate } from "@aven/client/display";
+import { editorText, errorMessage, readerDate } from "@aven/client/display";
 import type { MailAccount } from "@aven/contracts";
 import {
   AppearanceControls,
@@ -13,7 +13,7 @@ import {
   Skeleton,
 } from "@monorise-team/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Inbox, Mail, Palette, Plus, RefreshCw, ShieldAlert, Unplug } from "lucide-react";
+import { Inbox, Mail, Palette, PencilLine, Plus, RefreshCw, ShieldAlert, Unplug } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useAccounts } from "../lib/accounts.js";
 import { useMailClient } from "../lib/context.js";
@@ -26,6 +26,7 @@ import {
   type SettingsSection,
 } from "../lib/views.js";
 import { MailboxCard, MailboxDetail } from "./MailboxCard.js";
+import { MailboxDialog } from "./MailboxDialog.js";
 
 const SECTION_ICONS: Record<SettingsSection, ReactNode> = {
   appearance: <Palette aria-hidden />,
@@ -63,15 +64,18 @@ export function SettingsView({
   );
 }
 
-/** Skrzynki osoby: ustawienia połączeń, dodawanie i odłączanie. Haseł serwer nigdy nie oddaje. */
+/** Skrzynki osoby: ustawienia połączeń, podpis, dodawanie i odłączanie. Haseł serwer nigdy nie oddaje. */
 export function MailboxSettings({
   userName,
   canManage,
+  canSend,
   onAdd,
   onRemoved,
 }: {
   userName: string;
   canManage: boolean;
+  /** Nazwę nadawcy i podpis zmienia każdy, kto może pisać wiadomości. */
+  canSend: boolean;
   onAdd: () => void;
   onRemoved: (id: string) => void;
 }) {
@@ -79,11 +83,12 @@ export function MailboxSettings({
   const queryClient = useQueryClient();
   const accounts = useAccounts();
   const [asked, setAsked] = useState<MailAccount | null>(null);
+  const [edited, setEdited] = useState<MailAccount | null>(null);
   const remove = useMutation({
     mutationFn: (id: string) => client.accounts.remove(id),
     onSuccess: async (_, id) => {
       onRemoved(id);
-      for (const key of ["folders", "messages", "message", "attachment"])
+      for (const key of ["folders", "messages", "message", "attachment", "contacts"])
         queryClient.removeQueries({ queryKey: [key, id] });
       await queryClient.invalidateQueries({ queryKey: ["accounts"] });
     },
@@ -139,26 +144,46 @@ export function MailboxSettings({
                 imap={account.imap}
                 smtp={account.smtp}
                 action={
-                  canManage ? (
-                    <Button
-                      variant="secondary"
-                      icon={<Unplug aria-hidden />}
-                      aria-label={`Odłącz ${account.email}`}
-                      disabled={remove.isPending}
-                      onClick={() => setAsked(account)}
-                    >
-                      {remove.isPending && remove.variables === account.id ? "Odłączanie…" : "Odłącz"}
-                    </Button>
-                  ) : undefined
+                  <div className="flex flex-wrap gap-2">
+                    {canSend ? (
+                      <Button
+                        variant="secondary"
+                        icon={<PencilLine aria-hidden />}
+                        aria-label={`Edytuj nazwę i podpis ${account.email}`}
+                        onClick={() => setEdited(account)}
+                      >
+                        Edytuj
+                      </Button>
+                    ) : null}
+                    {canManage ? (
+                      <Button
+                        variant="secondary"
+                        icon={<Unplug aria-hidden />}
+                        aria-label={`Odłącz ${account.email}`}
+                        disabled={remove.isPending}
+                        onClick={() => setAsked(account)}
+                      >
+                        {remove.isPending && remove.variables === account.id ? "Odłączanie…" : "Odłącz"}
+                      </Button>
+                    ) : null}
+                  </div>
                 }
               >
                 {account.username ? <MailboxDetail label="Login">{account.username}</MailboxDetail> : null}
                 <MailboxDetail label="Podłączona">{readerDate(account.createdAt)}</MailboxDetail>
+                <MailboxDetail label="Podpis">
+                  {account.signature ? (
+                    <span className="line-clamp-3 whitespace-pre-line">{editorText(account.signature)}</span>
+                  ) : (
+                    "Brak"
+                  )}
+                </MailboxDetail>
               </MailboxCard>
             ))}
           </ul>
         </>
       )}
+      {edited ? <MailboxDialog account={edited} onClose={() => setEdited(null)} /> : null}
       <ConfirmDialog
         open={asked !== null}
         onOpenChange={(open) => (open ? undefined : setAsked(null))}

@@ -129,6 +129,12 @@ function serialize(nodes: DocumentFragment): string {
   return holder.innerHTML;
 }
 
+const SIGNATURE_TAGS = "p br strong em u s a h1 h2 h3 ul ol li blockquote pre code hr".split(" ");
+
+/** Podpis z serwera: tylko to, co umie edytor podpisu, bez obrazów, stylów i skryptów. */
+export const cleanSignature = (html: string): string =>
+  DOMPurify.sanitize(html, { ALLOWED_TAGS: SIGNATURE_TAGS, ALLOWED_ATTR: ["href", "start"], ALLOW_DATA_ATTR: false });
+
 /**
  * HTML wiadomości do ramki bez skryptów: DOMPurify usuwa skrypty i obsługę zdarzeń, a polityka CSP w ramce
  * blokuje zewnętrzne zasoby. Obrazy z internetu (często piksele śledzące) ładują się dopiero po zgodzie.
