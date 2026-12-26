@@ -17,7 +17,7 @@ Każda chroniona trasa poza `GET /api/v1/me` i `GET /api/v1/me/capabilities` wym
 
 - Lista skrzynek (`GET /api/v1/accounts`): dostęp do produktu i co najmniej jedno uprawnienie z zestawu `avenmail.*`.
 - Dodawanie, testowanie i usuwanie skrzynek (`POST /api/v1/accounts`, `POST /api/v1/accounts/test`, `DELETE /api/v1/accounts/{id}`): `avenmail.mailboxes.manage`.
-- Foldery i operacje na wiadomościach (`GET /folders`, `GET /messages`, `POST /messages/search`, `GET/PATCH/DELETE /messages/{uid}`, `POST /messages/{uid}/move`) i pobranie załącznika: `avenmail.mail.read`.
+- Foldery i operacje na wiadomościach (`GET /folders`, `GET /messages`, `POST /messages/search`, `GET/PATCH/DELETE /messages/{uid}`, `POST /messages/{uid}/move`, `POST /messages/batch`) i pobranie załącznika: `avenmail.mail.read`.
 - Wysyłka wiadomości (`POST /api/v1/accounts/{id}/send`): `avenmail.mail.send`, a z plikami ze skrzynki albo z `draft` także `avenmail.mail.read`.
 - Wersje robocze (`POST /api/v1/accounts/{id}/drafts`, `DELETE /api/v1/accounts/{id}/drafts/{uid}`): `avenmail.mail.send`; zapis z plikami ze skrzynki albo z `replaces` oraz usuwanie wymagają także `avenmail.mail.read`. Obie trasy są zamknięte w trybie wsparcia.
 - Każda operacja na zapisanej skrzynce dodatkowo działa w transakcji `withUser` (RLS ogranicza odczyt wyłącznie do właściciela skrzynki w jego firmie). Gdy operacja na podłączonej skrzynce zwróci `MAIL_AUTH_FAILED`, pomocnik `withConnectedMailbox` zleca best-effort powiadomienie `avenmail.alerts` w Core.
@@ -65,10 +65,18 @@ Trasy logowania BFF (poza `/api/v1`, bez koperty JSON): `GET /api/auth/sign-in`,
 | `PATCH /api/v1/accounts/{id}/messages/{uid}`                          | `user`           | `avenmail.mail.read`                        | Aktualizacja flag `seen` i `flagged` wiadomości w folderze (`?folder=...`).                                                                  |
 | `DELETE /api/v1/accounts/{id}/messages/{uid}`                         | `user`           | `avenmail.mail.read`                        | Przeniesienie wiadomości do kosza albo trwałe usunięcie z kosza (`?folder=...`).                                                             |
 | `POST /api/v1/accounts/{id}/messages/{uid}/move`                      | `user`           | `avenmail.mail.read`                        | Przeniesienie wiadomości do docelowego folderu IMAP (`?folder=...`, `{ to }`).                                                               |
+| `POST /api/v1/accounts/{id}/messages/batch`                           | `user`           | `avenmail.mail.read`                        | Jedno działanie na najwyżej 200 wiadomościach z folderu: znaczniki, przeniesienie, archiwum albo usunięcie.                                  |
 | `GET /api/v1/accounts/{id}/messages/{uid}/attachments/{attachmentId}` | `user`           | `avenmail.mail.read`                        | Plik z wiadomości do pobrania, bez koperty JSON (`?folder=...`).                                                                             |
 | `POST /api/v1/accounts/{id}/drafts`                                   | `user`           | `avenmail.mail.send`                        | Zapis wersji roboczej w folderze wersji roboczych IMAP (limit 600/h na osobę; `replaces` i `attachments` wymagają też `avenmail.mail.read`). |
 | `DELETE /api/v1/accounts/{id}/drafts/{uid}`                           | `user`           | `avenmail.mail.send` + `avenmail.mail.read` | Trwałe usunięcie jednej wersji roboczej (`?folder=...`), wyłącznie gdy leży w folderze wersji roboczych i ma flagę `\Draft`.                 |
 | `POST /api/v1/accounts/{id}/send`                                     | `user`           | `avenmail.mail.send`                        | Wysłanie wiadomości przez SMTP, zapis kopii w folderze Wysłane (gdy serwer nie robi tego sam) i usunięcie `draft`.                           |
+
+### Wiele wiadomości naraz
+
+- `POST /messages/batch` (`changeMessages` w `packages/mail-engine`) robi wszystko w jednym połączeniu i jednym poleceniu IMAP. Trasy dla jednej wiadomości używają tej samej funkcji.
+- Archiwum to folder z rolą `archive`, w Gmailu „Cała poczta”, a gdy skrzynka nie ma żadnego, serwer zakłada `Archive`.
+- `moved.uids` to numery wiadomości w nowym folderze, potrzebne do „Cofnij”. Lista jest pusta, gdy serwer poczty ich nie podaje (bez `UIDPLUS`), i wtedy nie pokazujemy „Cofnij”.
+- Serwer poczty układa folder według dodania. Każdą stronę listy sortujemy więc według daty, żeby cofnięta wiadomość wróciła na swoje miejsce. Uszkodzoną datę nadawcy zastępuje data przyjęcia przez serwer.
 
 ### Wersje robocze
 

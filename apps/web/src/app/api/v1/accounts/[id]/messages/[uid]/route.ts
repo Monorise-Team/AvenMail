@@ -1,5 +1,5 @@
 import { AVENMAIL_PERMISSIONS, FlagsRequest } from "@aven/contracts";
-import { deleteMessage, getMessage, setFlags } from "@aven/mail-engine";
+import { changeMessages, getMessage } from "@aven/mail-engine";
 import { z } from "zod";
 import { readJson, route } from "@/server/api";
 import { requireUser } from "@/server/auth";
@@ -29,8 +29,10 @@ export const PATCH = route<Params>(async ({ request, params }) => {
   const user = await requireUser(request);
   await assertPermission(user, AVENMAIL_PERMISSIONS.keys["mail.read"]);
   const flags = FlagsRequest.parse(await readJson(request));
-  const messageTarget = target(request.nextUrl, params);
-  await withConnectedMailbox(user, params.id, (mailbox) => setFlags(mailbox, policy(), { ...messageTarget, ...flags }));
+  const { folder, uid } = target(request.nextUrl, params);
+  await withConnectedMailbox(user, params.id, (mailbox) =>
+    changeMessages(mailbox, policy(), { folder, uids: [uid], action: { type: "flags", ...flags } }),
+  );
   return null;
 });
 
@@ -38,6 +40,9 @@ export const PATCH = route<Params>(async ({ request, params }) => {
 export const DELETE = route<Params>(async ({ request, params }) => {
   const user = await requireUser(request);
   await assertPermission(user, AVENMAIL_PERMISSIONS.keys["mail.read"]);
-  const messageTarget = target(request.nextUrl, params);
-  return withConnectedMailbox(user, params.id, (mailbox) => deleteMessage(mailbox, policy(), messageTarget));
+  const { folder, uid } = target(request.nextUrl, params);
+  const { permanently } = await withConnectedMailbox(user, params.id, (mailbox) =>
+    changeMessages(mailbox, policy(), { folder, uids: [uid], action: { type: "delete" } }),
+  );
+  return { permanently };
 });
