@@ -20,6 +20,9 @@ if (!appIcon) throw new Error("Brak ikony aplikacji AvenMail w @monorise-team/ui
 const nodeRequire = require as unknown as { resolve: (id: string) => string };
 const brandFile = (path: string): string => nodeRequire.resolve(`@monorise-team/ui/icons/${path}`);
 
+/** Ten sam napis dla skanera i zdjęć, bo iPhone ma jedną zgodę na aparat. */
+const cameraPermission = "AvenMail używa aparatu do zdjęć w wiadomościach i do zeskanowania kodu QR przy logowaniu.";
+
 const config: ExpoConfig = {
   name: "AvenMail",
   slug: "avenmail",
@@ -36,20 +39,20 @@ const config: ExpoConfig = {
   plugins: [
     // Przezroczysty pasek systemu na dole Androida, z przyciskami w kolorze pasującym do trybu
     ["expo-navigation-bar", { enforceContrast: false }],
-    // Aparat tylko do skanera przy logowaniu kodem QR (ADR-0126); mikrofonu aplikacja nie używa
+    // Aparat do zdjęć w wiadomościach i skanera przy logowaniu kodem QR (ADR-0126); mikrofonu aplikacja nie używa
+    ["expo-camera", { cameraPermission, microphonePermission: false, recordAudioAndroid: false }],
+    // Galerię pokazuje system, więc aplikacja widzi tylko wybrane zdjęcia
     [
-      "expo-camera",
+      "expo-image-picker",
       {
-        cameraPermission: "AvenMail używa aparatu tylko do zeskanowania kodu QR przy logowaniu.",
+        cameraPermission,
         microphonePermission: false,
-        recordAudioAndroid: false,
+        photosPermission: "AvenMail widzi tylko zdjęcia, które wybierzesz do wysłania.",
       },
     ],
   ],
   android: {
     package: "studio.monorise.avenmail",
-    // Kod QR skanuje aplikacja Google, więc nasza nie prosi o aparat
-    blockedPermissions: ["android.permission.CAMERA"],
     versionCode: build,
     adaptiveIcon: {
       foregroundImage: brandFile(appIcon.png.foreground),

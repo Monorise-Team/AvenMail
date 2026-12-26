@@ -4,6 +4,7 @@ import * as accountById from "@/app/api/v1/accounts/[id]/route";
 import * as accountFolders from "@/app/api/v1/accounts/[id]/folders/route";
 import * as accountMessages from "@/app/api/v1/accounts/[id]/messages/route";
 import * as accountMessageByUid from "@/app/api/v1/accounts/[id]/messages/[uid]/route";
+import * as accountAttachment from "@/app/api/v1/accounts/[id]/messages/[uid]/attachments/[attachmentId]/route";
 import * as accountMessageMove from "@/app/api/v1/accounts/[id]/messages/[uid]/move/route";
 import * as accountSend from "@/app/api/v1/accounts/[id]/send/route";
 import * as accounts from "@/app/api/v1/accounts/route";
@@ -55,6 +56,7 @@ export const ROUTE_HANDLERS: Readonly<Record<string, AnyNextRouteHandler>> = {
   "GET /api/v1/accounts/{id}/messages/{uid}": adapt(accountMessageByUid.GET),
   "PATCH /api/v1/accounts/{id}/messages/{uid}": adapt(accountMessageByUid.PATCH),
   "DELETE /api/v1/accounts/{id}/messages/{uid}": adapt(accountMessageByUid.DELETE),
+  "GET /api/v1/accounts/{id}/messages/{uid}/attachments/{attachmentId}": adapt(accountAttachment.GET),
   "POST /api/v1/accounts/{id}/messages/{uid}/move": adapt(accountMessageMove.POST),
   "POST /api/v1/accounts/{id}/send": adapt(accountSend.POST),
 };

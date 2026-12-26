@@ -20,6 +20,7 @@ export const ERROR_CODES = [
   "PRODUCT_ACCESS_REQUIRED",
   "NOT_FOUND",
   "VALIDATION_FAILED",
+  "PAYLOAD_TOO_LARGE",
   "CONFLICT",
   "RATE_LIMITED",
   "CLIENT_VERSION_UNSUPPORTED",
@@ -230,13 +231,33 @@ export const MessagePage = z.object({
 });
 export type MessagePage = z.infer<typeof MessagePage>;
 
+/** Razem tyle mogą mieć pliki jednej wysyłanej wiadomości; większych nie przyjmuje większość serwerów poczty. */
+export const MAX_ATTACHMENTS_BYTES = 25 * 1024 * 1024;
+const MAX_ATTACHMENTS = 100;
+
+/** Numer części wiadomości z plikiem, taki jak w IMAP: `2` albo `2.1`. */
+export const AttachmentId = z
+  .string()
+  .max(100)
+  .regex(/^\d+(\.\d+)*$/, "Niepoprawny numer załącznika");
+
 export const Attachment = z.object({
+  id: AttachmentId,
   filename: z.string().nullable(),
   contentType: z.string(),
   size: z.number().int(),
+  /** Obraz, który widać w treści HTML, więc aplikacja nie pokazuje go drugi raz na liście plików. */
   inline: z.boolean(),
 });
 export type Attachment = z.infer<typeof Attachment>;
+
+/** Załącznik wiadomości, która już jest w skrzynce. */
+export const AttachmentRef = z.object({
+  folder: z.string().min(1).max(1000),
+  uid: z.number().int().positive(),
+  id: AttachmentId,
+});
+export type AttachmentRef = z.infer<typeof AttachmentRef>;
 
 export const Message = MessageSummary.extend({
   cc: z.array(Address),
@@ -281,8 +302,16 @@ export const SendRequest = z.object({
   text: z.string().max(1_000_000),
   inReplyTo: z.string().max(998).optional(),
   references: z.array(z.string().max(998)).max(100).optional(),
+  /** Załączniki z innych wiadomości skrzynki, np. przy przekazaniu dalej; serwer bierze je sam. */
+  attachments: z.array(AttachmentRef).max(MAX_ATTACHMENTS).default([]),
 });
 export type SendRequest = z.input<typeof SendRequest>;
+
+/** Wiadomość z nowymi plikami jako `multipart/form-data`: JSON z `SendRequest` i pliki. */
+export const SendForm = z.object({
+  message: SendRequest,
+  files: z.array(z.file()).max(MAX_ATTACHMENTS),
+});
 
 export const SendResult = z.object({
   messageId: z.string(),

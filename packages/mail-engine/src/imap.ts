@@ -1,9 +1,9 @@
 import type { Address, Attachment, Folder, FolderRole, Message, MessagePage, MessageSummary } from "@aven/contracts";
 import { ImapFlow, type FetchMessageObject, type ListResponse, type MessageStructureObject } from "imapflow";
-import { simpleParser, type AddressObject, type ParsedMail } from "mailparser";
+import { simpleParser, type AddressObject, type Attachment as ParsedAttachment, type ParsedMail } from "mailparser";
 import { MailError, toMailError } from "./errors.js";
 import { resolveMailHost, type HostPolicy } from "./hosts.js";
-import type { MailboxConfig } from "./types.js";
+import type { AttachmentContent, MailboxConfig } from "./types.js";
 
 const TIMEOUT_MS = 20_000;
 /** Ile bajtów źródła pobrać na podgląd wiadomości w liście. */
@@ -198,19 +198,34 @@ function parsedAddresses(value: AddressObject | AddressObject[] | undefined): Ad
   );
 }
 
-/** Obrazy z załączników (cid:) zamienione na data: URI, żeby HTML pokazał je bez dostępu do serwera. */
-function inlineImages(html: string, parsed: ParsedMail): string {
+/**
+ * Obrazy z załączników (cid:) zamienione na data: URI, żeby HTML pokazał je bez dostępu do serwera. `shown` to
+ * załączniki, które naprawdę widać w treści; reszta zostaje na liście plików (np. PDF z Apple Mail ma `inline`).
+ * Limit liczy każde użycie obrazu, bo jeden plik wstawiony tysiąc razy dałby ogromną treść.
+ */
+function inlineImages({ html, attachments }: ParsedMail): { html: string | null; shown: Set<ParsedAttachment> } {
+  const shown = new Set<ParsedAttachment>();
+  if (typeof html !== "string") return { html: null, shown };
+  const images = new Map(
+    attachments.flatMap((item) => (item.cid && item.contentType.startsWith("image/") ? [[item.cid, item]] : [])),
+  );
   let budget = INLINE_IMAGES_LIMIT;
-  let result = html;
-  for (const attachment of parsed.attachments) {
-    if (!attachment.cid || !attachment.contentType.startsWith("image/")) continue;
-    if (attachment.size > budget) continue;
-    budget -= attachment.size;
-    const uri = `data:${attachment.contentType};base64,${attachment.content.toString("base64")}`;
-    result = result.split(`cid:${attachment.cid}`).join(uri);
-  }
-  return result;
+  const result = html.replace(/\bcid:([^'"\s)]{1,256})/g, (link, cid: string) => {
+    const image = images.get(cid);
+    if (!image || image.size > budget) return link;
+    budget -= image.size;
+    shown.add(image);
+    return `data:${image.contentType};base64,${image.content.toString("base64")}`;
+  });
+  return { html: result, shown };
 }
+
+/** Numer części z plikiem; wiadomość, która cała jest plikiem, ma jedną część. */
+const attachmentId = (attachment: ParsedAttachment): string => attachment.partId ?? "1";
+
+/** Wiadomość dołączona do wiadomości zwykle nie ma nazwy pliku, a bez końcówki `.eml` trudno ją otworzyć. */
+const attachmentFilename = ({ filename, contentType }: ParsedAttachment): string | null =>
+  filename ?? (contentType === "message/rfc822" ? "wiadomość.eml" : null);
 
 /** Cała wiadomość: treść HTML i tekst, adresy, lista załączników (bez ich zawartości). */
 export async function getMessage(
@@ -227,18 +242,20 @@ export async function getMessage(
         { uid: true },
       );
       if (!message || !message.source) throw new MailError("NOT_FOUND", `Nie ma wiadomości ${uid} w ${folder}`);
-      const parsed = await simpleParser(message.source);
+      const parsed = await simpleParser(message.source, { keepCidLinks: true });
       const summary = await toSummary({ ...message, source: undefined });
       const references = Array.isArray(parsed.references)
         ? parsed.references
         : parsed.references
           ? [parsed.references]
           : [];
+      const { html, shown } = inlineImages(parsed);
       const attachments: Attachment[] = parsed.attachments.map((attachment) => ({
-        filename: attachment.filename ?? null,
+        id: attachmentId(attachment),
+        filename: attachmentFilename(attachment),
         contentType: attachment.contentType,
         size: attachment.size,
-        inline: attachment.contentDisposition === "inline" || Boolean(attachment.cid && attachment.related),
+        inline: shown.has(attachment),
       }));
       const text = parsed.text?.trim() ? parsed.text : null;
       return {
@@ -250,10 +267,34 @@ export async function getMessage(
         replyTo: parsedAddresses(parsed.replyTo),
         inReplyTo: parsed.inReplyTo ?? null,
         references,
-        html: typeof parsed.html === "string" ? inlineImages(parsed.html, parsed) : null,
+        html,
         text,
         attachments,
       };
+    } finally {
+      lock.release();
+    }
+  });
+}
+
+/** Pliki z wiadomości w kolejności `ids`; brak któregoś to `NOT_FOUND`. */
+export async function getAttachments(
+  config: MailboxConfig,
+  policy: HostPolicy,
+  { folder, uid, ids }: { folder: string; uid: number; ids: readonly string[] },
+): Promise<AttachmentContent[]> {
+  return withImap(config, policy, async (client) => {
+    const lock = await client.getMailboxLock(folder, { readOnly: true });
+    try {
+      const message = await client.fetchOne(String(uid), { uid: true, source: true }, { uid: true });
+      if (!message || !message.source) throw new MailError("NOT_FOUND", `Nie ma wiadomości ${uid} w ${folder}`);
+      const { attachments } = await simpleParser(message.source, { keepCidLinks: true });
+      return ids.map((id) => {
+        const attachment = attachments.find((item) => attachmentId(item) === id);
+        if (!attachment) throw new MailError("NOT_FOUND", `Wiadomość ${uid} nie ma załącznika ${id}`);
+        const { contentType, content } = attachment;
+        return { filename: attachmentFilename(attachment), contentType, content };
+      });
     } finally {
       lock.release();
     }

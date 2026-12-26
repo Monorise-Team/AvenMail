@@ -54,6 +54,15 @@ function respond(request: NextRequest, status: number, body: unknown, headers: R
   return NextResponse.json(body, { status, headers: responseHeaders });
 }
 
+/** Odpowiedź spoza koperty JSON (plik) z tymi samymi nagłówkami co reszta API. */
+function respondWithFile(request: NextRequest, file: Response): NextResponse {
+  const response = new NextResponse(file.body, file);
+  for (const [name, value] of Object.entries({ "Cache-Control": "no-store", ...corsHeaders(request) })) {
+    response.headers.set(name, value);
+  }
+  return response;
+}
+
 /** Odmowa logowania; w trybie wsparcia (ADR-0119) operator widzi jej powód. */
 export function authFailure(error: AuthError): ApiFailure {
   if (error.code === "UNAUTHENTICATED") {
@@ -120,7 +129,7 @@ export interface Context<P> {
 }
 
 /**
- * Obsługa trasy API: identyfikator żądania, odpowiedź `{ data, meta, error }` (albo `204`), zamiana błędów
+ * Obsługa trasy API: identyfikator żądania, odpowiedź `{ data, meta, error }` (albo `204` lub plik), zamiana błędów
  * na kody, ochrona przed CSRF dla ciasteczka sesji, blokada za starej aplikacji na telefon i nagłówki CORS dla
  * aplikacji na komputer.
  */
@@ -140,9 +149,11 @@ export function route<P = Record<string, never>>(
       assertClientVersion(request);
       const data = await fn({ request, params: await context.params, requestId: id, cookies });
       const response =
-        status === 204
-          ? respond(request, 204, null)
-          : respond(request, status, { data: data ?? null, meta: { requestId: id }, error: null });
+        data instanceof Response
+          ? respondWithFile(request, data)
+          : status === 204
+            ? respond(request, 204, null)
+            : respond(request, status, { data: data ?? null, meta: { requestId: id }, error: null });
       for (const apply of pending) apply(response);
       return response;
     } catch (error) {

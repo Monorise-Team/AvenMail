@@ -10,6 +10,7 @@ const MESSAGES: Record<string, string> = {
   NOT_FOUND: "Nie znaleziono. Mogło zostać usunięte na innym urządzeniu.",
   VALIDATION_FAILED: "Sprawdź wpisane dane.",
   CONFLICT: "Operacja jest w konflikcie z bieżącym stanem danych.",
+  PAYLOAD_TOO_LARGE: "Załączniki są za duże. Razem mogą mieć najwyżej 25 MB.",
   RATE_LIMITED: "Za dużo prób. Spróbuj ponownie za kilka minut.",
   CLIENT_VERSION_UNSUPPORTED: "Ta wersja aplikacji jest za stara. Zaktualizuj AvenMail, aby dalej korzystać.",
   MAIL_AUTH_FAILED:

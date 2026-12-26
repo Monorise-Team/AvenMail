@@ -38,6 +38,9 @@ export class ApiError extends Error {
   }
 }
 
+const noConnection = () =>
+  new ApiError(0, { code: "INTERNAL_ERROR", message: "Brak połączenia z serwerem AvenMail", details: [] });
+
 export interface ClientOptions {
   /** Adres serwera, np. `https://aven.monorise.studio`; pusty w przeglądarce (ten sam adres). */
   baseUrl?: string;
@@ -51,24 +54,30 @@ export interface ClientOptions {
 export type AvenClient = ReturnType<typeof createClient>;
 
 export function createClient({ baseUrl = "", getToken, mobileVersion, fetch: fetchImpl = fetch }: ClientOptions = {}) {
-  async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const headers: Record<string, string> = { Accept: "application/json" };
-    if (body !== undefined) headers["Content-Type"] = "application/json";
+  /** Odpowiedź serwera; brak połączenia to `ApiError` ze statusem 0. */
+  async function call(method: string, path: string, accept: string, body?: unknown): Promise<Response> {
+    const form = typeof FormData !== "undefined" && body instanceof FormData ? body : null;
+    const headers: Record<string, string> = { Accept: accept };
+    // Przy plikach `Content-Type` z granicą części dopisuje samo `fetch`
+    if (body !== undefined && !form) headers["Content-Type"] = "application/json";
     if (mobileVersion) headers[CLIENT_VERSION_HEADER] = `${MOBILE_CLIENT_ID}/${mobileVersion}`;
-    let response: Response;
     try {
       // Aplikacja mogła właśnie odświeżać token, a nieudane odświeżenie to dla osoby też brak połączenia
       const token = getToken ? await getToken() : null;
       if (token) headers.Authorization = `Bearer ${token}`;
-      response = await fetchImpl(`${baseUrl}${API_PREFIX}${path}`, {
+      return await fetchImpl(`${baseUrl}${API_PREFIX}${path}`, {
         method,
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: form ?? (body === undefined ? undefined : JSON.stringify(body)),
         credentials: getToken ? "omit" : "same-origin",
       });
     } catch {
-      throw new ApiError(0, { code: "INTERNAL_ERROR", message: "Brak połączenia z serwerem AvenMail", details: [] });
+      throw noConnection();
     }
+  }
+
+  /** Dane z koperty `{ data, meta, error }`. */
+  async function unwrap<T>(response: Response): Promise<T> {
     const payload = (await response.json().catch(() => null)) as ApiResponse<T> | null;
     if (!response.ok || !payload || payload.error) {
       throw new ApiError(
@@ -78,6 +87,9 @@ export function createClient({ baseUrl = "", getToken, mobileVersion, fetch: fet
     }
     return payload.data as T;
   }
+
+  const request = async <T>(method: string, path: string, body?: unknown): Promise<T> =>
+    unwrap<T>(await call(method, path, "application/json", body));
 
   const account = (id: string) => `/accounts/${encodeURIComponent(id)}`;
   const message = (id: string, folder: string, uid: number) =>
@@ -127,12 +139,29 @@ export function createClient({ baseUrl = "", getToken, mobileVersion, fetch: fet
         request<null>("POST", `${account(id)}/messages/${uid}/move?folder=${encodeURIComponent(folder)}`, { to }),
       remove: (id: string, folder: string, uid: number) =>
         request<{ permanently: boolean }>("DELETE", message(id, folder, uid)),
-      send: (id: string, input: SendRequest) => request<SendResult>("POST", `${account(id)}/send`, input),
+      /** Zawartość pliku z wiadomości; `attachmentId` to `Attachment.id`. */
+      attachment: async (id: string, folder: string, uid: number, attachmentId: string): Promise<ArrayBuffer> => {
+        const path = `${account(id)}/messages/${uid}/attachments/${encodeURIComponent(attachmentId)}`;
+        const response = await call("GET", `${path}?folder=${encodeURIComponent(folder)}`, "*/*");
+        if (!response.ok) return unwrap<never>(response);
+        return response.arrayBuffer().catch(() => {
+          throw noConnection();
+        });
+      },
+      /** Wysyła wiadomość; `files` to nowe pliki z urządzenia, a pliki ze skrzynki są w `input.attachments`. */
+      send: (id: string, input: SendRequest, files: readonly Blob[] = []) => {
+        if (!files.length) return request<SendResult>("POST", `${account(id)}/send`, input);
+        const form = new FormData();
+        form.append("message", JSON.stringify(input));
+        for (const file of files) form.append("files", file);
+        return request<SendResult>("POST", `${account(id)}/send`, form);
+      },
     },
   };
 }
 
 export type {
+  Attachment,
   Capabilities,
   Folder,
   MailAccount,

@@ -1,6 +1,6 @@
 "use client";
 
-import { displayName, formatAddresses, formatSize, readerDate, splitLinks } from "@aven/client/display";
+import { displayName, formatAddresses, listedAttachments, readerDate, splitLinks } from "@aven/client/display";
 import type { Message } from "@aven/contracts";
 import {
   Avatar,
@@ -14,19 +14,10 @@ import {
   Toolbar,
   Tooltip,
 } from "@monorise-team/ui";
-import {
-  ArrowLeft,
-  Forward,
-  Image as ImageIcon,
-  MailOpen,
-  Paperclip,
-  Reply,
-  ReplyAll,
-  Star,
-  Trash2,
-} from "lucide-react";
+import { ArrowLeft, Forward, Image as ImageIcon, MailOpen, Reply, ReplyAll, Star, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { hasRemoteImages, messageDocument } from "../lib/html.js";
+import { MessageAttachments } from "./Attachments.js";
 
 export interface ReaderActions {
   /** Zamyka wiadomość; w wąskim oknie to powrót do listy. */
@@ -44,7 +35,7 @@ function HtmlBody({ html }: { html: string }) {
   const [remoteImages, setRemoteImages] = useState(false);
   const doc = useMemo(() => messageDocument(html, { remoteImages }), [html, remoteImages]);
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2">
+    <div className="flex flex-[1_0_auto] flex-col gap-2">
       {!remoteImages && hasRemoteImages(html) ? (
         <div className="mr-card mr-strong flex items-center justify-between gap-3 px-3 py-2 text-xs text-text-secondary">
           <span>Obrazy z internetu są ukryte, żeby nadawca nie wiedział, że otwierasz wiadomość.</span>
@@ -66,12 +57,16 @@ function HtmlBody({ html }: { html: string }) {
 /** Karta wiadomości. W wąskim oknie zajmuje miejsce listy, więc bez otwartej wiadomości (`open`) znika. */
 export function Reader({
   open,
+  accountId,
+  folder,
   message,
   loading,
   error,
   actions,
 }: {
   open: boolean;
+  accountId: string;
+  folder: string;
   message: Message | undefined;
   loading: boolean;
   error: string | null;
@@ -125,7 +120,7 @@ export function Reader({
     );
   }
 
-  const attachments = message.attachments.filter((attachment) => !attachment.inline);
+  const attachments = listedAttachments(message);
   return (
     <Card surface="reading" className="flex min-w-0 flex-1 flex-col">
       <CardHeader className="justify-between">
@@ -207,18 +202,13 @@ export function Reader({
           </div>
         )}
         {attachments.length ? (
-          <ul className="flex flex-wrap gap-2" aria-label="Załączniki">
-            {attachments.map((attachment, index) => (
-              <li
-                key={`${attachment.filename}-${index}`}
-                className="mr-card mr-strong flex items-center gap-2 px-3 py-2 text-sm"
-              >
-                <Paperclip className="size-4 text-text-tertiary" aria-hidden />
-                <span className="max-w-56 truncate">{attachment.filename ?? "załącznik"}</span>
-                <span className="text-xs text-text-tertiary">{formatSize(attachment.size)}</span>
-              </li>
-            ))}
-          </ul>
+          <MessageAttachments
+            key={message.uid}
+            accountId={accountId}
+            folder={folder}
+            uid={message.uid}
+            attachments={attachments}
+          />
         ) : null}
       </article>
     </Card>

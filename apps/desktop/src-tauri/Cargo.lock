@@ -229,6 +229,7 @@ name = "avenmail"
 version = "0.0.0"
 dependencies = [
  "keyring",
+ "percent-encoding",
  "serde",
  "serde_json",
  "tauri",

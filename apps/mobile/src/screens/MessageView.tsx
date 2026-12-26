@@ -1,12 +1,13 @@
-import type { Message } from "@aven/client";
+import { ApiError, type Attachment, type Message } from "@aven/client";
 import {
+  attachmentName,
   canSendMail,
   displayName,
   emptyDraft,
   folderLabel,
   formatAddresses,
-  formatSize,
   forwardDraft,
+  listedAttachments,
   readerDate,
   replyDraft,
   splitLinks,
@@ -29,17 +30,19 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import FolderInput from "lucide-react-native/icons/folder-input";
 import Forward from "lucide-react-native/icons/forward";
 import MailOpen from "lucide-react-native/icons/mail-open";
-import Paperclip from "lucide-react-native/icons/paperclip";
 import Reply from "lucide-react-native/icons/reply";
 import ReplyAll from "lucide-react-native/icons/reply-all";
 import Star from "lucide-react-native/icons/star";
 import Trash2 from "lucide-react-native/icons/trash-2";
+import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Linking, ScrollView, StyleSheet, View } from "react-native";
 import { describeError } from "../api";
 import { useAppState } from "../app-state";
-import type { RootStackParams } from "../navigation";
+import { openAttachment } from "../files";
+import type { MessageRef, RootStackParams } from "../navigation";
 import { ActionBar, type Action } from "../parts/ActionBar";
+import { AttachmentChip, AttachmentRow } from "../parts/AttachmentChip";
 import { FolderIcon } from "../parts/FolderIcon";
 import { HtmlMessage } from "../parts/HtmlMessage";
 import { ListBanner, ListSkeleton } from "../parts/ListStatus";
@@ -86,37 +89,34 @@ function MessageHead({ message }: { message: Message }) {
   );
 }
 
-/** Nazwy i rozmiary załączników; samych plików, jak w przeglądarce, na razie nie pobieramy. */
-function Attachments({ message }: { message: Message }) {
-  const { colors, radius } = useMobileTheme();
-  const attachments = message.attachments.filter((attachment) => !attachment.inline);
+/** Załączniki; dotknięcie pobiera plik i pokazuje go w podglądzie telefonu. */
+function Attachments({ message, messageRef }: { message: Message; messageRef: MessageRef }) {
+  const { mutate, isPending, variables } = useMutation({
+    mutationFn: (attachment: Attachment) => openAttachment(messageRef, attachment),
+    onSuccess: (result) => {
+      if (result === "no-app") Alert.alert("Nie ma czym otworzyć pliku", "Zainstaluj aplikację, która go obsługuje.");
+    },
+    onError: (error) =>
+      Alert.alert(
+        "Nie udało się otworzyć załącznika",
+        error instanceof ApiError ? describeError(error) : "Sprawdź, czy w telefonie jest wolne miejsce.",
+      ),
+  });
+  const attachments = listedAttachments(message);
   if (attachments.length === 0) return null;
   return (
-    <ScrollView
-      horizontal
-      style={styles.attachments}
-      contentContainerStyle={styles.attachmentList}
-      showsHorizontalScrollIndicator={false}
-      role="list"
-      aria-label="Załączniki"
-    >
-      {attachments.map((attachment, index) => (
-        <View
-          key={`${attachment.filename}-${index}`}
-          accessible
-          style={[
-            styles.attachment,
-            { borderRadius: radius.row, borderColor: colors.border, backgroundColor: colors.control },
-          ]}
-        >
-          <Paperclip size={16} color={colors.textMuted} />
-          <AppText variant="secondary" numberOfLines={1} style={styles.attachmentName}>
-            {attachment.filename ?? "załącznik"}
-          </AppText>
-          <AppText variant="muted">{formatSize(attachment.size)}</AppText>
-        </View>
+    <AttachmentRow inset={8}>
+      {attachments.map((attachment) => (
+        <AttachmentChip
+          key={attachment.id}
+          name={attachmentName(attachment)}
+          size={attachment.size}
+          busy={isPending && variables.id === attachment.id}
+          disabled={isPending}
+          onOpen={() => mutate(attachment)}
+        />
       ))}
-    </ScrollView>
+    </AttachmentRow>
   );
 }
 
@@ -143,7 +143,13 @@ function TextMessage({ text }: { text: string }) {
   );
 }
 
-function MessageContent({ message, onWriteTo }: { message: Message; onWriteTo?: (address: string) => void }) {
+interface MessageContentProps {
+  message: Message;
+  messageRef: MessageRef;
+  onWriteTo?: (address: string) => void;
+}
+
+function MessageContent({ message, messageRef, onWriteTo }: MessageContentProps) {
   if (message.html) {
     // Strona z treścią przewija się sama, więc długi temat i lista odbiorców nie mogą zabrać jej całego ekranu
     return (
@@ -152,7 +158,7 @@ function MessageContent({ message, onWriteTo }: { message: Message; onWriteTo?: 
           <MessageHead message={message} />
         </ScrollView>
         <HtmlMessage html={message.html} onWriteTo={onWriteTo} />
-        <Attachments message={message} />
+        <Attachments message={message} messageRef={messageRef} />
       </>
     );
   }
@@ -168,7 +174,7 @@ function MessageContent({ message, onWriteTo }: { message: Message; onWriteTo?: 
           </AppText>
         )}
       </ScrollView>
-      <Attachments message={message} />
+      <Attachments message={message} messageRef={messageRef} />
     </>
   );
 }
@@ -231,7 +237,7 @@ export function MessageView({ route, navigation }: NativeStackScreenProps<RootSt
                   icon: Forward,
                   label: "Przekaż",
                   description: "Przekaż dalej",
-                  onPress: () => write(forwardDraft(message)),
+                  onPress: () => write(forwardDraft(message, ref.folder)),
                 },
               ]
             : []),
@@ -269,7 +275,11 @@ export function MessageView({ route, navigation }: NativeStackScreenProps<RootSt
         <Card fill>
           {problem ? <ListBanner tone="danger" message={describeError(problem)} /> : null}
           {message ? (
-            <MessageContent message={message} onWriteTo={canSend ? (to) => write({ ...emptyDraft, to }) : undefined} />
+            <MessageContent
+              message={message}
+              messageRef={ref}
+              onWriteTo={canSend ? (to) => write({ ...emptyDraft, to }) : undefined}
+            />
           ) : error ? (
             <EmptyState icon={MailOpen} title="Nie udało się otworzyć wiadomości" description={describeError(error)} />
           ) : (
@@ -305,15 +315,4 @@ const styles = StyleSheet.create({
   htmlHead: { flexGrow: 0, maxHeight: "50%" },
   text: { paddingHorizontal: 16, paddingBottom: 16, fontSize: 15, lineHeight: 23 },
   link: { fontSize: 15, lineHeight: 23, textDecorationLine: "underline" },
-  attachments: { flexGrow: 0 },
-  attachmentList: { gap: 8, padding: 8, paddingTop: 0 },
-  attachment: {
-    minHeight: 40,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 12,
-    borderWidth: 1,
-  },
-  attachmentName: { maxWidth: 200 },
 });

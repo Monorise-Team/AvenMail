@@ -3,7 +3,7 @@ import nodemailer from "nodemailer";
 import MailComposer from "nodemailer/lib/mail-composer/index.js";
 import { MailError, toMailError } from "./errors.js";
 import { resolveMailHost, type HostPolicy } from "./hosts.js";
-import type { MailboxConfig } from "./types.js";
+import type { AttachmentContent, MailboxConfig } from "./types.js";
 
 const TIMEOUT_MS = 20_000;
 
@@ -50,7 +50,8 @@ const format = (address: Address) =>
 export async function sendMessage(
   config: MailboxConfig,
   policy: HostPolicy,
-  request: SendRequest & { cc: Address[]; bcc: Address[]; subject: string },
+  request: Omit<SendRequest, "attachments"> & { cc: Address[]; bcc: Address[]; subject: string },
+  attachments: readonly AttachmentContent[] = [],
 ): Promise<{ messageId: string; raw: Buffer }> {
   const from = { name: config.displayName || "", address: config.email };
   const composer = new MailComposer({
@@ -61,6 +62,12 @@ export async function sendMessage(
     text: request.text,
     inReplyTo: request.inReplyTo,
     references: request.references,
+    attachments: attachments.map(({ filename, contentType, content }) => ({
+      // Bez nazwy biblioteka nada własną, np. `attachment-1.pdf`
+      filename: filename ?? undefined,
+      contentType,
+      content,
+    })),
   });
   const mail = composer.compile();
   mail.keepBcc = false;

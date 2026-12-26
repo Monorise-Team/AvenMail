@@ -10,6 +10,7 @@ import { NextRequest } from "next/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as folders from "@/app/api/v1/accounts/[id]/folders/route";
 import * as messages from "@/app/api/v1/accounts/[id]/messages/route";
+import * as attachment from "@/app/api/v1/accounts/[id]/messages/[uid]/attachments/[attachmentId]/route";
 import * as one from "@/app/api/v1/accounts/[id]/messages/[uid]/route";
 import * as mailbox from "@/app/api/v1/accounts/[id]/route";
 import * as send from "@/app/api/v1/accounts/[id]/send/route";
@@ -39,12 +40,13 @@ function call<P>(
   params = {} as P,
 ) {
   const headers: Record<string, string> = { host: "aven.localhost:3000", ...init.headers };
-  if (init.body !== undefined) headers["content-type"] = "application/json";
+  const form = init.body instanceof FormData ? init.body : null;
+  if (init.body !== undefined && !form) headers["content-type"] = "application/json";
   if (init.token) headers.authorization = `Bearer ${init.token}`;
   const request = new NextRequest(`${BASE}${path}`, {
     method: init.method ?? "GET",
     headers,
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    body: form ?? (init.body === undefined ? undefined : JSON.stringify(init.body)),
   });
   return handler(request, { params: Promise.resolve(params) }).then(async (response) => ({
     status: response.status,
@@ -213,6 +215,89 @@ describe.skipIf(!host)("API z prawdziwym serwerem poczty (GreenMail)", () => {
       { id, uid: String(uid) },
     );
     expect(removed.body.data.permanently).toBe(true);
+  });
+
+  it("wysyła plik, pobiera go i przekazuje dalej bez ponownego wysyłania", { timeout: 60_000 }, async () => {
+    const { token } = await signInAsAdmin();
+    const email = `ewa-${randomUUID().slice(0, 6)}@acme.test`;
+    const created = await call(accounts.POST, "/accounts", {
+      method: "POST",
+      token,
+      body: {
+        email,
+        password: "dowolne",
+        imap: { host, port: 3143, security: "none" },
+        smtp: { host, port: 3025, security: "none" },
+      },
+    });
+    const id = created.body.data.id as string;
+    const sendMail = (body: unknown) =>
+      call(send.POST, `/accounts/${id}/send`, { method: "POST", token, body }, { id });
+    const received = async (subject: string) => {
+      for (let i = 0; i < 20; i++) {
+        const page = await call(messages.GET, `/accounts/${id}/messages?folder=INBOX`, { token }, { id });
+        const uid = page.body.data.messages.find((m: { subject: string }) => m.subject === subject)?.uid;
+        if (uid) return uid as number;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      throw new Error(`Nie przyszło: ${subject}`);
+    };
+    const download = async (uid: number, attachmentId: string, headers: Record<string, string> = {}) =>
+      attachment.GET(
+        new NextRequest(`${BASE}/accounts/${id}/messages/${uid}/attachments/${attachmentId}?folder=INBOX`, {
+          headers: { authorization: `Bearer ${token}`, ...headers },
+        }),
+        { params: Promise.resolve({ id, uid: String(uid), attachmentId }) },
+      );
+
+    const page = "<script>alert(1)</script>";
+    const form = new FormData();
+    form.append("message", JSON.stringify({ to: [{ name: null, address: email }], subject: "Pliki", text: "Dwa" }));
+    form.append("files", new File([page], "../Żółty “plan”.html", { type: "text/html" }));
+    form.append("files", new File(["b"], "b.txt", { type: "multipart/mixed; boundary=x" }));
+    expect((await sendMail(form)).status).toBe(200);
+
+    const uid = await received("Pliki");
+    const opened = await call(
+      one.GET,
+      `/accounts/${id}/messages/${uid}?folder=INBOX`,
+      { token },
+      {
+        id,
+        uid: String(uid),
+      },
+    );
+    expect(opened.body.data.attachments).toMatchObject([
+      { id: "2", filename: "Żółty “plan”.html", contentType: "text/html", size: page.length },
+      { id: "3", filename: "b.txt" },
+    ]);
+
+    // Cudzy HTML tylko do pobrania; aplikacja na komputer czyta go z innego adresu (CORS)
+    const file = await download(uid, "2", { origin: "tauri://localhost" });
+    expect(await file.text()).toBe(page);
+    expect(Object.fromEntries(file.headers)).toMatchObject({
+      "content-type": "text/html",
+      "content-disposition": `attachment; filename="___ty _plan_.html"; filename*=UTF-8''${encodeURIComponent("Żółty “plan”.html")}`,
+      "content-security-policy": "default-src 'none'; sandbox",
+      "x-content-type-options": "nosniff",
+      "cache-control": "no-store",
+      "access-control-allow-origin": "tauri://localhost",
+    });
+    expect((await download(uid, "7")).status).toBe(404);
+    expect((await download(uid, "..")).status).toBe(422);
+
+    const to = [{ name: null, address: email }];
+    const attachments = [{ folder: "INBOX", uid, id: "3" }];
+    expect((await sendMail({ to, subject: "Dalej", text: "Plik", attachments })).status).toBe(200);
+    expect(await (await download(await received("Dalej"), "2")).text()).toBe("b");
+    expect((await sendMail({ to, subject: "x", text: "", attachments: [{ ...attachments[0], id: "9" }] })).status).toBe(
+      404,
+    );
+
+    const heavy = new FormData();
+    heavy.append("message", JSON.stringify({ to, subject: "Za duże", text: "" }));
+    heavy.append("files", new File([new Uint8Array(26 * 1024 * 1024)], "film.mov"));
+    expect(await sendMail(heavy)).toMatchObject({ status: 413, body: { error: { code: "PAYLOAD_TOO_LARGE" } } });
   });
 
   it("skrzynki Anny nie widzi ani nie usunie Bartek z jej firmy ani nikt z innej firmy", async () => {

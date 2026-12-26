@@ -62,6 +62,44 @@ describe("klient API", () => {
     expect(error).toMatchObject({ code: "MAIL_AUTH_FAILED", status: 422 });
   });
 
+  it("wysyła nowe pliki jako formularz, a bez nich zwykły JSON", async () => {
+    const seen: { url?: string; init?: RequestInit } = {};
+    const answer = { data: { messageId: null, sentCopy: true }, meta: {}, error: null };
+    const client = createClient({ fetch: fakeFetch(200, answer, seen) });
+    const input = { to: [{ name: null, address: "jan@acme.test" }], subject: "Umowa", text: "" };
+    await client.mail.send("acc_1", input, [new File(["%PDF"], "umowa.pdf", { type: "application/pdf" })]);
+    const form = seen.init?.body as FormData;
+    expect(JSON.parse(form.get("message") as string)).toEqual(input);
+    expect(form.getAll("files")).toMatchObject([{ name: "umowa.pdf", type: "application/pdf" }]);
+    // Granicę części zna tylko `fetch`, więc klient nie podaje typu sam
+    expect((seen.init?.headers as Record<string, string>)["Content-Type"]).toBeUndefined();
+
+    await client.mail.send("acc_1", input);
+    expect(JSON.parse(seen.init?.body as string)).toEqual(input);
+  });
+
+  it("pobiera plik z wiadomości, a błąd zamienia na ApiError", async () => {
+    const urls: string[] = [];
+    const file = new Uint8Array([0, 255, 13, 10]);
+    const client = createClient({
+      fetch: (async (url: string) => {
+        urls.push(url);
+        return urls.length === 1
+          ? new Response(file)
+          : Response.json(
+              { data: null, meta: {}, error: { code: "NOT_FOUND", message: "Brak", details: [] } },
+              { status: 404 },
+            );
+      }) as unknown as typeof fetch,
+    });
+    expect(new Uint8Array(await client.mail.attachment("acc_1", "INBOX/Umowy", 7, "2.1"))).toEqual(file);
+    expect(urls[0]).toBe("/api/v1/accounts/acc_1/messages/7/attachments/2.1?folder=INBOX%2FUmowy");
+    await expect(client.mail.attachment("acc_1", "INBOX", 7, "9")).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      status: 404,
+    });
+  });
+
   it("nieudane odświeżenie tokenu w aplikacji to brak połączenia, bez wysyłania żądania", async () => {
     const send = vi.fn<typeof fetch>();
     const client = createClient({ getToken: () => Promise.reject(new Error("offline")), fetch: send });

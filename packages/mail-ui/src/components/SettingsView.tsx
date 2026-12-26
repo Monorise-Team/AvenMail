@@ -36,7 +36,7 @@ export function SettingsView({ hash, mailboxes }: { hash: string; mailboxes?: Re
   const sections = mailboxes === undefined ? [APPEARANCE_SECTION] : [APPEARANCE_SECTION, MAILBOXES_SECTION];
   const section = parseSettingsSection(hash, sections);
   return (
-    <Card surface="reading" className="min-w-0 flex-1 overflow-y-auto">
+    <Card surface="reading" className="relative min-w-0 flex-1 overflow-y-auto">
       <main className="mx-auto flex max-w-4xl flex-col gap-6 p-6">
         <SettingsLayout
           surface="none"

@@ -5,7 +5,12 @@ const nextConfig: NextConfig = {
   output: "standalone",
   // Biblioteki z połączeniami sieciowymi i WebAssembly zostają w node_modules, poza paczką serwera
   serverExternalPackages: ["@electric-sql/pglite", "imapflow", "mailparser", "nodemailer", "postgres"],
-  experimental: { globalNotFound: true },
+  experimental: {
+    globalNotFound: true,
+    // Next.js po cichu ucina żądania przechodzące przez `src/proxy.ts` powyżej tej wielkości (domyślnie 10 MB), a
+    // wiadomość z plikami ma do `SEND_BODY_LIMIT` z `src/server/attachments.ts`
+    proxyClientMaxBodySize: "31mb",
+  },
   poweredByHeader: false,
   async headers() {
     return [

@@ -5,12 +5,20 @@
 //! w przeglądarce systemowej, a przeglądarka wraca na `http://127.0.0.1:<port>/oauth/callback`, gdzie
 //! aplikacja nasłuchuje tylko na czas jednego logowania. W systemowym sejfie trzyma token odświeżania,
 //! a krótkie tokeny dostępu tylko w pamięci okna.
+//!
+//! Pobrany załącznik trafia do folderu „Pobrane” oznaczony jako plik z internetu, więc system ostrzega przed
+//! otwarciem nieznanego programu tak samo jak po pobraniu w przeglądarce.
 
+use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+use tauri::ipc::{InvokeBody, Request};
+use tauri::Manager;
 
 const KEYRING_SERVICE: &str = "studio.monorise.avenmail";
 const KEYRING_ACCOUNT: &str = "monorise-tokens";
@@ -154,6 +162,107 @@ fn tokens_delete() -> Result<(), String> {
     }
 }
 
+/// Zapisuje pobrany załącznik w folderze „Pobrane” i zwraca nazwę, pod którą go zapisał. Treść przychodzi jako
+/// surowe bajty, a nazwa w nagłówku `x-file-name` (kodowanie procentowe).
+#[tauri::command]
+async fn save_download(app: tauri::AppHandle, request: Request<'_>) -> Result<String, String> {
+    let InvokeBody::Raw(content) = request.body() else {
+        return Err("Brak treści pliku".to_string());
+    };
+    let header = request
+        .headers()
+        .get("x-file-name")
+        .map(|value| value.as_bytes())
+        .unwrap_or_default();
+    let name = safe_file_name(&percent_encoding::percent_decode(header).decode_utf8_lossy());
+    let folder = app.path().download_dir().map_err(|e| e.to_string())?;
+    let saved = write_new_file(&folder, &name, content).map_err(|e| e.to_string())?;
+    mark_from_internet(&saved);
+    Ok(saved
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned())
+}
+
+/// Nazwa od nadawcy jako zwykła nazwa pliku na każdym systemie: bez folderów, znaków sterujących i ukrywających
+/// rozszerzenie, znaków zabronionych w Windows, kropki na początku oraz nazw urządzeń (`CON`, `COM1`).
+fn safe_file_name(name: &str) -> String {
+    let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
+    let clean: String = last
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+        .map(|c| if matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') { '_' } else { c })
+        .collect();
+    let clean = clean.trim_matches(|c: char| c == '.' || c.is_whitespace());
+    if clean.is_empty() {
+        return "załącznik".to_string();
+    }
+    let (stem, extension) = split_extension(clean);
+    let device = stem
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_ascii_uppercase();
+    let reserved = matches!(device.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (device.len() == 4
+            && (device.starts_with("COM") || device.starts_with("LPT"))
+            && device.ends_with(|c: char| c.is_ascii_digit()));
+    // Systemy plików mieszczą 255 bajtów; zapas zostaje na „ (12)”
+    let mut end = stem.len().min(200);
+    while !stem.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!(
+        "{}{}{extension}",
+        if reserved { "_" } else { "" },
+        &stem[..end]
+    )
+}
+
+/// Dzieli nazwę na część główną i rozszerzenie z kropką; bardzo długie „rozszerzenie” to część nazwy.
+fn split_extension(name: &str) -> (&str, &str) {
+    match name.rfind('.') {
+        Some(dot) if dot > 0 && name.len() - dot <= 20 => name.split_at(dot),
+        _ => (name, ""),
+    }
+}
+
+/// Zapisuje plik bez nadpisywania: przy zajętej nazwie dopisuje „ (1)”, „ (2)” i tak dalej.
+fn write_new_file(folder: &Path, name: &str, content: &[u8]) -> std::io::Result<PathBuf> {
+    let (stem, extension) = split_extension(name);
+    for number in 0..1000 {
+        let path = folder.join(if number == 0 {
+            name.to_string()
+        } else {
+            format!("{stem} ({number}){extension}")
+        });
+        let mut file: File = match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        };
+        if let Err(e) = file.write_all(content) {
+            drop(file);
+            let _ = std::fs::remove_file(&path);
+            return Err(e);
+        }
+        return Ok(path);
+    }
+    Err(ErrorKind::AlreadyExists.into())
+}
+
+/// Windows: znacznik pliku z internetu, na podstawie którego ostrzega SmartScreen i Office. Na macOS robi to
+/// system (`LSFileQuarantineEnabled` w `Info.plist`), a Linux nie ma takiego znacznika.
+fn mark_from_internet(path: &Path) {
+    if cfg!(windows) {
+        let mut stream = path.as_os_str().to_owned();
+        stream.push(":Zone.Identifier");
+        let _ = std::fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n");
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -164,6 +273,7 @@ pub fn run() {
             oauth_listen,
             oauth_wait,
             oauth_cancel,
+            save_download,
             tokens_get,
             tokens_set,
             tokens_delete
@@ -203,6 +313,41 @@ mod tests {
         let target = wait_for_callback(listener, Duration::from_secs(10), || false).unwrap();
         browser.join().unwrap();
         assert_eq!(target.as_deref(), Some("/oauth/callback?code=k&state=s"));
+    }
+
+    #[test]
+    fn robi_z_nazwy_od_nadawcy_zwykla_nazwe_pliku() {
+        assert_eq!(
+            safe_file_name("Faktura żółta (1).pdf"),
+            "Faktura żółta (1).pdf"
+        );
+        assert_eq!(safe_file_name("../../.ssh/config"), "config");
+        assert_eq!(safe_file_name("C:\\Windows\\plan?.txt"), "plan_.txt");
+        assert_eq!(safe_file_name(".bashrc"), "bashrc");
+        assert_eq!(safe_file_name("faktura\u{202e}fdp.exe\n"), "fakturafdp.exe");
+        assert_eq!(safe_file_name("con.txt"), "_con.txt");
+        assert_eq!(safe_file_name("COM1"), "_COM1");
+        assert_eq!(safe_file_name(" .. "), "załącznik");
+        let long = safe_file_name(&format!("{}.pdf", "ż".repeat(400)));
+        assert!(long.len() <= 204 && long.ends_with("ż.pdf"));
+    }
+
+    #[test]
+    fn zapisuje_obok_istniejacego_pliku() {
+        let folder = std::env::temp_dir().join(format!("avenmail-test-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let names: Vec<PathBuf> = ["raz", "dwa"]
+            .iter()
+            .map(|text| write_new_file(&folder, "umowa.pdf", text.as_bytes()).unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            [folder.join("umowa.pdf"), folder.join("umowa (1).pdf")]
+        );
+        assert_eq!(std::fs::read(&names[0]).unwrap(), b"raz");
+        assert_eq!(std::fs::read(&names[1]).unwrap(), b"dwa");
+        assert!(write_new_file(&folder.join("brak"), "umowa.pdf", b"x").is_err());
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

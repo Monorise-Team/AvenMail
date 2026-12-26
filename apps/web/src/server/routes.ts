@@ -7,6 +7,7 @@
  */
 import {
   API_PREFIX,
+  AttachmentId,
   Capabilities,
   DeleteMessageResult,
   EmptyResult,
@@ -20,6 +21,7 @@ import {
   Message,
   MessagePage,
   MoveRequest,
+  SendForm,
   SendRequest,
   SendResult,
   SupportMailboxesList,
@@ -54,7 +56,7 @@ export const TAGS: readonly TagDefinition[] = [
 ];
 
 export type SuccessStatus = 200 | 201 | 204;
-export type ErrorStatus = 401 | 403 | 404 | 409 | 422 | 426 | 429 | 500 | 502 | 503 | 504;
+export type ErrorStatus = 401 | 403 | 404 | 409 | 413 | 422 | 426 | 429 | 500 | 502 | 503 | 504;
 export type RouteErrors = Partial<Record<ErrorStatus, readonly ErrorCode[]>>;
 
 export interface ParameterDefinition {
@@ -85,7 +87,12 @@ export interface RouteDefinition {
   requestBodySchema?: z.ZodType;
   requestBodyRequired?: boolean;
   requestBodyDescription?: string;
-  /** Nazwa schematu danych w `components/schemas` (brak przy 204). */
+  /** Ta sama treść z plikami, jako `multipart/form-data`. */
+  requestFormSchemaName?: string;
+  requestFormSchema?: z.ZodType;
+  /** Odpowiedzią jest plik, a nie JSON. */
+  fileResponse?: boolean;
+  /** Nazwa schematu danych w `components/schemas` (brak przy 204 i pliku). */
   dataSchemaName?: string;
   dataSchema?: z.ZodType;
   /** Nazwa schematu odpowiedzi w `components/schemas` dla odpowiedzi z kopertą (np. `MeResponse`). */
@@ -499,6 +506,42 @@ export const ROUTES = {
       504: ["MAIL_TIMEOUT"],
     },
   },
+  getAttachment: {
+    method: "GET",
+    path: `${API_PREFIX}/accounts/{id}/messages/{uid}/attachments/{attachmentId}`,
+    operationId: "getAttachment",
+    tag: "Mail",
+    summary: "Pobranie załącznika",
+    description:
+      "Pobiera plik z wiadomości na żądanie z IMAP bez zapisywania go na serwerze. Odpowiedź zawsze ma `Content-Disposition: attachment`. Wymaga uprawnienia `avenmail.mail.read`.",
+    auth: "user",
+    successStatus: 200,
+    envelope: false,
+    parameters: [
+      ACCOUNT_ID_PARAM,
+      MESSAGE_UID_PARAM,
+      {
+        name: "attachmentId",
+        in: "path",
+        required: true,
+        description: "Numer załącznika z pola `attachments[].id` wiadomości.",
+        schema: AttachmentId,
+      },
+      REQUIRED_FOLDER_QUERY_PARAM,
+    ],
+    fileResponse: true,
+    responseDescription: "Plik z wiadomości.",
+    errors: {
+      401: ["UNAUTHENTICATED"],
+      403: ["PRODUCT_ACCESS_REQUIRED", "PERMISSION_DENIED"],
+      404: ["NOT_FOUND"],
+      422: ["VALIDATION_FAILED", "MAIL_AUTH_FAILED", "MAIL_HOST_NOT_ALLOWED"],
+      500: ["INTERNAL_ERROR"],
+      502: ["MAIL_CONNECTION_FAILED"],
+      503: ["INTERNAL_ERROR"],
+      504: ["MAIL_TIMEOUT"],
+    },
+  },
   sendMessage: {
     method: "POST",
     path: `${API_PREFIX}/accounts/{id}/send`,
@@ -506,7 +549,7 @@ export const ROUTES = {
     tag: "Mail",
     summary: "Wysłanie wiadomości e-mail przez SMTP",
     description:
-      "Wysyła wiadomość przez SMTP i dopisuje kopię do folderu Wysłane (gdy serwer nie robi tego sam). Wymaga uprawnienia `avenmail.mail.send`.",
+      "Wysyła wiadomość przez SMTP i dopisuje kopię do folderu Wysłane (gdy serwer nie robi tego sam). Nowe pliki wymagają `multipart/form-data`, a pliki z wiadomości w skrzynce wystarczy wskazać w `attachments`; razem najwyżej 25 MB. Wymaga uprawnienia `avenmail.mail.send`, a przy `attachments` także `avenmail.mail.read`.",
     auth: "user",
     successStatus: 200,
     envelope: true,
@@ -514,7 +557,9 @@ export const ROUTES = {
     requestBodySchemaName: "SendRequest",
     requestBodySchema: SendRequest,
     requestBodyRequired: true,
-    requestBodyDescription: "Odbiorcy, temat i treść wysyłanej wiadomości.",
+    requestBodyDescription: "Odbiorcy, temat, treść i załączniki wysyłanej wiadomości.",
+    requestFormSchemaName: "SendForm",
+    requestFormSchema: SendForm,
     dataSchemaName: "SendResult",
     dataSchema: SendResult,
     responseSchemaName: "SendResponse",
@@ -523,6 +568,7 @@ export const ROUTES = {
       401: ["UNAUTHENTICATED"],
       403: ["PRODUCT_ACCESS_REQUIRED", "PERMISSION_DENIED"],
       404: ["NOT_FOUND"],
+      413: ["PAYLOAD_TOO_LARGE"],
       422: ["VALIDATION_FAILED", "MAIL_AUTH_FAILED", "MAIL_HOST_NOT_ALLOWED", "MAIL_REJECTED"],
       429: ["RATE_LIMITED"],
       500: ["INTERNAL_ERROR"],
