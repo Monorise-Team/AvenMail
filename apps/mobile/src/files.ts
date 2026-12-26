@@ -2,7 +2,7 @@ import { formatSize, previewType, type DraftAttachment, type MailFile } from "@a
 import { MAX_ATTACHMENTS_BYTES } from "@aven/contracts";
 import { getDocumentAsync } from "expo-document-picker";
 import { Directory, File, Paths } from "expo-file-system";
-import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
+import { ImageManipulator, SaveFormat, type ImageManipulatorContext, type ImageRef } from "expo-image-manipulator";
 import {
   launchCameraAsync,
   launchImageLibraryAsync,
@@ -23,6 +23,9 @@ const PICKED = ["DocumentPicker", "ImagePicker", "ImageManipulator"];
 
 /** Dłuższy bok zdjęcia w pikselach; oryginał z telefonu waży kilka razy więcej, a na ekranie wygląda tak samo. */
 const PHOTO_SIDE = 2048;
+/** Krótszy bok miniatury i granica dla bardzo długich obrazów, w pikselach. */
+const THUMBNAIL_SHORT_SIDE = 360;
+const THUMBNAIL_LONG_SIDE = 1600;
 
 function removeFolder(name: string): void {
   const folder = new Directory(Paths.cache, name);
@@ -70,6 +73,62 @@ export function pictureUri(file: MailFile, content: ArrayBuffer): string {
     binary += String.fromCharCode.apply(null, part as unknown as number[]);
   }
   return `data:${previewType(file)};base64,${btoa(binary)}`;
+}
+
+function releaseNative(object: { release?: () => void } | null): void {
+  try {
+    object?.release?.();
+  } catch {
+    // Zwolniony wcześniej albo niepełny obiekt natywny nie powinien zasłonić wyniku
+  }
+}
+
+/** Zmniejszona miniatura zdjęcia w pamięci jako adres `data:` WebP; plik tymczasowy z cache znika od razu. */
+export async function thumbnailUri(file: MailFile, content: ArrayBuffer): Promise<string> {
+  const uri = pictureUri(file, content);
+  let context: ImageManipulatorContext | null = null;
+  let decoded: ImageRef | null = null;
+  let resizeContext: ImageManipulatorContext | null = null;
+  let resized: ImageRef | null = null;
+  let savedUri: string | null = null;
+  try {
+    context = ImageManipulator.manipulate(uri);
+    decoded = await context.renderAsync();
+    const { width, height } = decoded;
+    if (width <= 0 || height <= 0) throw new Error("Nieprawidłowy rozmiar zdjęcia");
+    const scale = Math.min(
+      1,
+      THUMBNAIL_SHORT_SIDE / Math.min(width, height),
+      THUMBNAIL_LONG_SIDE / Math.max(width, height),
+    );
+    let target = decoded;
+    if (scale < 1) {
+      resizeContext = ImageManipulator.manipulate(decoded);
+      resizeContext.resize({
+        width: Math.max(1, Math.round(width * scale)),
+        height: Math.max(1, Math.round(height * scale)),
+      });
+      resized = await resizeContext.renderAsync();
+      target = resized;
+    }
+    const saved = await target.saveAsync({ format: SaveFormat.WEBP, compress: 0.8, base64: true });
+    savedUri = saved.uri;
+    if (!saved.base64) throw new Error("Nie udało się zmniejszyć zdjęcia");
+    return `data:image/webp;base64,${saved.base64}`;
+  } finally {
+    if (savedUri) {
+      try {
+        const temp = new File(savedUri);
+        if (temp.exists) temp.delete();
+      } catch {
+        // Plik w cache zniknie przy kolejnym uruchomieniu albo wylogowaniu (`clearFiles`)
+      }
+    }
+    releaseNative(resized);
+    releaseNative(resizeContext);
+    releaseNative(decoded);
+    releaseNative(context);
+  }
 }
 
 /** Nowe pliki do wiadomości i te, których nie da się wysłać, bo same przekraczają limit. */
