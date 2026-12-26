@@ -5,16 +5,19 @@ import {
   permanentRemovalQuestion,
   removedLabel,
   removesPermanently,
+  rowsByMailbox,
 } from "@aven/client/display";
-import type { BatchAction } from "@aven/contracts";
+import type { BatchAction, Folder } from "@aven/contracts";
 import { useToast } from "@monorise-team/mobile/ui";
 import { Alert } from "react-native";
 import { describeError } from "./api";
-import { useChangeMessages, useFolders } from "./queries";
+import { useAccounts, useChangeMessages, useFoldersOf } from "./queries";
+import { splitRemoval } from "./selection";
 
-/** Jeden komunikat o działaniach naraz: następne zastępuje poprzednie razem z jego „Cofnij”. */
+/** Przy jednej skrzynce jedno działanie zastępuje poprzednie; przy kilku każda ma własny komunikat z „Cofnij”. */
 const TOAST_ID = "messages";
 const UNDO_MS = 8000;
+const NO_FOLDERS: readonly Folder[] = [];
 
 export interface MessageActions {
   setFlags: (uids: readonly number[], flags: { seen?: boolean; flagged?: boolean }) => void;
@@ -26,67 +29,104 @@ export interface MessageActions {
 }
 
 /**
- * Działania na wiadomościach folderu, takie jak w przeglądarce. Lista zmienia się od razu, a po błędzie wraca do
- * poprzedniego stanu. `onTaken` dostaje sygnał, zanim odpowie serwer poczty, więc ekran może się od razu zamknąć:
- * komunikat z „Cofnij” działa też po nim.
+ * Działania na wiadomościach listy albo otwartej wiadomości, takie jak w przeglądarce.
+ * Numery wierszy (`rowNumber`) dzielimy na skrzynki; przy jednej skrzynce to po prostu UID.
+ * `onTaken` dostaje sygnał, zanim odpowie serwer poczty, więc ekran może się od razu zamknąć.
  */
-export function useMessageActions(accountId: string, folder: string, onTaken: () => void): MessageActions {
+export function useMessageActions(accountIds: readonly string[], folder: string, onTaken: () => void): MessageActions {
   const { toast } = useToast();
   const { mutateAsync } = useChangeMessages();
-  const { data: folders = [] } = useFolders(accountId);
+  const foldersByAccount = useFoldersOf(accountIds);
+  const { data: accounts = [] } = useAccounts();
+  const foldersIn = (id: string): readonly Folder[] => foldersByAccount.get(id) ?? NO_FOLDERS;
+  const emailOf = (id: string): string | undefined => accounts.find((item) => item.id === id)?.email;
 
-  const run = async (from: string, uids: readonly number[], action: BatchAction, undoing = false): Promise<void> => {
+  const run = async (
+    accountId: string,
+    from: string,
+    uids: readonly number[],
+    action: BatchAction,
+    { undoing = false, mailbox }: { undoing?: boolean; mailbox?: string } = {},
+  ): Promise<void> => {
+    const id = mailbox ? `${TOAST_ID}-${accountId}` : TOAST_ID;
     try {
       const { moved, permanently } = await mutateAsync({ accountId, folder: from, uids, action });
       if (action.type === "flags") return;
-      if (undoing) toast({ id: TOAST_ID, title: "Cofnięto" });
-      else if (permanently) toast({ id: TOAST_ID, title: removedLabel(uids.length) });
+      if (undoing) toast({ id, title: "Cofnięto", description: mailbox });
+      else if (permanently) toast({ id, title: removedLabel(uids.length), description: mailbox });
       else if (moved.folder !== null) {
         const { folder: to, uids: movedUids } = moved;
-        const target = folders.find(({ path }) => path === to);
+        const target = foldersIn(accountId).find(({ path }) => path === to);
         toast({
-          id: TOAST_ID,
+          id,
           title: movedLabel(uids.length, target ? folderLabel(target) : to),
+          description: mailbox,
           duration: UNDO_MS,
           // Bez nowych numerów z serwera poczty nie wiadomo, które wiadomości przenieść z powrotem
           action:
             movedUids.length === uids.length
-              ? { label: "Cofnij", onPress: () => void run(to, movedUids, { type: "move", to: from }, true) }
+              ? {
+                  label: "Cofnij",
+                  onPress: () => void run(accountId, to, movedUids, { type: "move", to: from }, { undoing: true }),
+                }
               : undefined,
         });
       }
     } catch (error) {
       toast({
-        id: TOAST_ID,
+        id,
         tone: "danger",
-        title: "Nie udało się zmienić wiadomości",
+        title: `Nie udało się zmienić wiadomości${mailbox ? ` w skrzynce ${mailbox}` : ""}`,
         description: describeError(error),
         duration: UNDO_MS,
       });
     }
   };
-  const take = (uids: readonly number[], action: BatchAction) => {
-    if (uids.length === 0) return;
+  const dispatch = (rows: readonly number[], action: BatchAction, multiOverride = false) => {
+    const parts = rowsByMailbox(rows, accountIds);
+    const multi = multiOverride || parts.length > 1;
+    for (const { accountId, uids } of parts) {
+      void run(accountId, folder, uids, action, { mailbox: multi ? emailOf(accountId) : undefined });
+    }
+  };
+  const take = (rows: readonly number[], action: BatchAction, multiOverride = false) => {
+    if (rows.length === 0) return;
     onTaken();
-    void run(folder, uids, action);
+    dispatch(rows, action, multiOverride);
   };
 
+  // Na wspólnej liście są same Odebrane
+  const role =
+    accountIds.length > 1
+      ? "inbox"
+      : accountIds[0]
+        ? foldersIn(accountIds[0]).find(({ path }) => path === folder)?.role
+        : undefined;
+
   return {
-    setFlags: (uids, flags) => {
-      if (uids.length > 0) void run(folder, uids, { type: "flags", ...flags });
+    setFlags: (rows, flags) => {
+      if (rows.length > 0) dispatch(rows, { type: "flags", ...flags });
     },
-    move: (uids, to) => take(uids, { type: "move", to }),
-    archive: canArchiveFrom(folders.find(({ path }) => path === folder)?.role)
-      ? (uids) => take(uids, { type: "archive" })
-      : undefined,
-    remove: (uids) => {
-      if (!removesPermanently(folders, folder)) {
-        take(uids, { type: "delete" });
+    move: (rows, to) => take(rows, { type: "move", to }),
+    archive: canArchiveFrom(role) ? (rows) => take(rows, { type: "archive" }) : undefined,
+    remove: (rows) => {
+      const { permanent, movable } = splitRemoval(rows, accountIds, (id) => removesPermanently(foldersIn(id), folder));
+      const multi = rowsByMailbox(rows, accountIds).length > 1;
+      if (permanent.length === 0) {
+        take(movable, { type: "delete" }, multi);
         return;
       }
-      Alert.alert("Usunąć na stałe?", permanentRemovalQuestion(uids.length), [
+      if (movable.length > 0) take(movable, { type: "delete" }, multi);
+      Alert.alert("Usunąć na stałe?", permanentRemovalQuestion(permanent.length), [
         { text: "Anuluj", style: "cancel" },
-        { text: "Usuń", style: "destructive", onPress: () => take(uids, { type: "delete" }) },
+        {
+          text: "Usuń",
+          style: "destructive",
+          onPress: () => {
+            if (movable.length === 0) take(permanent, { type: "delete" }, multi);
+            else dispatch(permanent, { type: "delete" }, multi);
+          },
+        },
       ]);
     },
   };

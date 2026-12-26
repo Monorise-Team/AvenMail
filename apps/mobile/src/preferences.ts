@@ -13,12 +13,15 @@ export interface MailPreferences {
   /** Ile sekund wiadomość czeka po „Wyślij” na „Cofnij”; 0 wysyła od razu. */
   readonly undoSeconds: UndoSeconds;
   readonly listGrouping: ListGrouping;
+  /** Ostatnio wybrana lista to „Wszystkie skrzynki”, więc od niej zaczyna się następnym razem. */
+  readonly allMailboxes: boolean;
 }
 
 export const DEFAULT_PREFERENCES: MailPreferences = {
   groupThreads: true,
   undoSeconds: DEFAULT_UNDO_SECONDS,
   listGrouping: DEFAULT_LIST_GROUPING,
+  allMailboxes: false,
 };
 
 export interface PreferencesStorage {
@@ -42,6 +45,7 @@ export function parsePreferences(raw: string | null | undefined): MailPreference
       groupThreads: typeof stored.groupThreads === "boolean" ? stored.groupThreads : DEFAULT_PREFERENCES.groupThreads,
       undoSeconds: UNDO_SECONDS.find((value) => value === stored.undoSeconds) ?? DEFAULT_PREFERENCES.undoSeconds,
       listGrouping: LIST_GROUPINGS.find((value) => value === stored.listGrouping) ?? DEFAULT_PREFERENCES.listGrouping,
+      allMailboxes: stored.allMailboxes === true,
     };
   } catch {
     return DEFAULT_PREFERENCES;
@@ -58,9 +62,9 @@ export function createPreferencesStore(key: string, storage: PreferencesStorage)
         return DEFAULT_PREFERENCES;
       }
     },
-    write({ groupThreads, undoSeconds, listGrouping }) {
+    write({ groupThreads, undoSeconds, listGrouping, allMailboxes }) {
       try {
-        storage.setItem(key, JSON.stringify({ groupThreads, undoSeconds, listGrouping }));
+        storage.setItem(key, JSON.stringify({ groupThreads, undoSeconds, listGrouping, allMailboxes }));
       } catch {
         // Zmiana działa do zamknięcia aplikacji, tylko się nie zapamięta
       }

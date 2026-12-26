@@ -1,4 +1,6 @@
 import {
+  ALL_MAILBOXES_LABEL,
+  ALL_MAILBOXES_SEARCH,
   folderLabel,
   insertSearchCondition,
   normalizeSearch,
@@ -12,29 +14,40 @@ import {
 import { AppText, Card, Screen, ScreenHeader, Separator, TextField, useMobileTheme } from "@monorise-team/mobile/ui";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import SearchX from "lucide-react-native/icons/search-x";
-import { useRef, useState, type ComponentRef } from "react";
+import { useMemo, useRef, useState, type ComponentRef } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, View, type TextInput } from "react-native";
 import { useAppState } from "../app-state";
 import type { RootStackParams } from "../navigation";
 import { MessageList } from "../parts/MessageList";
 import { SelectionBar, SelectionHeader } from "../parts/SelectionControls";
-import { useFolder, useSearch } from "../queries";
+import { useAccounts, useAllMessages, useFolder, useSearch } from "../queries";
 import { useSelection } from "../use-selection";
 
-/** Wyszukiwanie wiadomości w otwartym folderze; wyniki żyją tylko w pamięci (ADR-0124). */
+const NO_IDS: readonly string[] = [];
+
+/** Wyszukiwanie wiadomości w otwartym folderze albo we wszystkich skrzynkach; wyniki żyją tylko w pamięci (ADR-0124). */
 export function Search({ route, navigation }: NativeStackScreenProps<RootStackParams, "Search">) {
   const { accountId, folder: path, query: initialQuery } = route.params;
+  const all = accountId === null;
   const { colors, gap } = useMobileTheme();
   const { preferences } = useAppState();
-  const folder = useFolder(accountId, path);
+  const { data: allAccounts = [] } = useAccounts();
+  const accountIds = useMemo(
+    () => (all ? allAccounts.map((item) => item.id) : [accountId]),
+    [all, allAccounts, accountId],
+  );
+  const folder = useFolder(all ? undefined : accountId, path);
   const folderName = folder ? folderLabel(folder) : path === "INBOX" ? "Odebrane" : path;
-  const placeholder = searchPlaceholder(folderName);
+  const subtitle = all ? ALL_MAILBOXES_LABEL : folderName;
+  const placeholder = all ? ALL_MAILBOXES_SEARCH : searchPlaceholder(folderName);
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const initialSubmitted = initialQuery ? normalizeSearch(initialQuery) : null;
   const [input, setInput] = useState(initialQuery ?? "");
   const [submitted, setSubmitted] = useState<string | null>(initialSubmitted);
-  const search = useSearch(accountId, path, submitted);
-  const selection = useSelection(`${accountId}:${path}:${submitted}`);
+  const ownSearch = useSearch(all ? "" : accountId, path, all ? null : submitted);
+  const sharedSearch = useAllMessages(all ? accountIds : NO_IDS, submitted, all && submitted !== null);
+  const search = all ? sharedSearch : ownSearch;
+  const selection = useSelection(`${all ? `all:${accountIds.join(",")}` : accountId}:${path}:${submitted}`);
 
   const submit = () => {
     const normalized = normalizeSearch(input);
@@ -47,9 +60,9 @@ export function Search({ route, navigation }: NativeStackScreenProps<RootStackPa
     <Screen>
       <View style={[styles.fill, { padding: gap, gap }]}>
         {selection.active ? (
-          <SelectionHeader accountId={accountId} folder={path} selection={selection} query={submitted} />
+          <SelectionHeader accountIds={accountIds} folder={path} selection={selection} query={submitted} />
         ) : (
-          <ScreenHeader title="Szukaj" subtitle={folderName} onBack={() => navigation.goBack()} />
+          <ScreenHeader title="Szukaj" subtitle={subtitle} onBack={() => navigation.goBack()} />
         )}
         <Card fill>
           <View style={styles.field}>
@@ -104,14 +117,17 @@ export function Search({ route, navigation }: NativeStackScreenProps<RootStackPa
           ) : (
             <MessageList
               key={submitted}
-              accountId={accountId}
+              accountIds={accountIds}
               folder={path}
-              messages={search.messages}
+              threads={search.threads}
+              mailboxes={all ? allAccounts : undefined}
+              failed={all ? sharedSearch.failed : undefined}
               error={search.error}
               isError={search.isError}
               hasNextPage={search.hasNextPage}
               isFetchingNextPage={search.isFetchingNextPage}
               fetchNextPage={search.fetchNextPage}
+              onRefresh={all ? sharedSearch.refresh : undefined}
               emptyIcon={SearchX}
               emptyTitle={SEARCH_EMPTY_TITLE}
               emptyDescription={SEARCH_EMPTY_DESCRIPTION}
@@ -119,7 +135,7 @@ export function Search({ route, navigation }: NativeStackScreenProps<RootStackPa
               selection={selection}
               keyboardShouldPersistTaps="handled"
               header={
-                search.messages !== null && !search.isError && search.messages.length > 0 ? (
+                search.threads !== null && !search.isError && search.threads.length > 0 ? (
                   <AppText variant="muted" accessibilityLiveRegion="polite" style={styles.count}>
                     {searchCountLabel(search.total)}
                   </AppText>
@@ -128,7 +144,7 @@ export function Search({ route, navigation }: NativeStackScreenProps<RootStackPa
             />
           )}
         </Card>
-        {selection.active ? <SelectionBar accountId={accountId} folder={path} selection={selection} /> : null}
+        {selection.active ? <SelectionBar accountIds={accountIds} folder={path} selection={selection} /> : null}
       </View>
     </Screen>
   );

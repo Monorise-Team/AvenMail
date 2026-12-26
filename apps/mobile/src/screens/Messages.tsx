@@ -1,5 +1,6 @@
 import type { MailAccount } from "@aven/client";
 import {
+  ALL_MAILBOXES_LABEL,
   canManageMailboxes,
   canReadMail,
   canSendMail,
@@ -32,7 +33,7 @@ import SearchIcon from "lucide-react-native/icons/search";
 import ShieldAlert from "lucide-react-native/icons/shield-alert";
 import PenSquare from "lucide-react-native/icons/square-pen";
 import Star from "lucide-react-native/icons/star";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Keyboard, StyleSheet, View } from "react-native";
 import { describeError, fullName } from "../api";
 import { useAppState } from "../app-state";
@@ -41,7 +42,15 @@ import { ListSkeleton } from "../parts/ListStatus";
 import { ListViewSheet } from "../parts/ListViewSheet";
 import { MessageList } from "../parts/MessageList";
 import { SelectionHeader, type SelectionProps } from "../parts/SelectionControls";
-import { useAccount, useAccounts, useFolder, useMessages, useSearch } from "../queries";
+import {
+  useAccount,
+  useAccounts,
+  useAllMessages,
+  useFolder,
+  useMessages,
+  useOpenMailboxes,
+  useSearch,
+} from "../queries";
 import type { ListSelection } from "../use-selection";
 
 const FILTER_EMPTY_ICONS: Readonly<Record<Exclude<ListFilter, "all">, IconComponent>> = {
@@ -51,16 +60,17 @@ const FILTER_EMPTY_ICONS: Readonly<Record<Exclude<ListFilter, "all">, IconCompon
   read: MailOpen,
 };
 
-function UnfilteredMessageList({ accountId, folder, selection }: SelectionProps) {
-  const { messages, error, isError, hasNextPage, isFetchingNextPage, fetchNextPage, refresh } = useMessages(
+function UnfilteredMessageList({ accountIds, folder, selection }: SelectionProps) {
+  const accountId = accountIds[0]!;
+  const { threads, error, isError, hasNextPage, isFetchingNextPage, fetchNextPage, refresh } = useMessages(
     accountId,
     folder,
   );
   return (
     <MessageList
-      accountId={accountId}
+      accountIds={accountIds}
       folder={folder}
-      messages={messages}
+      threads={threads}
       error={error}
       isError={isError}
       hasNextPage={hasNextPage}
@@ -76,13 +86,14 @@ function UnfilteredMessageList({ accountId, folder, selection }: SelectionProps)
 }
 
 function FilteredMessageList({
-  accountId,
+  accountIds,
   folder,
   filter,
   query,
   selection,
 }: SelectionProps & { filter: Exclude<ListFilter, "all">; query: string }) {
-  const { messages, error, isError, hasNextPage, isFetchingNextPage, fetchNextPage, refresh } = useSearch(
+  const accountId = accountIds[0]!;
+  const { threads, error, isError, hasNextPage, isFetchingNextPage, fetchNextPage, refresh } = useSearch(
     accountId,
     folder,
     query,
@@ -90,9 +101,9 @@ function FilteredMessageList({
   const empty = filterEmptyState(filter);
   return (
     <MessageList
-      accountId={accountId}
+      accountIds={accountIds}
       folder={folder}
-      messages={messages}
+      threads={threads}
       error={error}
       isError={isError}
       hasNextPage={hasNextPage}
@@ -102,6 +113,40 @@ function FilteredMessageList({
       emptyIcon={FILTER_EMPTY_ICONS[filter]}
       emptyTitle={empty.title}
       emptyDescription={empty.description}
+      selection={selection}
+    />
+  );
+}
+
+function SharedMessageList({
+  accounts,
+  accountIds,
+  folder,
+  filter,
+  query,
+  selection,
+}: SelectionProps & { accounts: readonly MailAccount[]; filter: ListFilter; query: string | null }) {
+  const { threads, failed, error, isError, hasNextPage, isFetchingNextPage, fetchNextPage, refresh } = useAllMessages(
+    accountIds,
+    query,
+  );
+  const empty = filter === "all" ? null : filterEmptyState(filter);
+  return (
+    <MessageList
+      accountIds={accountIds}
+      folder={folder}
+      threads={threads}
+      mailboxes={accounts}
+      failed={failed}
+      error={error}
+      isError={isError}
+      hasNextPage={hasNextPage}
+      isFetchingNextPage={isFetchingNextPage}
+      fetchNextPage={fetchNextPage}
+      onRefresh={refresh}
+      emptyIcon={filter === "all" ? InboxIcon : FILTER_EMPTY_ICONS[filter]}
+      emptyTitle={empty ? empty.title : "Pusto"}
+      emptyDescription={empty ? empty.description : "W Odebranych Twoich skrzynek nie ma wiadomości."}
       selection={selection}
     />
   );
@@ -129,17 +174,23 @@ function NoAccounts() {
 }
 
 function MessagesContent({
-  account,
+  all,
+  openAccounts,
+  accountIds,
+  folder,
   filter,
   filterQuery,
   selection,
 }: {
-  account: MailAccount | undefined;
+  all: boolean;
+  openAccounts: readonly MailAccount[];
+  accountIds: readonly string[];
+  folder: string;
   filter: ListFilter;
   filterQuery: string | null;
   selection: ListSelection;
 }) {
-  const { capabilities, folder } = useAppState();
+  const { capabilities } = useAppState();
   const accounts = useAccounts();
   if (accounts.isPending) return <ListSkeleton label="Wczytywanie skrzynek" />;
   if (!accounts.data) {
@@ -152,7 +203,7 @@ function MessagesContent({
       />
     );
   }
-  if (!account) return <NoAccounts />;
+  if (openAccounts.length === 0) return <NoAccounts />;
   if (!canReadMail(capabilities)) {
     return (
       <EmptyState
@@ -162,13 +213,14 @@ function MessagesContent({
       />
     );
   }
-  // Inny folder albo filtr to inna lista, z własnym miejscem przewinięcia; oba hooki nie pytają serwera naraz.
-  const listKey = `${account.id}:${folder}:${filter}`;
-  if (filter !== "all" && filterQuery !== null) {
+  // Inny folder, skrzynka albo filtr to inna lista, z własnym miejscem przewinięcia; nie pytamy serwera naraz.
+  const listKey = `${all ? `all:${accountIds.join(",")}` : accountIds[0]}:${folder}:${filter}`;
+  if (all) {
     return (
-      <FilteredMessageList
+      <SharedMessageList
         key={listKey}
-        accountId={account.id}
+        accounts={openAccounts}
+        accountIds={accountIds}
         folder={folder}
         filter={filter}
         query={filterQuery}
@@ -176,10 +228,22 @@ function MessagesContent({
       />
     );
   }
-  return <UnfilteredMessageList key={listKey} accountId={account.id} folder={folder} selection={selection} />;
+  if (filter !== "all" && filterQuery !== null) {
+    return (
+      <FilteredMessageList
+        key={listKey}
+        accountIds={accountIds}
+        folder={folder}
+        filter={filter}
+        query={filterQuery}
+        selection={selection}
+      />
+    );
+  }
+  return <UnfilteredMessageList key={listKey} accountIds={accountIds} folder={folder} selection={selection} />;
 }
 
-/** Wiadomości wybranego folderu, od najnowszych. */
+/** Wiadomości wybranego folderu albo wszystkich skrzynek, od najnowszych. */
 export function Messages({
   selection,
   filter,
@@ -189,25 +253,25 @@ export function Messages({
   filter: ListFilter;
   onFilterChange: (filter: ListFilter) => void;
 }) {
-  const { capabilities, folder: path, preferences, changePreferences } = useAppState();
+  const { capabilities, preferences, changePreferences } = useAppState();
   const { colors, radius } = useMobileTheme();
   const navigation = useNavigation<RootNavigation>();
+  const { all, accounts: openAccounts, folder: path } = useOpenMailboxes();
+  const accountIds = useMemo(() => openAccounts.map((item) => item.id), [openAccounts]);
   const account = useAccount();
-  const folder = useFolder(account?.id, path);
+  const folder = useFolder(all ? undefined : account?.id, path);
   const [viewOpen, setViewOpen] = useState(false);
   const filterQuery = filteredSearch(filter, null);
   const filterActive = filter !== "all";
   const viewLabel = filterActive ? `Widok listy: ${LIST_FILTER_LABELS[filter]}` : "Widok listy";
+  const title = all ? ALL_MAILBOXES_LABEL : folder ? folderLabel(folder) : path === "INBOX" ? "Odebrane" : path;
+  const subtitle = all ? `Skrzynki: ${openAccounts.length}` : account?.email;
   return (
     <>
-      {account && selection.active ? (
-        <SelectionHeader accountId={account.id} folder={path} selection={selection} query={filterQuery} />
+      {accountIds.length > 0 && selection.active ? (
+        <SelectionHeader accountIds={accountIds} folder={path} selection={selection} query={filterQuery} />
       ) : (
-        <ScreenHeader
-          title={folder ? folderLabel(folder) : path === "INBOX" ? "Odebrane" : path}
-          subtitle={account?.email}
-          leading={<ProductIcon product="avenmail" size={28} />}
-        >
+        <ScreenHeader title={title} subtitle={subtitle} leading={<ProductIcon product="avenmail" size={28} />}>
           {account && canReadMail(capabilities) ? (
             <>
               <View
@@ -225,7 +289,7 @@ export function Messages({
               <IconButton
                 icon={SearchIcon}
                 label="Szukaj"
-                onPress={() => navigation.navigate("Search", { accountId: account.id, folder: path })}
+                onPress={() => navigation.navigate("Search", { accountId: all ? null : account.id, folder: path })}
               />
             </>
           ) : null}
@@ -251,13 +315,21 @@ export function Messages({
             <Separator />
           </>
         ) : null}
-        <MessagesContent account={account} filter={filter} filterQuery={filterQuery} selection={selection} />
+        <MessagesContent
+          all={all}
+          openAccounts={openAccounts}
+          accountIds={accountIds}
+          folder={path}
+          filter={filter}
+          filterQuery={filterQuery}
+          selection={selection}
+        />
       </Card>
       <ListViewSheet
         open={viewOpen}
         filter={filter}
         grouping={preferences.listGrouping}
-        role={folder?.role}
+        role={all ? "inbox" : folder?.role}
         onFilterChange={onFilterChange}
         onGroupingChange={(listGrouping) => changePreferences({ listGrouping })}
         onClose={() => setViewOpen(false)}
