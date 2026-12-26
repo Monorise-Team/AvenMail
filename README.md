@@ -55,11 +55,11 @@ Logowanie w aplikacjach: przycisk „Zaloguj się kontem Monorise” otwiera ekr
 
 ### AvenMail w przeglądarce i na komputerze
 
-Pasek boczny jest taki jak w pozostałych aplikacjach Monorise: firma i osoba, wybór skrzynki, „Napisz” i foldery, a na dole „Ustawienia”, „Przełącz konto” i „Wyloguj”. „Ustawienia” (skrót `g o`) mają sekcje „Wygląd” i „Skrzynki”, w której dodajesz i odłączasz skrzynki. Przełącznik aplikacji i „Przełącz konto” są tylko w przeglądarce. Zasady opisuje [`docs/agents/architecture.md`](docs/agents/architecture.md).
+Pasek boczny jest taki jak w pozostałych aplikacjach Monorise: firma i osoba, wybór skrzynki, „Napisz” i foldery, a na dole „Ustawienia”, „Przełącz konto” i „Wyloguj”. Lista folderu obsługuje wyszukiwanie z warunkami i podpowiedziami (`od:`, `do:`, `temat:`, `ma:załącznik`, `jest:`, `po:`, `przed:`), a okno czytania ma przycisk „Szczegóły wiadomości” z wynikiem sprawdzenia nadawcy, nagłówkami, podglądem źródła i pobieraniem pliku `.eml`. „Ustawienia” (skrót `g o`) mają sekcje „Wygląd” i „Skrzynki”, w której dodajesz i odłączasz skrzynki. Przełącznik aplikacji i „Przełącz konto” są tylko w przeglądarce. Zasady opisuje [`docs/agents/architecture.md`](docs/agents/architecture.md).
 
 ### AvenMail na telefonie
 
-Aplikacja na iPhone'a i Androida wygląda i działa jak poczta w przeglądarce: lista folderu, foldery z licznikami, czytanie z ukrytymi obrazami z internetu, odpowiedź, przekazanie, gwiazdka, przeniesienie, usunięcie, pisanie z UDW, wersje robocze na serwerze poczty, załączniki, kilka skrzynek i wybór motywu. Poczta zostaje tylko w pamięci aplikacji i znika po wylogowaniu. Budowanie na symulatorze i emulatorze oraz zasady opisuje [`docs/agents/mobile.md`](docs/agents/mobile.md).
+Aplikacja na iPhone'a i Androida wygląda i działa jak poczta w przeglądarce: lista folderu, wyszukiwanie z warunkami i podpowiedziami, foldery z licznikami, czytanie z ukrytymi obrazami z internetu, odpowiedź, przekazanie, gwiazdka, przeniesienie, usunięcie, pisanie z UDW, wersje robocze na serwerze poczty, załączniki, kilka skrzynek i wybór motywu. Poczta zostaje tylko w pamięci aplikacji i znika po wylogowaniu. Budowanie na symulatorze i emulatorze oraz zasady opisuje [`docs/agents/mobile.md`](docs/agents/mobile.md).
 
 ## Uprawnienia, role i dostęp
 
