@@ -9,6 +9,7 @@ import {
   API_PREFIX,
   AttachmentId,
   Capabilities,
+  ContactsList,
   DeleteMessageResult,
   DraftForm,
   DraftRequest,
@@ -318,6 +319,36 @@ export const ROUTES = {
 
   // ── Poczta ────────────────────────────────────────────────────────────────
 
+  listContacts: {
+    method: "GET",
+    path: `${API_PREFIX}/accounts/{id}/contacts`,
+    operationId: "listContacts",
+    tag: "Mail",
+    summary: "Podpowiedzi kontaktów ze skrzynki",
+    description:
+      "Odczytuje w jednym połączeniu IMAP wyłącznie koperty (ENVELOPE) najnowszych wiadomości z folderów Wysłane " +
+      "i Odebrane i zwraca posortowaną listę adresów do podpowiedzi przy pisaniu wiadomości (do 500 pozycji). " +
+      "Nie zapisuje adresów w bazie ani logach. Wymaga uprawnień `avenmail.mail.read` i `avenmail.mail.send`.",
+    auth: "user",
+    successStatus: 200,
+    envelope: true,
+    parameters: [ACCOUNT_ID_PARAM],
+    dataSchemaName: "ContactsList",
+    dataSchema: ContactsList,
+    responseSchemaName: "ContactsListResponse",
+    responseDescription: "Lista kontaktów do podpowiedzi przy pisaniu wiadomości.",
+    errors: {
+      401: ["UNAUTHENTICATED"],
+      403: ["PRODUCT_ACCESS_REQUIRED", "PERMISSION_DENIED"],
+      404: ["NOT_FOUND"],
+      422: ["MAIL_AUTH_FAILED", "MAIL_HOST_NOT_ALLOWED"],
+      429: ["RATE_LIMITED"],
+      500: ["INTERNAL_ERROR"],
+      502: ["MAIL_CONNECTION_FAILED"],
+      503: ["INTERNAL_ERROR"],
+      504: ["MAIL_TIMEOUT"],
+    },
+  },
   listFolders: {
     method: "GET",
     path: `${API_PREFIX}/accounts/{id}/folders`,

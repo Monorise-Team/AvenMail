@@ -14,6 +14,7 @@ import {
 import { NextRequest } from "next/server";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as signInRoute from "@/app/api/auth/sign-in/route";
+import * as contacts from "@/app/api/v1/accounts/[id]/contacts/route";
 import * as drafts from "@/app/api/v1/accounts/[id]/drafts/route";
 import * as draftByUid from "@/app/api/v1/accounts/[id]/drafts/[uid]/route";
 import * as folders from "@/app/api/v1/accounts/[id]/folders/route";
@@ -542,5 +543,45 @@ describe("API: sesja, Core SDK, uprawnienia i ochrona CSRF", () => {
         { id },
       ),
     ).toMatchObject({ status: 403, body: { error: { code: "PERMISSION_DENIED" } } });
+  });
+
+  it("wymaga uprawnień mail.read i mail.send dla GET /accounts/{id}/contacts", async () => {
+    const readOnlyRole = acme.addRole({
+      name: "Tylko odczyt kontaktów",
+      product: "avenmail",
+      permissions: [AVENMAIL_PERMISSIONS.keys["mail.read"]],
+    });
+    const sendOnlyRole = acme.addRole({
+      name: "Tylko wysyłka kontaktów",
+      product: "avenmail",
+      permissions: [AVENMAIL_PERMISSIONS.keys["mail.send"]],
+    });
+
+    const reader = acme.addEmployee({ firstName: "Ola", lastName: "Czyta", products: ["avenmail"] });
+    acme.assignRole({ accountId: reader.accountId, roleId: readOnlyRole.id, scope: { type: "ORGANIZATION" } });
+    const readerToken = await acme.signUserToken(reader.accountId, { audience: API });
+
+    const sender = acme.addEmployee({ firstName: "Jan", lastName: "Wysyła", products: ["avenmail"] });
+    acme.assignRole({ accountId: sender.accountId, roleId: sendOnlyRole.id, scope: { type: "ORGANIZATION" } });
+    const senderToken = await acme.signUserToken(sender.accountId, { audience: API });
+
+    const fullToken = await acme.signUserToken(anna.accountId, { audience: API });
+    const id = "019a0000-0000-7000-8000-000000000001";
+
+    expect(await call(contacts.GET, `/accounts/${id}/contacts`, { token: readerToken }, { id })).toMatchObject({
+      status: 403,
+      body: { error: { code: "PERMISSION_DENIED" } },
+    });
+    expect(await call(contacts.GET, `/accounts/${id}/contacts`, { token: senderToken }, { id })).toMatchObject({
+      status: 403,
+      body: { error: { code: "PERMISSION_DENIED" } },
+    });
+    // Nie-UUID przechodzi kontrolę uprawnień i kończy się 404 przed bazą danych
+    expect(
+      await call(contacts.GET, "/accounts/nie-uuid/contacts", { token: fullToken }, { id: "nie-uuid" }),
+    ).toMatchObject({
+      status: 404,
+      body: { error: { code: "NOT_FOUND" } },
+    });
   });
 });
