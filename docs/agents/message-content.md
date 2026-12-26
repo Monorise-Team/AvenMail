@@ -28,6 +28,7 @@ Telefon nie uruchamia w wiadomości skryptów, więc nie da się policzyć gotow
 - Wysokość ramki to wysokość treści, więc przewija się karta, a nie ramka. Dlatego `cleanCss` zamienia `vh` na piksele; inaczej treść i ramka rosłyby na zmianę.
 - Szeroki newsletter się zmniejsza, najwyżej do 40%, a resztę można przesunąć w bok.
 - Mierzymy tylko z zewnątrz (`ResizeObserver`). Safari i aplikacja na Maca blokują w takiej ramce także zdarzenia dodane przez aplikację.
+- Klawisze naciśnięte w ramce i kliknięte linki `mailto:` przekazuje aplikacji `MessageFrame`: skróty działają tak, jakby ramki nie było, a link otwiera okno pisania (`draftFromMailto`). Safari i aplikacja na Maca nie wysyłają zdarzeń z ramki bez skryptów, więc tam `mailto:` otwiera program pocztowy z systemu.
 - `color-scheme` ramki i strony w środku musi być taki sam, bo inaczej przeglądarka zamalowuje ramkę na biało.
 
 ## Polskie znaki (`packages/mail-engine/src/text.ts`)

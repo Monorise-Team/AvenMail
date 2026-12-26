@@ -55,6 +55,8 @@ export interface ReaderActions {
   moving: boolean;
   onMovingChange: (open: boolean) => void;
   onDelete: () => void;
+  /** Kliknięty w treści link `mailto:`; brak, gdy rola nie pozwala wysyłać wiadomości. */
+  onMailto?: (href: string) => void;
 }
 
 /** Karta wiadomości. W wąskim oknie zajmuje miejsce listy, więc bez otwartej wiadomości (`open`) znika. */
@@ -232,7 +234,7 @@ export function Reader({
           </time>
         </div>
         {message.html ? (
-          <MessageBody html={message.html} originalColors={originalColors} />
+          <MessageBody html={message.html} originalColors={originalColors} onMailto={actions.onMailto} />
         ) : (
           <div className="text-sm leading-relaxed whitespace-pre-wrap text-text-secondary">
             {splitLinks(message.text ?? "").map((part, index) =>

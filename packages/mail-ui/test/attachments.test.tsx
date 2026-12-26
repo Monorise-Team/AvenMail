@@ -5,6 +5,7 @@ import { ThemeProvider } from "@monorise-team/ui";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MailApp } from "../src/index.js";
+import { changePreferences } from "../src/lib/preferences.js";
 
 const me: Me = {
   account: { id: "acc", email: "jan@acme.test" },
@@ -137,6 +138,7 @@ describe("załączniki", () => {
   });
 
   it("przekazuje dalej z plikiem ze skrzynki i nowym plikiem, a usuniętego nie wysyła", async () => {
+    changePreferences({ undoSeconds: 0 });
     renderApp();
     fireEvent.click(await screen.findByText("Umowa"));
     fireEvent.click(await screen.findByRole("button", { name: "Przekaż dalej" }));

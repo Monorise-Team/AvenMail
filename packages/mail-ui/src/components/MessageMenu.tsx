@@ -51,7 +51,8 @@ const KITS = {
   },
 };
 
-interface Entry {
+/** Jedno działanie: pozycja menu albo polecenie w palecie. */
+export interface MessageEntry {
   label: string;
   icon: ReactNode;
   shortcut?: string;
@@ -67,15 +68,18 @@ export interface WriteActions {
   onContinueDraft: (uid: number) => void;
 }
 
-export interface MessageMenuItemsProps {
-  kind: "context" | "dropdown";
-  /** Wiadomości, których dotyczy menu. */
+interface MessageEntriesProps {
+  /** Wiadomości, których dotyczą działania. */
   messages: readonly MessageSummary[];
   folder: string;
   folders: readonly Folder[];
   actions: MessageActions;
   /** Brak, gdy rola nie pozwala wysyłać wiadomości. */
   write?: WriteActions;
+}
+
+export interface MessageMenuItemsProps extends MessageEntriesProps {
+  kind: "context" | "dropdown";
 }
 
 /** Foldery, do których można przenieść wiadomości, jako pozycje menu. */
@@ -93,15 +97,15 @@ export function MoveMenuItems({
   ));
 }
 
-export function MessageMenuItems({ kind, messages, folder, folders, actions, write }: MessageMenuItemsProps) {
-  const { Item, Separator, Sub, SubTrigger, SubContent } = KITS[kind];
+/** Działania możliwe na tych wiadomościach, takie same w menu i w palecie poleceń. */
+export function messageEntries({ messages, folder, folders, actions, write }: MessageEntriesProps) {
   const uids = messages.map(({ uid }) => uid);
   const role = folders.find(({ path }) => path === folder)?.role;
   const junk = folders.find((target) => target.role === "junk");
   const only = messages.length === 1 ? messages[0] : undefined;
   const { archive } = actions;
 
-  const writing: Entry[] = [];
+  const writing: MessageEntry[] = [];
   if (only && write) {
     const { uid, draft } = only;
     if (draft) {
@@ -115,7 +119,7 @@ export function MessageMenuItems({ kind, messages, folder, folders, actions, wri
     }
   }
 
-  const marking: Entry[] = [];
+  const marking: MessageEntry[] = [];
   if (messages.some(({ seen }) => !seen)) {
     marking.push({
       label: "Oznacz jako przeczytane",
@@ -147,7 +151,7 @@ export function MessageMenuItems({ kind, messages, folder, folders, actions, wri
         },
   );
 
-  const taking: Entry[] = [];
+  const taking: MessageEntry[] = [];
   if (archive) {
     taking.push({ label: "Archiwizuj", icon: <Archive />, shortcut: "E", onSelect: () => archive(uids) });
   }
@@ -161,15 +165,23 @@ export function MessageMenuItems({ kind, messages, folder, folders, actions, wri
       onSelect: () => actions.move(uids, junk.path),
     });
   }
-  const removing: Entry = {
+  const removing: MessageEntry = {
     label: role === "trash" ? "Usuń na stałe" : "Usuń",
     icon: <Trash2 />,
     shortcut: "#",
     danger: true,
     onSelect: () => actions.remove(uids),
   };
+  return { writing, marking, taking, removing };
+}
 
-  const item = ({ label, ...entry }: Entry) => (
+export function MessageMenuItems({ kind, ...props }: MessageMenuItemsProps) {
+  const { Item, Separator, Sub, SubTrigger, SubContent } = KITS[kind];
+  const { messages, folder, folders, actions } = props;
+  const uids = messages.map(({ uid }) => uid);
+  const { writing, marking, taking, removing } = messageEntries(props);
+
+  const item = ({ label, ...entry }: MessageEntry) => (
     <Item key={label} {...entry}>
       {label}
     </Item>

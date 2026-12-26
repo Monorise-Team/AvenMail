@@ -84,6 +84,8 @@ describe.skipIf(!host)("silnik na serwerze GreenMail", () => {
     const folders = await listFolders(config, policy);
     expect(folders.find((folder) => folder.path === "Klienci")?.total).toBe(1);
     expect(folders[0]?.role).toBe("inbox");
+    // Po tym numerze aplikacja poznaje, że przyszła nowa wiadomość
+    expect(folders[0]?.uidNext).toBeGreaterThan(1);
 
     const moved = await listMessages(config, policy, { folder: "Klienci", page: 1, pageSize: 20 });
     const result = await changeMessages(config, policy, {
