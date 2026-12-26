@@ -9,6 +9,7 @@ import {
 import { simpleParser, type AddressObject, type Attachment as ParsedAttachment, type ParsedMail } from "mailparser";
 import { MailError, toMailError } from "./errors.js";
 import { resolveMailHost, type HostPolicy } from "./hosts.js";
+import { parseMessage, previewText } from "./text.js";
 import type { AttachmentContent, MailboxConfig } from "./types.js";
 
 const TIMEOUT_MS = 20_000;
@@ -141,35 +142,47 @@ function hasAttachments(node: MessageStructureObject | undefined): boolean {
   return Boolean(node.dispositionParameters?.filename || node.parameters?.name) && !type.startsWith("text/");
 }
 
-/** Pierwsze ~200 znaków tekstu wiadomości z częściowego źródła; błąd parsowania daje brak podglądu. */
-async function preview(source: Buffer | undefined): Promise<string | null> {
+/** Wiadomość z początku źródła, które mogło się uciąć w dowolnym miejscu; błąd parsowania daje `null`. */
+async function parseStart(source: Buffer | undefined): Promise<ParsedMail | null> {
   if (!source?.length) return null;
   try {
-    const parsed = await simpleParser(source, { skipHtmlToText: false, skipImageLinks: true, skipTextLinks: true });
-    const text = (parsed.text || (typeof parsed.html === "string" ? parsed.html.replace(/<[^>]+>/g, " ") : ""))
-      .replace(/\s+/g, " ")
-      .trim();
-    return text ? text.slice(0, 200) : null;
+    return await parseMessage(source, { skipHtmlToText: false, skipImageLinks: true, skipTextLinks: true });
   } catch {
     return null;
   }
 }
 
-async function toSummary(message: FetchMessageObject): Promise<MessageSummary> {
+function preview(parsed: ParsedMail | null): string | null {
+  if (!parsed) return null;
+  const text = parsed.text || (parsed.html ? parsed.html.replace(/<[^>]+>/g, " ") : "");
+  // Ostatni znak uciętego źródła mógł się nie zmieścić w całości
+  return previewText(text.replace(/\ufffd+\s*$/, ""));
+}
+
+/** Nagłówek z polskimi literami bez kodowania psuje serwer albo biblioteka IMAP; w źródle jest cały. */
+const isDamaged = (value: string | null | undefined): boolean => /[?\ufffd]/.test(value ?? "");
+
+function repairedAddresses(list: Address[], source: AddressObject | AddressObject[] | undefined): Address[] {
+  if (!list.some(({ name }) => isDamaged(name))) return list;
+  const repaired = parsedAddresses(source);
+  return repaired.length === list.length ? repaired : list;
+}
+
+function toSummary(message: FetchMessageObject, parsed: ParsedMail | null): MessageSummary {
   const envelope = message.envelope;
   const flags = message.flags ?? new Set<string>();
   return {
     uid: message.uid,
     messageId: envelope?.messageId ?? null,
-    subject: envelope?.subject ?? "",
-    from: addresses(envelope?.from)[0] ?? null,
-    to: addresses(envelope?.to),
+    subject: (isDamaged(envelope?.subject) && parsed?.subject) || (envelope?.subject ?? ""),
+    from: repairedAddresses(addresses(envelope?.from), parsed?.from)[0] ?? null,
+    to: repairedAddresses(addresses(envelope?.to), parsed?.to),
     date: new Date(envelope?.date ?? message.internalDate ?? 0).toISOString(),
     seen: flags.has("\\Seen"),
     flagged: flags.has("\\Flagged"),
     answered: flags.has("\\Answered"),
     hasAttachments: hasAttachments(message.bodyStructure),
-    preview: await preview(message.source),
+    preview: preview(parsed),
     size: message.size ?? 0,
   };
 }
@@ -184,7 +197,7 @@ async function fetchSummaries(
     fetched.push(message);
   }
   fetched.sort((a, b) => (options?.uid ? b.uid - a.uid : b.seq - a.seq));
-  return Promise.all(fetched.map(toSummary));
+  return Promise.all(fetched.map(async (message) => toSummary(message, await parseStart(message.source))));
 }
 
 /**
@@ -313,8 +326,8 @@ export async function getMessage(
         { uid: true },
       );
       if (!message || !message.source) throw new MailError("NOT_FOUND", `Nie ma wiadomości ${uid} w ${folder}`);
-      const parsed = await simpleParser(message.source, { keepCidLinks: true });
-      const summary = await toSummary({ ...message, source: undefined });
+      const parsed = await parseMessage(message.source, { keepCidLinks: true });
+      const summary = toSummary(message, parsed);
       const references = Array.isArray(parsed.references)
         ? parsed.references
         : parsed.references
@@ -332,7 +345,6 @@ export async function getMessage(
       return {
         ...summary,
         subject: parsed.subject ?? summary.subject,
-        preview: text ? text.replace(/\s+/g, " ").trim().slice(0, 200) : summary.preview,
         hasAttachments: attachments.some((attachment) => !attachment.inline),
         cc: parsedAddresses(parsed.cc),
         replyTo: parsedAddresses(parsed.replyTo),
