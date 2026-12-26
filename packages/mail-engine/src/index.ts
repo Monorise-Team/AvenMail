@@ -13,6 +13,7 @@ export {
   appendToSent,
   deleteMessage,
   folderRole,
+  getAttachments,
   getMessage,
   listFolders,
   listMessages,
@@ -21,7 +22,7 @@ export {
   withImap,
 } from "./imap.js";
 export { sendMessage, verifySmtp } from "./smtp.js";
-export type { MailboxConfig } from "./types.js";
+export type { AttachmentContent, MailboxConfig } from "./types.js";
 
 /** Sprawdza logowanie do IMAP i SMTP przed zapisaniem skrzynki. */
 export async function verifyMailbox(config: MailboxConfig, policy: HostPolicy): Promise<void> {

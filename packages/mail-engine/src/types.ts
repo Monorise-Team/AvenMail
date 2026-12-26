@@ -9,3 +9,10 @@ export interface MailboxConfig {
   imap: ServerSettings;
   smtp: ServerSettings;
 }
+
+/** Plik z wiadomości albo do wysłania: tylko w pamięci, na czas jednego żądania. */
+export interface AttachmentContent {
+  filename: string | null;
+  contentType: string;
+  content: Buffer;
+}

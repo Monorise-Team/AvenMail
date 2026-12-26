@@ -1,6 +1,14 @@
 import type { Message } from "@aven/contracts";
 import { describe, expect, it } from "vitest";
-import { draftToSend, emptyDraft, forwardDraft, messagePage, replyDraft, splitLinks } from "../src/display/index.js";
+import {
+  attachmentsProblem,
+  draftToSend,
+  emptyDraft,
+  forwardDraft,
+  messagePage,
+  replyDraft,
+  splitLinks,
+} from "../src/display/index.js";
 
 const jan = { email: "jan@acme.test" };
 const message: Message = {
@@ -48,9 +56,44 @@ describe("szkic odpowiedzi", () => {
   });
 
   it("przekazanie dalej zaczyna nowy wątek bez odbiorców", () => {
-    const draft = forwardDraft(message);
-    expect(draft).toMatchObject({ to: "", cc: "", subject: "Fwd: Umowa" });
+    const draft = forwardDraft(message, "INBOX");
+    expect(draft).toMatchObject({ to: "", cc: "", subject: "Fwd: Umowa", attachments: [] });
     expect(draft.inReplyTo).toBeUndefined();
+  });
+
+  it("przekazuje pliki ze skrzynki, ale nie obrazy z treści, a odpowiedź ich nie bierze", () => {
+    const file = { contentType: "application/pdf", size: 2048, inline: false };
+    const attachments = [
+      { ...file, id: "1.2", filename: "logo.png", contentType: "image/png", inline: true },
+      { ...file, id: "2", filename: "umowa.pdf" },
+      { ...file, id: "3", filename: null },
+    ];
+    const draft = forwardDraft({ ...message, attachments }, "INBOX/Umowy");
+    expect(draft.attachments.map(({ name }) => name)).toEqual(["umowa.pdf", "załącznik"]);
+    expect(replyDraft({ ...message, attachments }, jan, true).attachments).toEqual([]);
+
+    const added = new Blob(["nowy"]);
+    const ready = draftToSend({
+      ...draft,
+      to: "anna@acme.test",
+      attachments: [...draft.attachments, { name: "nowy.txt", size: 4, file: added }],
+    });
+    expect(ready).toMatchObject({
+      input: {
+        attachments: [
+          { folder: "INBOX/Umowy", uid: 7, id: "2" },
+          { folder: "INBOX/Umowy", uid: 7, id: "3" },
+        ],
+      },
+      files: [added],
+    });
+  });
+
+  it("zatrzymuje pliki większe razem niż 25 MB", () => {
+    const half = { name: "film.mov", size: 13 * 1024 * 1024, file: new Blob() };
+    expect(attachmentsProblem([half])).toBeNull();
+    const problem = "Załączniki mają razem 26,0 MB, a mogą mieć najwyżej 25 MB.";
+    expect(draftToSend({ ...emptyDraft, to: "anna@acme.test", attachments: [half, half] })).toEqual({ problem });
   });
 
   it("nie wysyła bez odbiorcy ani z błędnym adresem", () => {

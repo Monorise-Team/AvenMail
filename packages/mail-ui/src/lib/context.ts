@@ -16,6 +16,11 @@ export interface MailContextValue {
   signIn?: (cancelled: AbortSignal) => Promise<string | null>;
   /** Wylogowanie poza przeglądarką: czyści sejf i unieważnia token w Core. */
   signOut?: () => Promise<void>;
+  /**
+   * Zapis pobranego pliku na urządzeniu. Zwraca nazwę zapisanego pliku w folderze „Pobrane” albo `null`, gdy
+   * pobieranie pokazuje sama przeglądarka.
+   */
+  saveFile: (name: string, data: ArrayBuffer) => Promise<string | null>;
 }
 
 export const MailContext = createContext<MailContextValue | null>(null);

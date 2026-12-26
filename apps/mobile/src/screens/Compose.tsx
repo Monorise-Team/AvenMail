@@ -1,3 +1,4 @@
+import type { SendRequest } from "@aven/contracts";
 import { draftToSend, type Draft } from "@aven/client/display";
 import { Button, Card, Screen, ScreenHeader, TextField, useMobileTheme } from "@monorise-team/mobile/ui";
 import { usePreventRemove } from "@react-navigation/native";
@@ -34,7 +35,7 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
   const [copyShown, setCopyShown] = useState(draft.cc !== "");
   const [problem, setProblem] = useState<string | null>(null);
   const send = useMutation({
-    mutationFn: (input: Parameters<typeof client.mail.send>[1]) => client.mail.send(accountId, input),
+    mutationFn: ({ input, files }: { input: SendRequest; files: Blob[] }) => client.mail.send(accountId, input, files),
     onSuccess: () => void refreshLists(accountId),
   });
   const { isPending: sending, isSuccess: sent } = send;
@@ -47,7 +48,7 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
       return;
     }
     setProblem(null);
-    send.mutate(ready.input);
+    send.mutate(ready);
   };
 
   // Szkiców nie zapisujemy, więc wyjście w połowie pisania wymaga potwierdzenia

@@ -231,7 +231,7 @@ export function MessageView({ route, navigation }: NativeStackScreenProps<RootSt
                   icon: Forward,
                   label: "Przekaż",
                   description: "Przekaż dalej",
-                  onPress: () => write(forwardDraft(message)),
+                  onPress: () => write(forwardDraft(message, ref.folder)),
                 },
               ]
             : []),

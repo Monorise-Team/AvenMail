@@ -41,7 +41,8 @@ import { Inbox, Plus, RefreshCw, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { readAccountParam } from "../lib/access.js";
 import { useAccounts } from "../lib/accounts.js";
-import { MailContext, useMailClient, type Platform } from "../lib/context.js";
+import { MailContext, useMailClient, type MailContextValue, type Platform } from "../lib/context.js";
+import { downloadInBrowser } from "../lib/files.js";
 import { openHash, parseView, useHash, VIEW_HASHES } from "../lib/views.js";
 import { AccountDialog } from "./AccountDialog.js";
 import { useSettingsHotkeys } from "./AppSidebar.js";
@@ -66,14 +67,19 @@ export interface MailAppProps {
   signIn?: (cancelled: AbortSignal) => Promise<string | null>;
   /** Wylogowanie w aplikacji na komputer (zob. MailContextValue.signOut). */
   signOut?: () => Promise<void>;
+  /** Zapis pliku w aplikacji na komputer (zob. MailContextValue.saveFile); domyślnie robi to przeglądarka. */
+  saveFile?: MailContextValue["saveFile"];
 }
 
 /** Cała poczta: logowanie, skrzynki, foldery, lista, czytanie i pisanie. Wspólna dla przeglądarki i komputera. */
-export function MailApp({ client, platform, signIn, signOut }: MailAppProps) {
+export function MailApp({ client, platform, signIn, signOut, saveFile = downloadInBrowser }: MailAppProps) {
   const [queryClient] = useState(
     () => new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: true } } }),
   );
-  const context = useMemo(() => ({ client, platform, signIn, signOut }), [client, platform, signIn, signOut]);
+  const context = useMemo(
+    () => ({ client, platform, signIn, signOut, saveFile }),
+    [client, platform, signIn, signOut, saveFile],
+  );
   return (
     <MailContext value={context}>
       <QueryClientProvider client={queryClient}>
@@ -244,8 +250,8 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
 
   const forward = useCallback(() => {
     if (!allowSend || !opened) return;
-    setDraft(forwardDraft(opened));
-  }, [allowSend, opened]);
+    setDraft(forwardDraft(opened, selection.folder));
+  }, [allowSend, opened, selection.folder]);
 
   const openAccount = useCallback((id: string) => {
     setAccountId(id);
@@ -490,6 +496,8 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
 
         <Reader
           open={selection.uid !== null}
+          accountId={activeId ?? ""}
+          folder={selection.folder}
           message={selection.uid ? message.data : undefined}
           loading={Boolean(selection.uid) && message.isPending}
           error={message.error ? errorMessage(message.error) : null}

@@ -15,6 +15,7 @@ import {
   ApiMeta,
   apiSuccessSchema,
   Attachment,
+  AttachmentRef,
   Capabilities,
   ErrorCode,
   Folder,
@@ -44,6 +45,7 @@ const ERROR_STATUS_SUMMARY: Record<ErrorStatus, string> = {
   403: "Brak dostępu do produktu albo brak uprawnienia",
   404: "Nie znaleziono zasobu",
   409: "Konflikt stanu zasobu",
+  413: "Za duże żądanie",
   422: "Błędne dane wejściowe lub odrzucone przez serwer poczty",
   426: "Wersja aplikacji na telefon wymaga aktualizacji",
   429: "Przekroczony limit zapytań",
@@ -105,15 +107,20 @@ export interface OpenApiRequestBodyObject {
     "application/json": {
       schema: { $ref: string };
     };
+    "multipart/form-data"?: {
+      schema: { $ref: string };
+    };
   };
 }
 
 export interface OpenApiResponseObject {
   description: string;
   content?: {
-    "application/json": {
+    "application/json"?: {
       schema: { $ref: string };
     };
+    /** Plik w dowolnym formacie; OpenAPI 3.1 opisuje go pustym obiektem. */
+    "*/*"?: Record<string, never>;
   };
 }
 
@@ -173,11 +180,15 @@ function buildSchemaRegistry(routes: readonly RouteDefinition[]) {
   register("Address", Address);
   register("MessageSummary", MessageSummary);
   register("Attachment", Attachment);
+  register("AttachmentRef", AttachmentRef);
 
   const responseEnvelopes = new Map<string, z.ZodType>();
   for (const route of routes) {
     if (route.requestBodySchemaName && route.requestBodySchema) {
       register(route.requestBodySchemaName, route.requestBodySchema);
+    }
+    if (route.requestFormSchemaName && route.requestFormSchema) {
+      register(route.requestFormSchemaName, route.requestFormSchema);
     }
     if (route.dataSchemaName && route.dataSchema) {
       register(route.dataSchemaName, route.dataSchema);
@@ -245,6 +256,11 @@ function buildOperation(route: RouteDefinition, idBySchema: ReadonlyMap<z.ZodTyp
     responses["204"] = {
       description: route.responseDescription,
     };
+  } else if (route.fileResponse) {
+    responses[String(route.successStatus)] = {
+      description: route.responseDescription,
+      content: { "*/*": {} },
+    };
   } else {
     const successSchemaName =
       route.envelope && route.responseSchemaName ? route.responseSchemaName : route.dataSchemaName;
@@ -291,6 +307,9 @@ function buildOperation(route: RouteDefinition, idBySchema: ReadonlyMap<z.ZodTyp
           "application/json": {
             schema: { $ref: `#/components/schemas/${route.requestBodySchemaName}` },
           },
+          ...(route.requestFormSchemaName
+            ? { "multipart/form-data": { schema: { $ref: `#/components/schemas/${route.requestFormSchemaName}` } } }
+            : {}),
         },
       }
     : undefined;

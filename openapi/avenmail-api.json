@@ -1167,6 +1167,158 @@
         }
       }
     },
+    "/api/v1/accounts/{id}/messages/{uid}/attachments/{attachmentId}": {
+      "get": {
+        "tags": [
+          "Mail"
+        ],
+        "operationId": "getAttachment",
+        "summary": "Pobranie załącznika",
+        "description": "Pobiera plik z wiadomości na żądanie z IMAP bez zapisywania go na serwerze. Odpowiedź zawsze ma `Content-Disposition: attachment`. Wymaga uprawnienia `avenmail.mail.read`.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Identyfikator podłączonej skrzynki pocztowej (UUID).",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "Numer UID wiadomości w folderze IMAP.",
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "attachmentId",
+            "in": "path",
+            "required": true,
+            "description": "Numer załącznika z pola `attachments[].id` wiadomości.",
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "pattern": "^\\d+(\\.\\d+)*$"
+            }
+          },
+          {
+            "name": "folder",
+            "in": "query",
+            "required": true,
+            "description": "Ścieżka folderu IMAP (np. `INBOX`).",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Plik z wiadomości.",
+            "content": {
+              "*/*": {}
+            }
+          },
+          "401": {
+            "description": "Brak albo nieważny token dostępu albo wygasła sesja (UNAUTHENTICATED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Brak dostępu do produktu albo brak uprawnienia (PRODUCT_ACCESS_REQUIRED, PERMISSION_DENIED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nie znaleziono zasobu (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Błędne dane wejściowe lub odrzucone przez serwer poczty (VALIDATION_FAILED, MAIL_AUTH_FAILED, MAIL_HOST_NOT_ALLOWED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Wewnętrzny błąd serwera (INTERNAL_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Nie udało się połączyć z serwerem poczty (MAIL_CONNECTION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Usługa zależna (MonoriseCore) chwilowo niedostępna (INTERNAL_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Przekroczony czas oczekiwania na odpowiedź serwera poczty (MAIL_TIMEOUT).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/accounts/{id}/messages/{uid}/move": {
       "post": {
         "tags": [
@@ -1330,7 +1482,7 @@
         ],
         "operationId": "sendMessage",
         "summary": "Wysłanie wiadomości e-mail przez SMTP",
-        "description": "Wysyła wiadomość przez SMTP i dopisuje kopię do folderu Wysłane (gdy serwer nie robi tego sam). Wymaga uprawnienia `avenmail.mail.send`.",
+        "description": "Wysyła wiadomość przez SMTP i dopisuje kopię do folderu Wysłane (gdy serwer nie robi tego sam). Nowe pliki wymagają `multipart/form-data`, a pliki z wiadomości w skrzynce wystarczy wskazać w `attachments`; razem najwyżej 25 MB. Wymaga uprawnienia `avenmail.mail.send`, a przy `attachments` także `avenmail.mail.read`.",
         "security": [
           {
             "bearerAuth": []
@@ -1354,11 +1506,16 @@
         ],
         "requestBody": {
           "required": true,
-          "description": "Odbiorcy, temat i treść wysyłanej wiadomości.",
+          "description": "Odbiorcy, temat, treść i załączniki wysyłanej wiadomości.",
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/SendRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/SendForm"
               }
             }
           }
@@ -1396,6 +1553,16 @@
           },
           "404": {
             "description": "Nie znaleziono zasobu (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Za duże żądanie (PAYLOAD_TOO_LARGE).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1817,6 +1984,11 @@
       "Attachment": {
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 100,
+            "pattern": "^\\d+(\\.\\d+)*$"
+          },
           "filename": {
             "type": [
               "string",
@@ -1836,10 +2008,36 @@
           }
         },
         "required": [
+          "id",
           "filename",
           "contentType",
           "size",
           "inline"
+        ]
+      },
+      "AttachmentRef": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "uid": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 100,
+            "pattern": "^\\d+(\\.\\d+)*$"
+          }
+        },
+        "required": [
+          "folder",
+          "uid",
+          "id"
         ]
       },
       "Capabilities": {
@@ -1944,6 +2142,7 @@
           "PRODUCT_ACCESS_REQUIRED",
           "NOT_FOUND",
           "VALIDATION_FAILED",
+          "PAYLOAD_TOO_LARGE",
           "CONFLICT",
           "RATE_LIMITED",
           "CLIENT_VERSION_UNSUPPORTED",
@@ -2636,6 +2835,27 @@
           "none"
         ]
       },
+      "SendForm": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "$ref": "#/components/schemas/SendRequest"
+          },
+          "files": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "binary",
+              "contentEncoding": "binary"
+            }
+          }
+        },
+        "required": [
+          "message",
+          "files"
+        ]
+      },
       "SendRequest": {
         "type": "object",
         "properties": {
@@ -2682,6 +2902,14 @@
             "items": {
               "type": "string",
               "maxLength": 998
+            }
+          },
+          "attachments": {
+            "default": [],
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttachmentRef"
             }
           }
         },
