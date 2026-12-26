@@ -31,6 +31,16 @@ Telefon nie uruchamia w wiadomości skryptów, więc nie da się policzyć gotow
 - Klawisze naciśnięte w ramce i kliknięte linki `mailto:` przekazuje aplikacji `MessageFrame`: skróty działają tak, jakby ramki nie było, a link otwiera okno pisania (`draftFromMailto`). Safari i aplikacja na Maca nie wysyłają zdarzeń z ramki bez skryptów, więc tam `mailto:` otwiera program pocztowy z systemu.
 - `color-scheme` ramki i strony w środku musi być taki sam, bo inaczej przeglądarka zamalowuje ramkę na biało.
 
+## Cytowana historia (`packages/client/src/display/quotes.ts`)
+
+Historia rozmowy na końcu wiadomości jest zwinięta pod „Cytowana treść”, a nowy tekst widać od razu. Zwija ją `<details>`, więc nie potrzeba skryptów ani w ramce, ani w widoku strony na telefonie.
+
+- **Jedna reguła, trzy miejsca:** `findHistory` działa na dowolnym drzewie HTML (`MessageTree`): w przeglądarce na DOM (`foldHistory` w `lib/html.ts`), a na telefonie na drzewie z `htmlparser2` (`message-html.ts`). Wiadomość bez HTML dzieli `splitHistory`.
+- **Skąd wiemy, że to historia:** klasy i identyfikatory Gmaila, Outlooka, Yahoo, Protona, Tuty i AvenMail, `blockquote type="cite"` (Apple Mail, Thunderbird), wiersz „… napisał(a):” nad cytatem albo nagłówek „Od, Wysłano, Temat”. Zwija się razem z tym wierszem.
+- **Zostaje widoczne:** odpowiedzi wpisane między cytatami, podpis pod cytatem, cytat bez nowego tekstu nad nim i przekazana wiadomość (`isForwarded` po temacie i nagłówek „Forwarded message”).
+- Zwijamy po czyszczeniu i dopasowaniu kolorów, żeby osłony działały na całej wiadomości. Cytat w oknie pisania jest rozwinięty.
+- Czas rośnie liniowo z długością wiadomości, bo treść od nadawcy może mieć tysiące zagnieżdżonych cytatów. Nowy program pocztowy dopisz do `packages/mail-ui/test/quotes.test.ts`.
+
 ## Pisanie z formatowaniem
 
 Przeglądarka i komputer piszą w edytorze TipTap (`components/RichText.tsx`), a telefon zwykłym tekstem. Wspólna część to same napisy, bez DOM, w `packages/client/src/display/rich.ts`.

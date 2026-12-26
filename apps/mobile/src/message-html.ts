@@ -4,18 +4,23 @@ import {
   bodyStyle,
   FILLED_BODY,
   cleanCss,
+  findHistory,
   hasRemoteCssImage,
   HIDDEN_IMAGE,
+  HISTORY_CLASS,
+  HISTORY_LABEL,
   isBackdrop,
   isEmbeddedImage,
   isRemoteImage,
   isSafeLink,
   isTrackingImage,
+  mayHaveHistory,
   normalizeUrl,
   type ColorScope,
   type MessageMode,
+  type MessageTree,
 } from "@aven/client/display";
-import { Parser } from "htmlparser2";
+import { DomUtils, parseDocument, Parser } from "htmlparser2";
 
 /**
  * Czyszczenie HTML wiadomości na telefonie. React Native nie ma DOM, którego potrzebuje DOMPurify z przeglądarki,
@@ -77,9 +82,34 @@ export interface CleanOptions {
   remoteImages: boolean;
   /** Tryb karty, do którego dopasowujemy kolory, albo `null` dla oryginalnych kolorów na białej kartce. */
   mode: MessageMode | null;
+  /** Zwija cytowaną historię pod nową treścią. */
+  foldHistory?: boolean;
 }
 
-export function cleanMessageHtml(source: string, { remoteImages, mode }: CleanOptions): CleanMessage {
+type ParsedNode = ReturnType<typeof parseDocument>["children"][number];
+
+const PARSED_TREE: MessageTree<ParsedNode> = {
+  children: (node) => DomUtils.getChildren(node),
+  tag: (node) => ("attribs" in node ? node.name : null),
+  attribute: (node, name) => ("attribs" in node ? (node.attribs[name] ?? null) : null),
+  text: (node) => (node.type === "text" ? node.data : ""),
+};
+
+/** Chowa historię w `<details>`, które rozwija się bez skryptów; `html` jest już oczyszczony. */
+function foldQuotedHistory(html: string): string {
+  if (!mayHaveHistory(html)) return html;
+  const page = parseDocument(html);
+  const history = findHistory<ParsedNode>(page as unknown as ParsedNode, PARSED_TREE);
+  if (!history) return html;
+  const box = `<details class="${HISTORY_CLASS}"><summary>${HISTORY_LABEL}</summary></details>`;
+  const [details] = DomUtils.getElementsByTagName("details", parseDocument(box));
+  DomUtils.prepend(history[0]!, details!);
+  for (const node of history) DomUtils.appendChild(details!, node);
+  return DomUtils.getOuterHTML(page, { encodeEntities: "utf8" });
+}
+
+export function cleanMessageHtml(source: string, options: CleanOptions): CleanMessage {
+  const { remoteImages, mode } = options;
   const colors = mode && { mode, remoteImages };
   // Na czym leżą kolejne otwarte elementy; ostatni to ten, w którym teraz jesteśmy
   const scopes: ColorScope[] = ["page"];
@@ -193,7 +223,7 @@ export function cleanMessageHtml(source: string, { remoteImages, mode }: CleanOp
     { decodeEntities: true },
   );
   parser.end(source);
-  return { html, hasRemoteImages };
+  return { html: options.foldHistory ? foldQuotedHistory(html) : html, hasRemoteImages };
 }
 
 export type LinkTarget =

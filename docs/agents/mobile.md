@@ -17,6 +17,7 @@ AvenMail na telefonie to ta sama poczta co w przeglądarce i na komputerze. Przy
 | `src/files.ts`              | podgląd załącznika, adres miniatury, wybór plików i zdjęć oraz usuwanie ich kopii z telefonu                                           |
 | `src/message-html.ts`       | czyszczenie HTML wiadomości i decyzja, co zrobić z dotkniętym adresem                                                                  |
 | `src/parts/HtmlMessage.tsx` | odizolowany widok strony z treścią HTML                                                                                                |
+| `src/parts/MessageText.tsx` | wiadomość bez HTML ze zwiniętą historią                                                                                                |
 | `src/parts/Attachments.tsx` | kafelki załączników w wiadomości i przy pisaniu                                                                                        |
 | `src/parts/`                | wiersze folderów i list, pola formularzy, pasek działań, przełączanie skrzynek                                                         |
 | `src/screens/`              | zakładki `Messages`, `Folders` i `Settings` (`Tabs`) oraz ekrany nad nimi: `MessageView`, `Search`, `Compose` i `AddAccount`           |

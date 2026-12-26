@@ -1,11 +1,12 @@
 "use client";
 
-import { displayName, formatAddresses, readerDate, splitLinks } from "@aven/client/display";
+import { displayName, formatAddresses, isForwarded, readerDate } from "@aven/client/display";
 import type { Message } from "@aven/contracts";
 import { Avatar } from "@monorise-team/ui";
 import type { ReactNode } from "react";
 import { MessageAttachments } from "./Attachments.js";
 import { MessageBody } from "./MessageBody.js";
+import { MessageText } from "./MessageText.js";
 import { Unsubscribe } from "./Unsubscribe.js";
 
 /** Pojedyncza wiadomość od wiersza nadawcy po załączniki; wspólna dla otwartej i rozwiniętej w rozmowie. */
@@ -77,25 +78,14 @@ export function MessageContent({
         {headerActions}
       </div>
       {message.html ? (
-        <MessageBody html={message.html} originalColors={originalColors} onMailto={onMailto} />
+        <MessageBody
+          html={message.html}
+          originalColors={originalColors}
+          foldHistory={!isForwarded(message.subject)}
+          onMailto={onMailto}
+        />
       ) : (
-        <div className="text-sm leading-relaxed whitespace-pre-wrap text-text-secondary">
-          {splitLinks(message.text ?? "").map((part, index) =>
-            part.href ? (
-              <a
-                key={index}
-                href={part.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="break-all text-link hover:underline"
-              >
-                {part.text}
-              </a>
-            ) : (
-              part.text
-            ),
-          )}
-        </div>
+        <MessageText text={message.text ?? ""} foldHistory={!isForwarded(message.subject)} />
       )}
       <MessageAttachments accountId={accountId} folder={folder} message={message} />
       {footerActions}

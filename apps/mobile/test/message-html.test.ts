@@ -107,3 +107,28 @@ describe("adresy w wiadomości", () => {
     }
   });
 });
+
+describe("cytowana historia", () => {
+  const quote = '<blockquote type="cite"><p>Kiedy dostawa &amp; ile?</p></blockquote>';
+  const fold = (html: string) => cleanMessageHtml(html, { remoteImages: false, mode: null, foldHistory: true }).html;
+
+  it("zwija się pod nową treścią razem z wierszem nad nią", () => {
+    const wrote = "<p>W dniu 26.12.2026 Anna napisał(a):</p>";
+    expect(fold(`<body><p>W piątek &lt;rano&gt;</p>${wrote}${quote}</body>`)).toBe(
+      `<div><p>W piątek &lt;rano&gt;</p><details class="aven-history"><summary>Cytowana treść</summary>${wrote}${quote}</details></div>`,
+    );
+  });
+
+  it("bez nowej treści albo bez zgody ekranu nic się nie zmienia", () => {
+    expect(fold(quote)).toBe(quote);
+    expect(clean(`<p>W piątek</p>${quote}`)).toBe(`<p>W piątek</p>${quote}`);
+  });
+
+  it("nie przywraca niczego, co usunęło czyszczenie", () => {
+    const html = fold(
+      `<p>W piątek</p><blockquote type="cite"><script>x()</script><a href="javascript:x()">a</a></blockquote>`,
+    );
+    expect(html).toContain("<details");
+    expect(html).not.toMatch(/script/);
+  });
+});
