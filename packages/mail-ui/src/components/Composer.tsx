@@ -52,8 +52,8 @@ const KINDS: Record<ReplyOrigin["kind"], { label: string; icon: ReactNode }> = {
 const FRAME: Record<WritingPlacement, string> = {
   inline: "mr-enter rounded-card border border-border-primary bg-bg-secondary",
   window:
-    "mr-float mr-enter pointer-events-auto order-first w-xl max-w-full overflow-hidden rounded-2xl backdrop-blur-xl max-[900px]:fixed max-[900px]:inset-2 max-[900px]:z-10 max-[900px]:h-auto max-[900px]:w-auto",
-  bar: "mr-float pointer-events-auto w-64 max-w-full overflow-hidden rounded-card backdrop-blur-xl",
+    "mr-float mr-enter pointer-events-auto order-first w-xl max-w-full overflow-hidden rounded-2xl max-[900px]:fixed max-[900px]:inset-2 max-[900px]:z-10 max-[900px]:h-auto max-[900px]:w-auto",
+  bar: "mr-float pointer-events-auto w-64 max-w-full overflow-hidden rounded-card",
 };
 
 /**

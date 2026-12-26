@@ -28,6 +28,7 @@ import { OutboxProvider } from "./outbox";
 import type { MailPreferences } from "./preferences";
 import { AddAccount } from "./screens/AddAccount";
 import { Compose } from "./screens/Compose";
+import { Contact } from "./screens/Contact";
 import { FolderName } from "./screens/FolderName";
 import { MessageView } from "./screens/MessageView";
 import { Search } from "./screens/Search";
@@ -166,6 +167,7 @@ function Mail({
             <Stack.Navigator screenOptions={{ headerShown: false }}>
               <Stack.Screen name="Tabs" component={Tabs} />
               <Stack.Screen name="Message" component={MessageView} />
+              <Stack.Screen name="Contact" component={Contact} />
               <Stack.Screen name="Search" component={Search} />
               <Stack.Group
                 screenOptions={{

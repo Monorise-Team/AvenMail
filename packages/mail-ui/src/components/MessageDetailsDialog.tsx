@@ -11,10 +11,11 @@ import {
   readerDate,
   senderVerdict,
 } from "@aven/client/display";
-import { Banner, Button, cn, Dialog, EmptyState, Skeleton } from "@monorise-team/ui";
+import { Banner, Button, cn, Dialog, EmptyState, Skeleton, useToast } from "@monorise-team/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Code2, Copy, Download, RefreshCw, ShieldAlert, ShieldCheck, ShieldQuestionMark } from "lucide-react";
 import { useEffect, useState } from "react";
+import { COPY_FAILED, copyText } from "../lib/clipboard.js";
 import { useMailClient } from "../lib/context.js";
 
 const SOURCE_TOO_LARGE_MESSAGE = "Wiadomość jest za duża, aby pobrać jej źródło. Limit to 25 MB.";
@@ -55,6 +56,7 @@ export function MessageDetailsDialog({
   const queryClient = useQueryClient();
   const [showSource, setShowSource] = useState(false);
   const [copied, setCopied] = useState(false);
+  const { toast } = useToast();
 
   useEffect(() => {
     if (!copied) return;
@@ -100,9 +102,9 @@ export function MessageDetailsDialog({
   const preview = source.data ? decodeSourcePreview(source.data) : null;
 
   async function copySource() {
-    if (!preview || !navigator.clipboard?.writeText) return;
-    await navigator.clipboard.writeText(preview.text);
-    setCopied(true);
+    if (!preview) return;
+    if (await copyText(preview.text)) setCopied(true);
+    else toast(COPY_FAILED);
   }
 
   return (
