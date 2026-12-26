@@ -9,11 +9,14 @@ import {
   draftFromMessage,
   errorMessage,
   folderLabel,
+  groupThreads,
+  mayHaveThread,
   normalizeSearch,
   permanentRemovalQuestion,
   resolveAccessDenialMessage,
   SEARCH_MAX_LENGTH,
   type Draft,
+  type Thread,
 } from "@aven/client/display";
 import type { Folder, MailAccount, Me, Message, MessageRef, MessageSummary } from "@aven/contracts";
 import {
@@ -50,6 +53,7 @@ import { useOutbox, type ReturnedMessage } from "../lib/outbox.js";
 import { readPreferences, usePreferences } from "../lib/preferences.js";
 import { richDraft, richForward, richNew, richReply } from "../lib/rich-drafts.js";
 import { SHORTCUTS } from "../lib/shortcuts.js";
+import { threadQuery } from "../lib/thread-query.js";
 import { openHash, parseView, useHash, VIEW_HASHES } from "../lib/views.js";
 import { AccountDialog } from "./AccountDialog.js";
 import { useSettingsHotkeys } from "./AppSidebar.js";
@@ -259,6 +263,14 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     () => activeFeed.data?.pages.flatMap((page) => page.messages) ?? [],
     [activeFeed.data],
   );
+  const threading = preferences.groupThreads && currentFolder?.role !== "drafts";
+  const rows: readonly Thread[] = useMemo(
+    () => (threading ? groupThreads(list) : list.map((item) => ({ latest: item, messages: [item] }))),
+    [list, threading],
+  );
+
+  const rowOfUid = (uid: number): Thread | undefined =>
+    rows.find((row) => row.latest.uid === uid || row.messages.some((item) => item.uid === uid));
 
   const submitSearch = useCallback(() => {
     const normalized = normalizeSearch(searchInput);
@@ -267,10 +279,10 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     else setActiveSearch(normalized);
   }, [activeSearch, refetchSearch, searchInput]);
 
-  const messageQuery = (uid: number | null) =>
+  const messageQuery = (uid: number | null, folder = selection.folder) =>
     queryOptions({
-      queryKey: ["message", activeId, selection.folder, uid],
-      queryFn: () => client.mail.message(activeId!, selection.folder, uid!),
+      queryKey: ["message", activeId, folder, uid],
+      queryFn: () => client.mail.message(activeId!, folder, uid!),
       staleTime: 5 * 60_000,
       retry: (count, error) => !(error instanceof ApiError && error.code === "NOT_FOUND") && count < 1,
     });
@@ -282,11 +294,14 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   // Otwarta wersja robocza mogła zostać zastąpiona nowszym UID: wracamy do listy bez komunikatu błędu
   const messageNotFound = message.error instanceof ApiError && message.error.code === "NOT_FOUND";
   const openUid = messageNotFound ? null : selection.uid;
+  const selectedRow = openUid !== null ? rowOfUid(openUid) : undefined;
+  const selectedRowUid = selectedRow ? selectedRow.latest.uid : openUid;
 
   const refreshLists = useCallback(async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["folders", activeId] }),
       queryClient.invalidateQueries({ queryKey: ["messages", activeId] }),
+      queryClient.invalidateQueries({ queryKey: ["thread", activeId] }),
     ]);
   }, [activeId, queryClient]);
 
@@ -294,11 +309,11 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   const listKey = JSON.stringify([activeId, selection.folder, activeSearch, unreadOnly]);
   const [checkedIn, setCheckedIn] = useState({ listKey, uids: NOTHING_CHECKED });
   const checked = checkedIn.listKey === listKey ? checkedIn.uids : NOTHING_CHECKED;
-  const checkedMessages = list.filter(({ uid }) => checked.has(uid));
+  const checkedRows = rows.filter((row) => row.messages.some(({ uid }) => checked.has(uid)));
   const setChecked = (uids: Iterable<number>) => setCheckedIn({ listKey, uids: new Set(uids) });
   /** Otwarte menu z folderami dla zaznaczonych albo otwartej wiadomości. */
   const [moving, setMoving] = useState(false);
-  /** Od tej wiadomości zaznacza kliknięcie z klawiszem Shift. */
+  /** Od tego wiersza zaznacza kliknięcie z klawiszem Shift. */
   const checkedFrom = useRef<number | null>(null);
   const pendingReadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cancelPendingRead = useCallback(() => {
@@ -322,32 +337,47 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
 
   const openMessage = (uid: number) => {
     setSelection((current) => ({ ...current, uid }));
-    checkedFrom.current = uid;
+    const row = rowOfUid(uid);
+    checkedFrom.current = row?.latest.uid ?? uid;
+    // Razem z wiadomością, a nie po niej, żeby rozmowa nie dochodziła z opóźnieniem
+    if (activeId && threading && row && mayHaveThread(row.latest, row)) {
+      void queryClient.prefetchQuery(threadQuery(client, activeId, selection.folder, uid));
+    }
   };
   const check = (uid: number, range = false) => {
-    const from = range ? list.findIndex((item) => item.uid === checkedFrom.current) : -1;
-    checkedFrom.current = uid;
+    const target = rowOfUid(uid);
+    if (!target) return;
+    const from = range ? rows.findIndex((row) => row.latest.uid === checkedFrom.current) : -1;
+    checkedFrom.current = target.latest.uid;
     if (from >= 0) {
-      const to = list.findIndex((item) => item.uid === uid);
-      const between = list.slice(Math.min(from, to), Math.max(from, to) + 1);
-      setChecked([...checked, ...between.map((item) => item.uid)]);
+      const to = rows.findIndex((row) => row.latest.uid === target.latest.uid);
+      const between = rows.slice(Math.min(from, to), Math.max(from, to) + 1);
+      setChecked([...checked, ...between.flatMap((row) => row.messages.map((item) => item.uid))]);
     } else {
-      setChecked(checked.has(uid) ? [...checked].filter((other) => other !== uid) : [...checked, uid]);
+      const rowUids = new Set(target.messages.map((item) => item.uid));
+      const allChecked = target.messages.every((item) => checked.has(item.uid));
+      setChecked(allChecked ? [...checked].filter((other) => !rowUids.has(other)) : [...checked, ...rowUids]);
     }
   };
 
-  // Otwarta wiadomość staje się przeczytana według ustawienia; zmiana ustawienia w trakcie nie działa wstecz
+  // Otwarta rozmowa staje się przeczytana według ustawienia; zmiana ustawienia w trakcie nie działa wstecz
   const opened = openUid ? message.data : undefined;
   const openedKey = opened ? `${activeId ?? ""}\0${selection.folder}\0${opened.uid}` : null;
   const onMessageOpened = useEffectEvent(() => {
-    if (!opened || opened.seen) return;
+    if (!opened) return;
+    const unreadUids = new Set<number>();
+    if (!opened.seen) unreadUids.add(opened.uid);
+    for (const item of selectedRow?.messages ?? []) {
+      if (!item.seen) unreadUids.add(item.uid);
+    }
+    if (unreadUids.size === 0) return;
+    const uids = [...unreadUids];
     if (preferences.markRead === "instant") {
-      actions.setFlags([opened.uid], { seen: true });
+      actions.setFlags(uids, { seen: true });
     } else if (preferences.markRead === "delayed") {
-      const { uid } = opened;
       pendingReadTimer.current = setTimeout(() => {
         pendingReadTimer.current = null;
-        if (readPreferences().markRead === "delayed") actions.setFlags([uid], { seen: true });
+        if (readPreferences().markRead === "delayed") actions.setFlags(uids, { seen: true });
       }, MARK_READ_DELAY_MS);
     }
   });
@@ -356,19 +386,19 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     return cancelPendingRead;
   }, [openedKey, cancelPendingRead]);
 
-  /** Ostatnio otwarta wiadomość i jej miejsce na liście, żeby J i K szły dalej także po jej zamknięciu. */
+  /** Ostatnio otwarty wiersz i jego miejsce na liście, żeby J i K szły dalej także po jego zamknięciu. */
   const lastOpened = useRef({ listKey, uid: 0, index: 0 });
   useEffect(() => {
-    const index = list.findIndex(({ uid }) => uid === openUid);
-    if (openUid && index >= 0) lastOpened.current = { listKey, uid: openUid, index };
-  }, [list, listKey, openUid]);
+    const index = rows.findIndex((row) => row.latest.uid === selectedRowUid);
+    if (selectedRowUid && index >= 0) lastOpened.current = { listKey, uid: selectedRowUid, index };
+  }, [rows, listKey, selectedRowUid]);
   const step = (by: 1 | -1) => {
     const last = lastOpened.current.listKey === listKey ? lastOpened.current : null;
-    const at = list.findIndex(({ uid }) => uid === (openUid ?? last?.uid));
+    const at = rows.findIndex((row) => row.latest.uid === (selectedRowUid ?? last?.uid));
     // Na miejscu wiadomości zabranej z listy jest już następna
     const next = at >= 0 ? at + by : (last?.index ?? 0) + Math.min(by, 0);
-    const item = list[Math.max(0, Math.min(list.length - 1, next))];
-    if (item) openMessage(item.uid);
+    const item = rows[Math.max(0, Math.min(rows.length - 1, next))];
+    if (item) openMessage(item.latest.uid);
   };
 
   const openWriting = (message: Omit<Writing, "id">) => {
@@ -390,8 +420,8 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   }, [writingNow]);
 
   /** Pobiera wiadomość, jeśli nie jest otwarta, i zaczyna z niej pisać. */
-  const writeFrom = async (uid: number, start: (message: Message) => Draft) => {
-    const query = messageQuery(uid);
+  const writeFrom = async (uid: number, folder: string, start: (message: Message) => Draft) => {
+    const query = messageQuery(uid, folder);
     try {
       startWriting(start(queryClient.getQueryData(query.queryKey) ?? (await queryClient.fetchQuery(query))));
     } catch (error) {
@@ -401,10 +431,14 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   const write: WriteActions | undefined =
     allowSend && account
       ? {
-          onReply: (uid) => void writeFrom(uid, (source) => richReply(source, account, false)),
-          onReplyAll: (uid) => void writeFrom(uid, (source) => richReply(source, account, true)),
-          onForward: (uid) => void writeFrom(uid, (source) => richForward(source, selection.folder, account)),
-          onContinueDraft: (uid) => void writeFrom(uid, (source) => draftFromMessage(source, selection.folder)),
+          onReply: (uid, folder = selection.folder) =>
+            void writeFrom(uid, folder, (source) => richReply(source, account, false)),
+          onReplyAll: (uid, folder = selection.folder) =>
+            void writeFrom(uid, folder, (source) => richReply(source, account, true)),
+          onForward: (uid, folder = selection.folder) =>
+            void writeFrom(uid, folder, (source) => richForward(source, folder, account)),
+          onContinueDraft: (uid) =>
+            void writeFrom(uid, selection.folder, (source) => draftFromMessage(source, selection.folder)),
         }
       : undefined;
 
@@ -463,12 +497,12 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
 
   useSettingsHotkeys();
 
-  /** Wiadomości, których dotyczy skrót: zaznaczone, otwarta albo ta, na której stoi klawiatura. */
-  const shortcutTargets = (): MessageSummary[] => {
-    if (checkedMessages.length) return checkedMessages;
-    if (opened) return [opened];
+  /** Wiersze (rozmowy), których dotyczy skrót: zaznaczone, otwarty albo ten, na którym stoi klawiatura. */
+  const shortcutTargets = (): readonly Thread[] => {
+    if (checkedRows.length) return checkedRows;
+    if (opened) return [selectedRow ?? { latest: opened, messages: [opened] }];
     const focused = messageAt(document.activeElement);
-    return list.filter(({ uid }) => uid === focused);
+    return focused !== null ? rows.filter((row) => row.latest.uid === focused) : [];
   };
 
   const focusSearch = () => {
@@ -479,7 +513,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   /** Wykonuje skrót i mówi, czy klawisz był skrótem. */
   const runShortcut = (key: string): boolean => {
     const targets = allowRead ? shortcutTargets() : [];
-    const uids = targets.map(({ uid }) => uid);
+    const uids = targets.flatMap((row) => row.messages.map(({ uid }) => uid));
     const { archive } = actions;
     const junk = folders.data?.find(({ role }) => role === "junk");
     switch (key) {
@@ -502,14 +536,16 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
             ? write.onReplyAll
             : write.onForward)(opened.uid);
         return true;
-      case "s":
-        actions.setFlags(uids, { flagged: !targets.every(({ flagged }) => flagged) });
+      case "s": {
+        const allStarred = targets.every((row) => row.messages.some(({ flagged }) => flagged));
+        actions.setFlags(allStarred ? uids : targets.map(({ latest }) => latest.uid), { flagged: !allStarred });
         return uids.length > 0;
+      }
       case "u":
-        setFlags(uids, { seen: targets.every(({ seen }) => !seen) });
+        setFlags(uids, { seen: targets.every((row) => row.messages.every(({ seen }) => !seen)) });
         return uids.length > 0;
       case "x": {
-        const uid = messageAt(document.activeElement) ?? openUid;
+        const uid = messageAt(document.activeElement) ?? selectedRowUid;
         if (allowRead && uid) check(uid);
         return Boolean(allowRead && uid);
       }
@@ -517,7 +553,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
         archive?.(uids);
         return Boolean(archive && uids.length);
       case "v":
-        if (allowRead && (checkedMessages.length || opened)) setMoving(true);
+        if (allowRead && (checkedRows.length || opened)) setMoving(true);
         else return false;
         return true;
       case "!":
@@ -532,7 +568,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
         focusSearch();
         return true;
       case "Escape":
-        if (checkedMessages.length) setChecked(NOTHING_CHECKED);
+        if (checkedRows.length) setChecked(NOTHING_CHECKED);
         else closeMessage();
         return true;
       default:
@@ -577,6 +613,15 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     ) : undefined;
 
   let content: ReactNode;
+  const openedThreadUids = selectedRow ? selectedRow.messages.map(({ uid }) => uid) : opened ? [opened.uid] : [];
+  const commandThreads: readonly Thread[] =
+    view !== "mail"
+      ? []
+      : checkedRows.length
+        ? checkedRows
+        : opened
+          ? [selectedRow ?? { latest: opened, messages: [opened] }]
+          : [];
   if (view === "settings") {
     content = (
       <SettingsView
@@ -663,9 +708,9 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
           searchInput={searchInput}
           searchRef={searchRef}
           hidden={openUid !== null}
-          selectedUid={openUid}
+          selectedUid={selectedRowUid}
           checked={checked}
-          messages={list}
+          threads={rows}
           total={activeFeed.data?.pages[0]?.total}
           isPending={activeFeed.isPending}
           isFetching={activeFeed.isFetching}
@@ -678,7 +723,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
           onSearchClear={clearSearch}
           actions={menuActions}
           write={write}
-          moving={moving && checkedMessages.length > 0}
+          moving={moving && checkedRows.length > 0}
           onMovingChange={setMoving}
           onSelect={(uid) => {
             openMessage(uid);
@@ -695,12 +740,23 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
           open={openUid !== null}
           readingPane={preferences.readingPane}
           defaultReply={preferences.defaultReply}
+          groupThreads={threading}
+          threadGroup={selectedRow}
           accountId={activeId ?? ""}
           folder={selection.folder}
           folders={folders.data ?? NO_FOLDERS}
           message={opened}
           loading={Boolean(openUid) && message.isPending}
           error={message.error && !messageNotFound ? errorMessage(message.error) : null}
+          write={
+            write
+              ? {
+                  onReply: (uid, folder) => write.onReply(uid, folder),
+                  onReplyAll: (uid, folder) => write.onReplyAll(uid, folder),
+                  onForward: (uid, folder) => write.onForward(uid, folder),
+                }
+              : undefined
+          }
           actions={{
             onBack: closeMessage,
             onContinueDraft: write && (() => opened && write.onContinueDraft(opened.uid)),
@@ -709,11 +765,11 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
             onForward: () => opened && write?.onForward(opened.uid),
             onToggleFlag: () => opened && actions.setFlags([opened.uid], { flagged: !opened.flagged }),
             onToggleSeen: () => opened && setFlags([opened.uid], { seen: !opened.seen }),
-            onArchive: actions.archive && (() => opened && actions.archive?.([opened.uid])),
-            onMove: (to) => opened && actions.move([opened.uid], to),
-            moving: moving && checkedMessages.length === 0,
+            onArchive: actions.archive && (() => opened && actions.archive?.(openedThreadUids)),
+            onMove: (to) => opened && actions.move(openedThreadUids, to),
+            moving: moving && checkedRows.length === 0,
             onMovingChange: setMoving,
-            onDelete: () => opened && actions.remove([opened.uid]),
+            onDelete: () => opened && actions.remove(openedThreadUids),
             onMailto: allowSend ? (href) => startNew(draftFromMailto(href)) : undefined,
           }}
         />
@@ -774,7 +830,8 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
         accountId={activeId}
         folder={selection.folder}
         folders={folders.data ?? NO_FOLDERS}
-        messages={view !== "mail" ? [] : checkedMessages.length ? checkedMessages : opened ? [opened] : []}
+        threads={commandThreads}
+        hasChecked={checkedRows.length > 0}
         actions={menuActions}
         write={write}
         onCompose={account && compose}

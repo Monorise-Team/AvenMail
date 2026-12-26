@@ -33,6 +33,7 @@ const mailEngine = vi.hoisted(() => ({
   getMessageDetails: vi.fn(),
   getMessageSource: vi.fn(),
   unsubscribe: vi.fn(),
+  getThread: vi.fn(),
   saveDraft: vi.fn(),
   deleteDraft: vi.fn(),
 }));

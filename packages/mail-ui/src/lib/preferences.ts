@@ -23,6 +23,7 @@ export interface Preferences {
   readingPane: ReadingPane;
   markRead: MarkReadMode;
   defaultReply: DefaultReply;
+  groupThreads: boolean;
 }
 
 const STORAGE_KEY = "avenmail.preferences";
@@ -32,6 +33,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   readingPane: "right",
   markRead: "instant",
   defaultReply: "sender",
+  groupThreads: true,
 };
 
 function oneOf<T>(values: readonly T[], candidate: unknown, fallback: T): T {
@@ -50,6 +52,7 @@ function parse(raw: string | null): Preferences {
       readingPane: oneOf(READING_PANES, stored.readingPane, DEFAULT_PREFERENCES.readingPane),
       markRead: oneOf(MARK_READ_MODES, stored.markRead, DEFAULT_PREFERENCES.markRead),
       defaultReply: oneOf(DEFAULT_REPLIES, stored.defaultReply, DEFAULT_PREFERENCES.defaultReply),
+      groupThreads: typeof stored.groupThreads === "boolean" ? stored.groupThreads : DEFAULT_PREFERENCES.groupThreads,
     };
   } catch {
     return DEFAULT_PREFERENCES;

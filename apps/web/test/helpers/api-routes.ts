@@ -11,6 +11,7 @@ import * as accountMessagesSearch from "@/app/api/v1/accounts/[id]/messages/sear
 import * as accountMessageByUid from "@/app/api/v1/accounts/[id]/messages/[uid]/route";
 import * as accountMessageDetails from "@/app/api/v1/accounts/[id]/messages/[uid]/details/route";
 import * as accountMessageSource from "@/app/api/v1/accounts/[id]/messages/[uid]/source/route";
+import * as accountMessageThread from "@/app/api/v1/accounts/[id]/messages/[uid]/thread/route";
 import * as accountAttachment from "@/app/api/v1/accounts/[id]/messages/[uid]/attachments/[attachmentId]/route";
 import * as accountMessageMove from "@/app/api/v1/accounts/[id]/messages/[uid]/move/route";
 import * as accountMessageUnsubscribe from "@/app/api/v1/accounts/[id]/messages/[uid]/unsubscribe/route";
@@ -70,6 +71,7 @@ export const ROUTE_HANDLERS: Readonly<Record<string, AnyNextRouteHandler>> = {
   "DELETE /api/v1/accounts/{id}/messages/{uid}": adapt(accountMessageByUid.DELETE),
   "GET /api/v1/accounts/{id}/messages/{uid}/details": adapt(accountMessageDetails.GET),
   "GET /api/v1/accounts/{id}/messages/{uid}/source": adapt(accountMessageSource.GET),
+  "GET /api/v1/accounts/{id}/messages/{uid}/thread": adapt(accountMessageThread.GET),
   "GET /api/v1/accounts/{id}/messages/{uid}/attachments/{attachmentId}": adapt(accountAttachment.GET),
   "POST /api/v1/accounts/{id}/messages/{uid}/move": adapt(accountMessageMove.POST),
   "POST /api/v1/accounts/{id}/messages/{uid}/unsubscribe": adapt(accountMessageUnsubscribe.POST),

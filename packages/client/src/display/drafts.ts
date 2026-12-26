@@ -1,6 +1,7 @@
 import {
   MAX_ATTACHMENTS_BYTES,
   MAX_HTML_LENGTH,
+  type Address,
   type Attachment,
   type AttachmentRef,
   type DraftRequest,
@@ -50,12 +51,21 @@ export function newDraft(account: Pick<MailAccount, "signature">, start: Partial
   return { ...draft, text: draft.text + signatureText(account) };
 }
 
-/** Odpowiedź do nadawcy albo, z `all`, także do pozostałych odbiorców (bez własnej skrzynki). */
+/** Tyle poprzednich wiadomości przyjmuje serwer przy wysyłaniu. */
+const MAX_REPLY_REFERENCES = 100;
+
+/**
+ * Odpowiedź do nadawcy albo, z `all`, także do pozostałych odbiorców (bez własnej skrzynki). Odpowiedź na własną
+ * wysłaną wiadomość idzie do osób, do których była wysłana, a nie do siebie.
+ */
 export function replyDraft(message: Message, account: Pick<MailAccount, "email" | "signature">, all: boolean): Draft {
-  const others = all
-    ? [...message.to, ...message.cc].filter((a) => a.address.toLowerCase() !== account.email.toLowerCase())
-    : [];
-  const recipients = message.replyTo.length ? message.replyTo : message.from ? [message.from] : [];
+  const isOwn = ({ address }: Address) => address.toLowerCase() === account.email.toLowerCase();
+  const withoutOwn = (people: Address[]) => people.filter((person) => !isOwn(person));
+  const sentTo = message.from && isOwn(message.from) ? withoutOwn(message.to) : [];
+  const sender = message.replyTo.length ? message.replyTo : message.from ? [message.from] : [];
+  const recipients = sentTo.length ? sentTo : sender;
+  const others = all ? withoutOwn(sentTo.length ? message.cc : [...message.to, ...message.cc]) : [];
+  const references = [...message.references, ...(message.messageId ? [message.messageId] : [])];
   return {
     to: recipients.map((a) => a.address).join(", "),
     cc: others.map((a) => a.address).join(", "),
@@ -64,7 +74,11 @@ export function replyDraft(message: Message, account: Pick<MailAccount, "email" 
     text: signatureText(account) + quoteForReply(message),
     attachments: [],
     inReplyTo: message.messageId ?? undefined,
-    references: [...message.references, ...(message.messageId ? [message.messageId] : [])],
+    // Początek rozmowy i jej koniec wystarczą programom pocztowym, żeby ją złożyć
+    references:
+      references.length > MAX_REPLY_REFERENCES
+        ? [references[0]!, ...references.slice(1 - MAX_REPLY_REFERENCES)]
+        : references,
   };
 }
 

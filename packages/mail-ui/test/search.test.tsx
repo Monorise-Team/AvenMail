@@ -29,6 +29,8 @@ const account: MailAccount = {
 const summary = (uid: number, subject: string): MessageSummary => ({
   uid,
   messageId: `<${uid}@acme.test>`,
+  inReplyTo: null,
+  references: [],
   subject,
   from: { name: "Jan Kowalski", address: "jan@acme.test" },
   to: [{ name: null, address: "anna@acme.test" }],

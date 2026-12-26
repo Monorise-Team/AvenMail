@@ -37,7 +37,7 @@ const DEFAULT_REPLY_LABELS: Record<DefaultReply, string> = {
 /** „Ustawienia”, „Poczta”: czytanie, cofanie wysyłki, powiadomienia i ściąga ze skrótami. */
 export function MailPreferences({ onShowShortcuts }: { onShowShortcuts: () => void }) {
   const { platform } = useMailClient();
-  const { readingPane, markRead, defaultReply, undoSeconds, notifications } = usePreferences();
+  const { readingPane, markRead, defaultReply, groupThreads, undoSeconds, notifications } = usePreferences();
   // Przeglądarka pyta o zgodę dopiero po kliknięciu i sama nie mówi o jej zmianie
   const [permission, setPermission] = useState(() => notificationPermission(platform));
 
@@ -109,6 +109,12 @@ export function MailPreferences({ onShowShortcuts }: { onShowShortcuts: () => vo
               ))}
             </Select>
           }
+        />
+        <SettingToggleRow
+          label="Grupuj w rozmowy"
+          description="Wiadomość i odpowiedzi na nią są na liście jednym wierszem, a po otwarciu widać całą rozmowę."
+          checked={groupThreads}
+          onCheckedChange={(on) => changePreferences({ groupThreads: on })}
         />
       </SettingSection>
       <SettingSection title="Pisanie i powiadomienia">
