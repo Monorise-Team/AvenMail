@@ -13,10 +13,10 @@ AvenMail korzysta z bazy PostgreSQL 17 i Prisma 7 w paczce `packages/db` (`@aven
 
 Definiują typ wyliczeniowy `mail_security` (`ssl`, `starttls`, `none`), funkcje pomocnicze RLS oraz tabele sesji i skrzynek:
 
-| Tabela          | Schemat  | RLS | Przeznaczenie                                                                                                                                                                         |
-| --------------- | -------- | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sessions`      | `auth`   | Nie | Zaszyfrowane sesje przeglądarki (BFF, `@monorise-team/auth`). Serwer szuka ich po skrócie identyfikatora z ciasteczka przed poznaniem firmy.                                          |
-| `mail_accounts` | `public` | Tak | Podłączone skrzynki IMAP/SMTP (`id`, `organization_id`, `user_id`, `email`, hosty, porty, szyfrowanie, zaszyfrowane hasło `password_ciphertext`). Nigdy nie przechowuje treści maili. |
+| Tabela          | Schemat  | RLS | Przeznaczenie                                                                                                                                                                                                  |
+| --------------- | -------- | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sessions`      | `auth`   | Nie | Zaszyfrowane sesje przeglądarki (BFF, `@monorise-team/auth`). Serwer szuka ich po skrócie identyfikatora z ciasteczka przed poznaniem firmy.                                                                   |
+| `mail_accounts` | `public` | Tak | Podłączone skrzynki IMAP/SMTP (`id`, `organization_id`, `user_id`, `email`, hosty, porty, szyfrowanie, podpis `signature_html`, zaszyfrowane hasło `password_ciphertext`). Nigdy nie przechowuje treści maili. |
 
 ### Migracja kanału zdarzeń Core (`20261127000000_core_event_feed`)
 
