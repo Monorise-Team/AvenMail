@@ -230,6 +230,7 @@ describe("API: sesja, Core SDK, uprawnienia i ochrona CSRF", () => {
         jobTitle: "Specjalistka logistyki",
       },
       organization: { id: acme.id, name: "Acme" },
+      apps: { products: ["avenmail"], portal: false },
       capabilities: {
         hasProductAccess: true,
         readMail: true,

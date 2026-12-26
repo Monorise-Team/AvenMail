@@ -25,6 +25,7 @@ const operator: Me = {
   employee: { id: "entry-1", firstName: "Zespół", lastName: "Monorise", fullName: "Zespół Monorise", jobTitle: null },
   organization: { id: "org-1", name: "Acme" },
   capabilities: { hasProductAccess: true, readMail: false, sendMail: false, manageMailboxes: false },
+  apps: { products: [], portal: false },
   support: { expiresAt: "2026-12-28T12:00:00.000Z" },
 };
 
@@ -48,6 +49,7 @@ const renderApp = () =>
   );
 
 beforeEach(() => {
+  window.location.hash = "";
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
     addEventListener: vi.fn(),
@@ -88,6 +90,18 @@ describe("tryb wsparcia w AvenMail", () => {
     expect(screen.getByText("biuro@acme.test")).toBeInTheDocument();
     expect(matchesMailbox(mailbox({}), "KOWALSKI smtp")).toBe(true);
     expect(matchesMailbox(mailbox({}), "kowalski gmail")).toBe(false);
+  });
+
+  it("w „Ustawieniach” ma tylko „Wygląd”, a innych aplikacji i kont nie widzi", async () => {
+    me.mockResolvedValue({ ...operator, apps: { products: ["avenmail", "timotime"], portal: true } });
+    renderApp();
+    fireEvent.click(await screen.findByRole("link", { name: "Ustawienia" }));
+    const sections = await screen.findByRole("navigation", { name: "Sekcje ustawień" });
+    expect(within(sections).getAllByRole("link")).toHaveLength(1);
+    expect(sections).toHaveTextContent("Wygląd");
+    expect(screen.getByRole("note", { name: "Tryb wsparcia" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Aplikacje" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Przełącz konto" })).not.toBeInTheDocument();
   });
 
   it("po końcu zgody zabiera dane i nie proponuje logowania", async () => {

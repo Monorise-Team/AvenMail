@@ -3,10 +3,11 @@
 import { errorMessage } from "@aven/client/display";
 import type { Me } from "@aven/contracts";
 import { AppBackdrop, Banner, Button, Card, ProductIcon, Skeleton } from "@monorise-team/ui";
-import { LogOut, RefreshCw } from "lucide-react";
+import { ArrowLeftRight, LogOut, RefreshCw } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { AUTH_ERROR_MESSAGES, sanitizeReturnTo } from "../lib/access.js";
 import { useMailClient } from "../lib/context.js";
+import { switchAccount } from "./AppSidebar.js";
 
 function CenteredCardLayout({ children }: { children: ReactNode }) {
   return (
@@ -129,6 +130,7 @@ export function NoAccessView({
   onRetry: () => void;
   onSignOut: () => void;
 }) {
+  const { platform } = useMailClient();
   return (
     <CenteredCardLayout>
       <div className="flex flex-col gap-1">
@@ -142,6 +144,17 @@ export function NoAccessView({
         <Button variant="primary" size="md" icon={<RefreshCw aria-hidden />} onClick={onRetry} disabled={busy}>
           Odśwież
         </Button>
+        {platform === "web" ? (
+          <Button
+            variant="secondary"
+            size="md"
+            icon={<ArrowLeftRight aria-hidden />}
+            onClick={switchAccount}
+            disabled={busy}
+          >
+            Przełącz konto
+          </Button>
+        ) : null}
         <Button variant="secondary" size="md" icon={<LogOut aria-hidden />} onClick={onSignOut} disabled={busy}>
           Wyloguj
         </Button>

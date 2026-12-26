@@ -2277,6 +2277,24 @@
           "capabilities": {
             "$ref": "#/components/schemas/Capabilities"
           },
+          "apps": {
+            "type": "object",
+            "properties": {
+              "products": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "portal": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "products",
+              "portal"
+            ]
+          },
           "support": {
             "anyOf": [
               {
@@ -2301,6 +2319,7 @@
           "employee",
           "organization",
           "capabilities",
+          "apps",
           "support"
         ]
       },

@@ -1,0 +1,169 @@
+"use client";
+
+import { errorMessage, readerDate } from "@aven/client/display";
+import type { MailAccount } from "@aven/contracts";
+import {
+  AppearanceControls,
+  Banner,
+  Button,
+  Card,
+  ConfirmDialog,
+  EmptyState,
+  SettingsLayout,
+  Skeleton,
+} from "@monorise-team/ui";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Inbox, Palette, Plus, RefreshCw, ShieldAlert, Unplug } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { useAccounts } from "../lib/accounts.js";
+import { useMailClient } from "../lib/context.js";
+import {
+  APPEARANCE_SECTION,
+  MAILBOXES_SECTION,
+  openHash,
+  parseSettingsSection,
+  type SettingsSection,
+} from "../lib/views.js";
+import { MailboxCard, MailboxDetail } from "./MailboxCard.js";
+
+const SECTION_ICONS: Record<SettingsSection, ReactNode> = {
+  appearance: <Palette aria-hidden />,
+  mailboxes: <Inbox aria-hidden />,
+};
+
+/** „Ustawienia” jak w każdej aplikacji Monorise: „Wygląd”, a u osoby z firmy także jej skrzynki. */
+export function SettingsView({ hash, mailboxes }: { hash: string; mailboxes?: ReactNode }) {
+  const sections = mailboxes === undefined ? [APPEARANCE_SECTION] : [APPEARANCE_SECTION, MAILBOXES_SECTION];
+  const section = parseSettingsSection(hash, sections);
+  return (
+    <Card surface="reading" className="min-w-0 flex-1 overflow-y-auto">
+      <main className="mx-auto flex max-w-4xl flex-col gap-6 p-6">
+        <SettingsLayout
+          surface="none"
+          items={sections.map((item) => ({ ...item, icon: SECTION_ICONS[item.id] }))}
+          activeId={section.id}
+          onActiveChange={(id) => {
+            const next = sections.find((item) => item.id === id);
+            if (next) openHash(next.href);
+          }}
+        >
+          {section.id === "mailboxes" ? mailboxes : <AppearanceControls />}
+        </SettingsLayout>
+      </main>
+    </Card>
+  );
+}
+
+/** Skrzynki osoby: ustawienia połączeń, dodawanie i odłączanie. Haseł serwer nigdy nie oddaje. */
+export function MailboxSettings({
+  userName,
+  canManage,
+  onAdd,
+  onRemoved,
+}: {
+  userName: string;
+  canManage: boolean;
+  onAdd: () => void;
+  onRemoved: (id: string) => void;
+}) {
+  const { client } = useMailClient();
+  const queryClient = useQueryClient();
+  const accounts = useAccounts();
+  const [asked, setAsked] = useState<MailAccount | null>(null);
+  const remove = useMutation({
+    mutationFn: (id: string) => client.accounts.remove(id),
+    onSuccess: async (_, id) => {
+      onRemoved(id);
+      for (const key of ["folders", "messages", "message"]) queryClient.removeQueries({ queryKey: [key, id] });
+      await queryClient.invalidateQueries({ queryKey: ["accounts"] });
+    },
+  });
+  const add = canManage ? (
+    <Button variant="primary" icon={<Plus aria-hidden />} onClick={onAdd}>
+      Dodaj skrzynkę
+    </Button>
+  ) : null;
+
+  if (accounts.isPending) return <Skeleton className="h-36 w-full" />;
+  if (!accounts.data) {
+    return (
+      <EmptyState
+        icon={<ShieldAlert />}
+        title="Nie udało się pobrać skrzynek"
+        description={errorMessage(accounts.error)}
+        action={
+          <Button variant="primary" icon={<RefreshCw />} onClick={() => void accounts.refetch()}>
+            Spróbuj ponownie
+          </Button>
+        }
+      />
+    );
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      {remove.error ? (
+        <Banner tone="danger" message={errorMessage(remove.error)} onDismiss={() => remove.reset()} />
+      ) : null}
+      {canManage ? null : (
+        <p className="text-sm text-text-secondary">
+          Twoja rola nie pozwala dodawać ani odłączać skrzynek. Poproś o to osobę, która nadaje role w firmie.
+        </p>
+      )}
+      {accounts.data.length === 0 ? (
+        <EmptyState
+          icon={<Inbox />}
+          title="Brak skrzynek"
+          description={canManage ? "Wystarczy adres i hasło." : "Nie masz jeszcze podłączonej skrzynki."}
+          action={add}
+        />
+      ) : (
+        <>
+          {add ? <div>{add}</div> : null}
+          <ul className="flex flex-col gap-3" aria-label="Skrzynki">
+            {accounts.data.map((account) => (
+              <MailboxCard
+                key={account.id}
+                email={account.email}
+                personName={account.displayName ?? userName}
+                subtitle={account.displayName ?? "Bez nazwy nadawcy"}
+                imap={account.imap}
+                smtp={account.smtp}
+                action={
+                  canManage ? (
+                    <Button
+                      variant="secondary"
+                      icon={<Unplug aria-hidden />}
+                      aria-label={`Odłącz ${account.email}`}
+                      disabled={remove.isPending}
+                      onClick={() => setAsked(account)}
+                    >
+                      {remove.isPending && remove.variables === account.id ? "Odłączanie…" : "Odłącz"}
+                    </Button>
+                  ) : undefined
+                }
+              >
+                {account.username ? <MailboxDetail label="Login">{account.username}</MailboxDetail> : null}
+                <MailboxDetail label="Podłączona">{readerDate(account.createdAt)}</MailboxDetail>
+              </MailboxCard>
+            ))}
+          </ul>
+        </>
+      )}
+      <ConfirmDialog
+        open={asked !== null}
+        onOpenChange={(open) => (open ? undefined : setAsked(null))}
+        title="Odłączyć skrzynkę?"
+        description={
+          <>
+            AvenMail usunie hasło i ustawienia skrzynki{" "}
+            <strong className="font-semibold wrap-anywhere text-text-primary">{asked?.email}</strong>. Wiadomości
+            zostaną u dostawcy poczty, a skrzynkę możesz dodać ponownie.
+          </>
+        }
+        confirmLabel="Odłącz"
+        danger
+        onConfirm={() => asked && remove.mutate(asked.id)}
+      />
+    </div>
+  );
+}

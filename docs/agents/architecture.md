@@ -63,7 +63,16 @@ AvenMail jest klientem poczty Monorise (ADR-0095) działającym w przeglądarce,
 - **Szyfrowanie haseł (`src/server/crypto.ts`):** hasła skrzynek są szyfrowane kluczem `AVEN_CREDENTIALS_KEY` (AES-256-GCM z kontekstem id skrzynki i konta Monorise) i nigdy nie wracają z API.
 - **Ochrona przed SSRF (`packages/mail-engine`):** każde połączenie IMAP/SMTP przechodzi przez `resolveMailHost` (blokada adresów prywatnych i portów spoza listy). Lokalnie i w testach z GreenMail odblokowuje to `AVEN_ALLOW_PRIVATE_MAIL_HOSTS=1`.
 - **Renderowanie HTML:** treść HTML wiadomości w przeglądarce i na komputerze wyświetla wyłącznie `messageDocument` w ramce bez skryptów (DOMPurify + CSP), a na telefonie `HtmlMessage` ([`mobile.md`](mobile.md)). Zdalne obrazy ładują się dopiero po zgodzie osoby.
-- **Powłoka UI (`apps/web/src/app/mail/` i `packages/mail-ui`):** korzysta z `appearanceInitScript`, `ThemeProvider`, `ToastProvider` i `TooltipProvider` z `@monorise-team/ui`, obsługuje stany `LoadingView`, `SignIn`, `LoadErrorView`, `NoAccessView` (brak dostępu do produktu lub brak roli) i `SupportView` (tryb wsparcia), ogranicza akcje według `capabilities`, odczytuje parametr `?account=` z linku alertu i pozwala zmieniać wygląd w oknie „Wygląd” (`AppearanceControls`).
+- **Powłoka UI (`apps/web/src/app/mail/` i `packages/mail-ui`):** korzysta z `appearanceInitScript`, `ThemeProvider`, `ToastProvider` i `TooltipProvider` z `@monorise-team/ui`, obsługuje stany `LoadingView`, `SignIn`, `LoadErrorView`, `NoAccessView` (brak dostępu do produktu lub brak roli) i `SupportView` (tryb wsparcia), ogranicza akcje według `capabilities` i odczytuje parametr `?account=` z linku alertu.
+
+## Pasek boczny i „Ustawienia” (`packages/mail-ui`)
+
+- **Pasek (`AppSidebar.tsx`, `MailSidebar.tsx`):** nagłówek i stopka są takie jak w pozostałych aplikacjach Monorise, a między nimi jest wybór skrzynki, „Napisz” i foldery. Poniżej 760 px pasek zwija się sam, a poniżej 900 px lista i wiadomość są na zmianę, z przyciskiem „Wróć do listy”.
+- **Przełącznik aplikacji (K-23, ADR-0118):** `AppSwitcher` z listą `apps` z `GET /api/v1/me`. Adresy buduje `lib/app-links.ts` z `@monorise-team/config/apps`; na nieznanym adresie, np. na podglądzie, przełącznik się chowa.
+- **„Przełącz konto” (K-01, ADR-0116):** `switchAccountHref` w `lib/access.ts` prowadzi do `/api/auth/sign-in?prompt=select_account`. Adres powrotu zachowuje widok, ale nie `?account=`, bo skrzynka należy do poprzedniej osoby. Przycisk jest też na ekranie „Brak dostępu do AvenMail”.
+- **Tylko przeglądarka i osoba z firmy:** w aplikacji na komputer i w trybie wsparcia nie ma przełącznika ani „Przełącz konto”.
+- **„Ustawienia” (`SettingsView.tsx`, `g o`):** widok wybiera fragment adresu (`lib/views.ts`). „Wygląd” to `#ustawienia/wyglad` (`g w`), a „Skrzynki” to `#ustawienia/skrzynki`: lista skrzynek osoby, dodawanie i odłączanie z uprawnieniem `avenmail.mailboxes.manage`. Nowe ustawienie dodawaj jako sekcję tutaj, a sekcje całej firmy na końcu i tylko z uprawnieniem.
+- Skróty poczty (`j`, `k`, `#` i inne) w „Ustawieniach” nie działają, żeby nie zmienić niewidocznej wiadomości.
 
 ## Polecenia robocze
 

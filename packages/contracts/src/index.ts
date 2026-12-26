@@ -112,6 +112,11 @@ export const Me = z.object({
     name: z.string(),
   }),
   capabilities: Capabilities,
+  /** Aplikacje osoby do przełącznika (ADR-0118); w trybie wsparcia puste. */
+  apps: z.object({
+    products: z.array(z.string()),
+    portal: z.boolean(),
+  }),
   /** Tryb wsparcia (ADR-0119): do kiedy operator Monorise ogląda ustawienia skrzynek firmy; `null` u zwykłej osoby. */
   support: z.object({ expiresAt: z.string() }).nullable(),
 });
