@@ -1,4 +1,4 @@
-import type { Address, Folder, FolderRole, MessageSummary, Security, ServerSettings } from "@aven/contracts";
+import type { Address, Folder, FolderRole, Message, MessageSummary, Security, ServerSettings } from "@aven/contracts";
 
 const time = new Intl.DateTimeFormat("pl-PL", { hour: "2-digit", minute: "2-digit" });
 const dayMonth = new Intl.DateTimeFormat("pl-PL", { day: "numeric", month: "short" });
@@ -85,13 +85,37 @@ export function formatSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1).replace(".", ",")} MB`;
 }
 
-export function quoteForReply(text: string | null, from: Address | null, date: string): string {
-  const header = `${readerDate(date)}, ${displayName(from)} napisał(a):`;
-  const quoted = (text ?? "")
+/** Wiersz nad cytatem w odpowiedzi. */
+export const replyHeader = ({ from, date }: Pick<MessageSummary, "from" | "date">): string =>
+  `${readerDate(date)}, ${displayName(from)} napisał(a):`;
+
+export function quoteForReply(message: Pick<Message, "text" | "from" | "date">): string {
+  const quoted = (message.text ?? "")
+    .trimEnd()
     .split("\n")
-    .map((line) => `> ${line}`)
+    .map((line) => `> ${line}`.trimEnd())
     .join("\n");
-  return `\n\n${header}\n${quoted}`;
+  return `\n\n${replyHeader(message)}\n${quoted}`;
+}
+
+/** Nagłówek nad przekazywaną wiadomością: od kogo, kiedy, jaki temat i do kogo. */
+export function forwardHeader({
+  from,
+  date,
+  subject,
+  to,
+  cc,
+}: Pick<Message, "from" | "date" | "subject" | "to" | "cc">): string {
+  const rows = [
+    ["Od", from ? formatAddresses([from]) : ""],
+    ["Data", readerDate(date)],
+    ["Temat", subject],
+    ["Do", formatAddresses(to)],
+    ["DW", formatAddresses(cc)],
+  ];
+  return ["Przekazana wiadomość", ...rows.flatMap(([label, value]) => (value ? [`${label}: ${value}`] : []))].join(
+    "\n",
+  );
 }
 
 export function prefixSubject(prefix: "Re" | "Fwd", subject: string): string {

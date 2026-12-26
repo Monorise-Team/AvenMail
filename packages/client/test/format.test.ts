@@ -8,6 +8,7 @@ import {
   parseAddresses,
   prefixSubject,
   quoteForReply,
+  forwardHeader,
   serverLabel,
 } from "../src/display/index.js";
 
@@ -35,13 +36,26 @@ describe("adresy i tematy", () => {
   });
 
   it("cytuje odpowiedź linijka po linijce", () => {
-    const quoted = quoteForReply(
-      "Cześć\nTermin 14 dni",
-      { name: "Anna", address: "anna@acme.com" },
-      "2026-11-23T09:41:00Z",
-    );
+    const quoted = quoteForReply({
+      text: "Cześć\n\nTermin 14 dni\n\n",
+      from: { name: "Anna", address: "anna@acme.com" },
+      date: "2026-11-23T09:41:00Z",
+    });
     expect(quoted).toContain("Anna napisał(a):");
-    expect(quoted).toContain("> Cześć\n> Termin 14 dni");
+    expect(quoted).toMatch(/> Cześć\n>\n> Termin 14 dni$/);
+  });
+
+  it("nad przekazaną wiadomością pisze, od kogo i do kogo była", () => {
+    const header = forwardHeader({
+      from: { name: "Anna", address: "anna@acme.com" },
+      date: "2026-11-23T09:41:00Z",
+      subject: "Umowa",
+      to: [{ name: null, address: "jan@acme.com" }],
+      cc: [],
+    });
+    expect(header).toMatch(
+      /^Przekazana wiadomość\nOd: Anna <anna@acme\.com>\nData: .+2026.+\nTemat: Umowa\nDo: jan@acme\.com$/,
+    );
   });
 
   it("w liście pokazuje godzinę dla dzisiejszych i datę dla starszych", () => {

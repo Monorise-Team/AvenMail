@@ -2,7 +2,7 @@
 import { ApiError, type AvenClient } from "@aven/client";
 import { emptyDraft } from "@aven/client/display";
 import type { DraftResult, Me, Message, MessageRef } from "@aven/contracts";
-import { ThemeProvider } from "@monorise-team/ui";
+import { ThemeProvider, TooltipProvider } from "@monorise-team/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,7 @@ import { Composer } from "../src/components/Composer.js";
 import { MailApp } from "../src/index.js";
 import { MailContext } from "../src/lib/context.js";
 import type { OutgoingMessage } from "../src/lib/outbox.js";
+import { writeContent } from "./editor.js";
 
 const me: Me = {
   account: { id: "acc", email: "anna@acme.test" },
@@ -75,14 +76,16 @@ function renderComposer({
     <ThemeProvider>
       <MailContext value={{ client, platform: "web", saveFile: vi.fn() }}>
         <QueryClientProvider client={queryClient}>
-          <Composer
-            accountId="box"
-            from="Anna Nowak <anna@acme.test>"
-            draft={initial}
-            onSend={onSend}
-            onClose={onClose}
-            onDraftRemoved={onDraftRemoved}
-          />
+          <TooltipProvider>
+            <Composer
+              accountId="box"
+              from="Anna Nowak <anna@acme.test>"
+              draft={initial}
+              onSend={onSend}
+              onClose={onClose}
+              onDraftRemoved={onDraftRemoved}
+            />
+          </TooltipProvider>
         </QueryClientProvider>
       </MailContext>
     </ThemeProvider>,
@@ -163,7 +166,7 @@ describe("zapisywanie wersji roboczych w Composer", () => {
     });
     expect(saveDraft).toHaveBeenCalledTimes(1);
 
-    fireEvent.change(screen.getByLabelText("Treść"), { target: { value: "Dopisek w trakcie" } });
+    writeContent(screen.getByLabelText("Treść"), "<p>Dopisek w trakcie</p>");
     await act(async () => {
       vi.advanceTimersByTime(10_000);
     });
@@ -196,7 +199,7 @@ describe("zapisywanie wersji roboczych w Composer", () => {
     await flush();
     expect(screen.getByRole("status")).toHaveTextContent("Nie udało się zapisać wersji roboczej");
 
-    fireEvent.change(screen.getByLabelText("Treść"), { target: { value: "Poprawka" } });
+    writeContent(screen.getByLabelText("Treść"), "<p>Poprawka</p>");
     await act(async () => {
       vi.advanceTimersByTime(5_000);
     });
@@ -214,7 +217,7 @@ describe("zapisywanie wersji roboczych w Composer", () => {
     renderComposer({ saveDraft });
 
     const type = async (second: number) => {
-      fireEvent.change(screen.getByLabelText("Treść"), { target: { value: `Tekst ${second}` } });
+      writeContent(screen.getByLabelText("Treść"), `<p>Tekst ${second}</p>`);
       await act(async () => {
         vi.advanceTimersByTime(2_000);
       });
@@ -244,7 +247,7 @@ describe("zapisywanie wersji roboczych w Composer", () => {
 
     first.onClose.mockReset();
     saveDraft.mockRejectedValueOnce(new ApiError(500, { code: "INTERNAL_ERROR", message: "Błąd", details: [] }));
-    fireEvent.change(screen.getByLabelText("Treść"), { target: { value: "Ważna oferta" } });
+    writeContent(screen.getByLabelText("Treść"), "<p>Ważna oferta</p>");
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     await flush();
     expect(saveDraft).toHaveBeenCalledTimes(1);
@@ -351,7 +354,7 @@ describe("wersje robocze w MailApp i Reader", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pisz dalej" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText("UDW")).toHaveValue("Ewa <ewa@acme.test>");
-    expect(within(dialog).getByLabelText("Treść")).toHaveValue("Dzień dobry, oferta");
+    expect(within(dialog).getByLabelText("Treść")).toHaveTextContent("Dzień dobry, oferta");
   });
 
   it("wraca do listy bez błędu, gdy otwarta wersja robocza zwraca NOT_FOUND", async () => {

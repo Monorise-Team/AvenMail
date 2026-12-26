@@ -29,7 +29,7 @@ const TIMEOUT_MS = 20_000;
 /** Ile bajtów źródła pobrać na podgląd wiadomości w liście. */
 const PREVIEW_BYTES = 6_144;
 /** Obrazy z załączników wstawiamy w HTML tylko do tej łącznej wielkości. */
-const INLINE_IMAGES_LIMIT = 3 * 1024 * 1024;
+const INLINE_IMAGES_LIMIT = 4 * 1024 * 1024;
 /** Najwyżej tyle słów przekazujemy do IMAP SEARCH w jednym zapytaniu. */
 const MAX_SEARCH_WORDS = 8;
 
@@ -148,11 +148,13 @@ function addresses(list: { name?: string; address?: string }[] | undefined): Add
     .map((entry) => ({ name: entry.name?.trim() || null, address: entry.address! }));
 }
 
-function hasAttachments(node: MessageStructureObject | undefined): boolean {
+/** Czy wiadomość ma pliki; obraz wstawiony w treść (część `multipart/related` z Content-ID) nim nie jest. */
+function hasAttachments(node: MessageStructureObject | undefined, parent = ""): boolean {
   if (!node) return false;
   if (node.disposition === "attachment") return true;
-  if (node.childNodes?.length) return node.childNodes.some(hasAttachments);
   const type = node.type?.toLowerCase() ?? "";
+  if (node.childNodes?.length) return node.childNodes.some((child) => hasAttachments(child, type));
+  if (parent === "multipart/related" && node.id && type.startsWith("image/")) return false;
   return Boolean(node.dispositionParameters?.filename || node.parameters?.name) && !type.startsWith("text/");
 }
 
@@ -549,7 +551,8 @@ export async function saveDraft(
 ): Promise<DraftResult> {
   const { messageId, raw } = await composeMessage(config, request, attachments, { keepBcc: true });
   const parsed = await simpleParser(raw, { keepCidLinks: true });
-  const storedAttachments = parsedAttachmentsList(parsed);
+  // Aplikacja łączy zapisane pliki ze swoją listą po kolejności, a obrazów z treści na niej nie ma
+  const storedAttachments = parsedAttachmentsList(parsed, inlineImages(parsed).shown).filter(({ inline }) => !inline);
 
   return withImap(config, policy, async (client) => {
     const folder = await resolveDraftsFolder(client);
