@@ -195,6 +195,10 @@ describe("karta kontaktu", () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("ewa@acme.test"));
     expect(await screen.findByText("Skopiowano adres")).toBeInTheDocument();
 
+    writeText.mockRejectedValueOnce(new DOMException("Write permission denied.", "NotAllowedError"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Kopiuj adres" }));
+    expect(await screen.findByText("Nie udało się skopiować")).toBeInTheDocument();
+
     fireEvent.click(within(dialog).getByRole("button", { name: /Jan Kowalski/ }));
     expect(await within(dialog).findByText("Wiadomość od Jana")).toBeInTheDocument();
     expect(within(dialog).getByText("jan@acme.test")).toBeInTheDocument();

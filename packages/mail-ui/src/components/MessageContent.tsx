@@ -11,7 +11,7 @@ import {
   readerDate,
 } from "@aven/client/display";
 import type { Address, Message } from "@aven/contracts";
-import { Avatar, Banner, Tooltip } from "@monorise-team/ui";
+import { Avatar, Banner, cn, Tooltip } from "@monorise-team/ui";
 import { Fragment, useMemo, type ReactNode } from "react";
 import { suspiciousLinks } from "../lib/link-check.js";
 import { MessageAttachments } from "./Attachments.js";
@@ -116,7 +116,8 @@ export function MessageContent({
           )}
           {folderBadge}
         </p>
-        <p className="truncate text-xs text-text-tertiary">
+        {/* Dwa wiersze zamiast ucięcia: przycisk z adresem, który się nie mieści, znika w całości pod wielokropkiem */}
+        <p className={cn("text-xs text-text-tertiary", onCollapse ? "truncate" : "line-clamp-2")}>
           {sender?.address} · do:{" "}
           {!onCollapse && canOpenSender && contactCard && message.to.length > 0 ? (
             <AddressLinks addresses={message.to} folder={folder} onOpen={contactCard.openContact} />

@@ -27,6 +27,7 @@ import { Avatar, Button, Dialog, Skeleton, useToast } from "@monorise-team/ui";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Copy, Paperclip, PenSquare, RefreshCw, Search } from "lucide-react";
 import { createContext, use, useCallback, useMemo, useState, type ReactNode } from "react";
+import { COPY_FAILED, copyText } from "../lib/clipboard.js";
 import { useMailClient } from "../lib/context.js";
 
 export interface ContactCardContextValue {
@@ -177,13 +178,7 @@ function ContactCardDialog({
   };
 
   async function copyAddress() {
-    try {
-      if (!navigator.clipboard?.writeText) return;
-      await navigator.clipboard.writeText(address.address);
-      toast({ tone: "success", title: CONTACT_COPIED_LABEL });
-    } catch {
-      // Schowek może być zablokowany przez uprawnienia przeglądarki; nie pokazujemy adresu w błędzie
-    }
+    toast((await copyText(address.address)) ? { tone: "success", title: CONTACT_COPIED_LABEL } : COPY_FAILED);
   }
 
   function retryFailed() {
