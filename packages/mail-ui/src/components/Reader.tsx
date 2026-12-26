@@ -14,10 +14,10 @@ import {
   Toolbar,
   Tooltip,
 } from "@monorise-team/ui";
-import { ArrowLeft, Forward, Image as ImageIcon, MailOpen, Reply, ReplyAll, Star, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
-import { hasRemoteImages, messageDocument } from "../lib/html.js";
+import { ArrowLeft, Forward, MailOpen, Palette, Reply, ReplyAll, Star, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { MessageAttachments } from "./Attachments.js";
+import { MessageBody } from "./MessageBody.js";
 
 export interface ReaderActions {
   /** Zamyka wiadomość; w wąskim oknie to powrót do listy. */
@@ -28,30 +28,6 @@ export interface ReaderActions {
   onToggleFlag: () => void;
   onMarkUnread: () => void;
   onDelete: () => void;
-}
-
-/** Treść HTML w ramce bez skryptów i bez dostępu do strony; obrazy z internetu po kliknięciu. */
-function HtmlBody({ html }: { html: string }) {
-  const [remoteImages, setRemoteImages] = useState(false);
-  const doc = useMemo(() => messageDocument(html, { remoteImages }), [html, remoteImages]);
-  return (
-    <div className="flex flex-[1_0_auto] flex-col gap-2">
-      {!remoteImages && hasRemoteImages(html) ? (
-        <div className="mr-card mr-strong flex items-center justify-between gap-3 px-3 py-2 text-xs text-text-secondary">
-          <span>Obrazy z internetu są ukryte, żeby nadawca nie wiedział, że otwierasz wiadomość.</span>
-          <Button size="xs" variant="outline" icon={<ImageIcon />} onClick={() => setRemoteImages(true)}>
-            Pokaż obrazy
-          </Button>
-        </div>
-      ) : null}
-      <iframe
-        title="Treść wiadomości"
-        sandbox="allow-popups allow-popups-to-escape-sandbox"
-        srcDoc={doc}
-        className="min-h-[420px] w-full flex-1 rounded-row border-0 bg-white"
-      />
-    </div>
-  );
 }
 
 /** Karta wiadomości. W wąskim oknie zajmuje miejsce listy, więc bez otwartej wiadomości (`open`) znika. */
@@ -72,6 +48,8 @@ export function Reader({
   error: string | null;
   actions: ReaderActions;
 }) {
+  // Tylko dla tej wiadomości; następna znów pokazuje się w kolorach aplikacji
+  const [originalColorsUid, setOriginalColorsUid] = useState<number | null>(null);
   const back = (
     <Button
       iconOnly
@@ -121,6 +99,7 @@ export function Reader({
   }
 
   const attachments = listedAttachments(message);
+  const originalColors = originalColorsUid === message.uid;
   return (
     <Card surface="reading" className="flex min-w-0 flex-1 flex-col">
       <CardHeader className="justify-between">
@@ -163,6 +142,22 @@ export function Reader({
               <Trash2 />
             </Button>
           </Tooltip>
+          {message.html ? (
+            <>
+              <Separator vertical />
+              <Tooltip content={originalColors ? "Kolory aplikacji" : "Oryginalne kolory"}>
+                <Button
+                  iconOnly
+                  variant="ghost"
+                  aria-label="Oryginalne kolory"
+                  aria-pressed={originalColors}
+                  onClick={() => setOriginalColorsUid(originalColors ? null : message.uid)}
+                >
+                  <Palette />
+                </Button>
+              </Tooltip>
+            </>
+          ) : null}
         </Toolbar>
       </CardHeader>
       <article className="mr-enter flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6" key={message.uid}>
@@ -181,7 +176,7 @@ export function Reader({
           </time>
         </div>
         {message.html ? (
-          <HtmlBody html={message.html} />
+          <MessageBody html={message.html} originalColors={originalColors} />
         ) : (
           <div className="text-sm leading-relaxed whitespace-pre-wrap text-text-secondary">
             {splitLinks(message.text ?? "").map((part, index) =>
