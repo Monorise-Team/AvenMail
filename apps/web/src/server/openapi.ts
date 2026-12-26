@@ -16,6 +16,8 @@ import {
   apiSuccessSchema,
   Attachment,
   AttachmentRef,
+  AuthenticationCheck,
+  AuthenticationStatus,
   Capabilities,
   ErrorCode,
   Folder,
@@ -23,6 +25,7 @@ import {
   Health,
   MailAccount,
   Me,
+  MessageAuthentication,
   MessageRef,
   MessageSummary,
   Security,
@@ -181,6 +184,9 @@ function buildSchemaRegistry(routes: readonly RouteDefinition[]) {
   register("Address", Address);
   register("MessageRef", MessageRef);
   register("MessageSummary", MessageSummary);
+  register("AuthenticationStatus", AuthenticationStatus);
+  register("AuthenticationCheck", AuthenticationCheck);
+  register("MessageAuthentication", MessageAuthentication);
   register("Attachment", Attachment);
   register("AttachmentRef", AttachmentRef);
 

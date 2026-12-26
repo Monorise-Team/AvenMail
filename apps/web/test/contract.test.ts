@@ -124,6 +124,8 @@ await defineProductContractTests({
     { method: "POST", path: "/api/v1/accounts/test", body: SAMPLE_ACCOUNT_INPUT },
     { method: "DELETE", path: `/api/v1/accounts/${DUMMY_UUID_1}` },
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1/attachments/2?folder=INBOX` },
+    { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1/details?folder=INBOX` },
+    { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1/source?folder=INBOX` },
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/folders` },
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages?folder=INBOX` },
     {
@@ -145,7 +147,7 @@ await defineProductContractTests({
   ],
   openApi: () => buildOpenApiDocument(),
   openApiOptions: {
-    rawResponseOperations: ["getAttachment"],
+    rawResponseOperations: ["getAttachment", "getMessageSource"],
     nonPaginatedOperations: ["listAccounts", "listFolders", "listSupportMailboxes"],
   },
 });

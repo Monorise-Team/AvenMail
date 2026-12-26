@@ -32,6 +32,7 @@ const MAIL_STATUS: Partial<Record<ErrorCode, number>> = {
   MAIL_HOST_NOT_ALLOWED: 422,
   MAIL_REJECTED: 422,
   VALIDATION_FAILED: 422,
+  PAYLOAD_TOO_LARGE: 413,
   NOT_FOUND: 404,
   MAIL_TIMEOUT: 504,
   MAIL_CONNECTION_FAILED: 502,
@@ -57,7 +58,11 @@ function respond(request: NextRequest, status: number, body: unknown, headers: R
 /** Odpowiedź spoza koperty JSON (plik) z tymi samymi nagłówkami co reszta API. */
 function respondWithFile(request: NextRequest, file: Response): NextResponse {
   const response = new NextResponse(file.body, file);
-  for (const [name, value] of Object.entries({ "Cache-Control": "no-store", ...corsHeaders(request) })) {
+  const headers: Record<string, string> = {
+    ...(response.headers.has("Cache-Control") ? {} : { "Cache-Control": "no-store" }),
+    ...corsHeaders(request),
+  };
+  for (const [name, value] of Object.entries(headers)) {
     response.headers.set(name, value);
   }
   return response;
