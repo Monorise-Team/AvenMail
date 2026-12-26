@@ -30,6 +30,7 @@ import { AddAccount } from "./screens/AddAccount";
 import { Compose } from "./screens/Compose";
 import { Contact } from "./screens/Contact";
 import { FolderName } from "./screens/FolderName";
+import { Mailbox } from "./screens/Mailbox";
 import { MessageView } from "./screens/MessageView";
 import { Search } from "./screens/Search";
 import { Tabs } from "./screens/Tabs";
@@ -111,7 +112,7 @@ function Mail({
     accountId: null,
     folder: INBOX,
   });
-  const openAccount = useCallback((accountId: string) => setSelection({ accountId, folder: INBOX }), []);
+  const openAccount = useCallback((accountId: string | null) => setSelection({ accountId, folder: INBOX }), []);
   const openFolder = useCallback<AppState["openFolder"]>(
     (folder) =>
       setSelection((current) => ({
@@ -169,6 +170,7 @@ function Mail({
               <Stack.Screen name="Message" component={MessageView} />
               <Stack.Screen name="Contact" component={Contact} />
               <Stack.Screen name="Search" component={Search} />
+              <Stack.Screen name="Mailbox" component={Mailbox} />
               <Stack.Group
                 screenOptions={{
                   presentation: "fullScreenModal",

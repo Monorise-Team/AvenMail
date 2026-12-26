@@ -1,10 +1,11 @@
-import { canManageMailboxes, UNDO_SECONDS, type UndoSeconds } from "@aven/client/display";
+import { canManageMailboxes, canSendMail, UNDO_SECONDS, type UndoSeconds } from "@aven/client/display";
 import {
   AppearanceControls,
   AppText,
   Banner,
   Button,
   Card,
+  IconButton,
   ListItem,
   ScreenHeader,
   SegmentedControl,
@@ -16,6 +17,7 @@ import {
 import { useNavigation } from "@react-navigation/native";
 import LogOut from "lucide-react-native/icons/log-out";
 import Plus from "lucide-react-native/icons/plus";
+import Settings2 from "lucide-react-native/icons/settings-2";
 import { useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { describeError, fullName } from "../api";
@@ -32,6 +34,7 @@ function Accounts({ onOpen }: { onOpen: () => void }) {
   const navigation = useNavigation<RootNavigation>();
   const { data: accounts, error, isPending } = useAccounts();
   const canAdd = canManageMailboxes(capabilities);
+  const canOpenSettings = canSendMail(capabilities) || canAdd;
   return (
     <Card style={styles.list}>
       <View style={styles.cardHeader}>
@@ -49,15 +52,26 @@ function Accounts({ onOpen }: { onOpen: () => void }) {
         accounts?.map((account) => (
           <View key={account.id}>
             <Separator />
-            <ListItem
-              title={account.displayName ?? account.email}
-              subtitle={account.displayName ? account.email : undefined}
-              leading={<RowAvatar name={account.displayName ?? account.email} seed={account.email} />}
-              onPress={() => {
-                openAccount(account.id);
-                onOpen();
-              }}
-            />
+            <View style={styles.accountRow}>
+              <View style={styles.accountMain}>
+                <ListItem
+                  title={account.displayName ?? account.email}
+                  subtitle={account.displayName ? account.email : undefined}
+                  leading={<RowAvatar name={account.displayName ?? account.email} seed={account.email} />}
+                  onPress={() => {
+                    openAccount(account.id);
+                    onOpen();
+                  }}
+                />
+              </View>
+              {canOpenSettings ? (
+                <IconButton
+                  icon={Settings2}
+                  label={`Ustawienia skrzynki ${account.email}`}
+                  onPress={() => navigation.navigate("Mailbox", { accountId: account.id })}
+                />
+              ) : null}
+            </View>
           </View>
         ))
       )}
@@ -165,6 +179,8 @@ const styles = StyleSheet.create({
   scroll: { flex: 1, overflow: "hidden" },
   list: { padding: 0, gap: 0 },
   cardHeader: { padding: 16, paddingBottom: 12, gap: 6 },
+  accountRow: { flexDirection: "row", alignItems: "center", paddingRight: 6 },
+  accountMain: { flex: 1 },
   setting: { padding: 16, gap: 10 },
   skeleton: { padding: 16, paddingTop: 0 },
   skeletonRow: { height: 40 },

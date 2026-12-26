@@ -28,6 +28,8 @@ export type RootStackParams = {
   Search: { accountId: string; folder: string; query?: string };
   Compose: ComposeParams;
   AddAccount: undefined;
+  /** Ustawienia połączenia, nazwa nadawcy, podpis i odłączanie skrzynki. */
+  Mailbox: { accountId: string };
   /** Nazwa nowego folderu w `parent` albo zmienianego `folder`. */
   FolderName: { accountId: string } & ({ parent: string | null } | { folder: string });
 };

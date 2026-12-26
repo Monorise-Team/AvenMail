@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { emailHtml, escapeHtml, htmlToText, messageHtml, quoteContent, textToHtml } from "../src/display/index.js";
+import {
+  editorText,
+  emailHtml,
+  escapeHtml,
+  htmlToText,
+  isPlainHtml,
+  messageHtml,
+  quoteContent,
+  textToHtml,
+} from "../src/display/index.js";
 
 describe("treść z formatowaniem", () => {
   it("zamienia zwykły tekst na akapity i z powrotem", () => {
@@ -69,5 +78,26 @@ describe("treść z formatowaniem", () => {
     htmlToText("<a href='".repeat(50_000) + '<img "'.repeat(50_000));
     htmlToText('<a href="https://acme.com">link</a>'.repeat(100_000));
     expect(performance.now() - started).toBeLessThan(10_000);
+  });
+
+  it("rozpoznaje zwykły HTML złożony tylko z akapitów, przełamań i tekstu", () => {
+    expect(isPlainHtml("")).toBe(true);
+    expect(isPlainHtml("<p>Anna Nowak</p><p>Acme</p>")).toBe(true);
+    expect(isPlainHtml("<p></p>")).toBe(true);
+    expect(isPlainHtml("<p>Anna<br>Acme<br/>Pozdrowienia<br />Jan</p>")).toBe(true);
+    expect(isPlainHtml("<p>R&amp;D &lt;team&gt;&nbsp;&#8211; Acme</p>")).toBe(true);
+
+    expect(isPlainHtml("<p><strong>Anna</strong></p>")).toBe(false);
+    expect(isPlainHtml("<p><b>Anna</b></p>")).toBe(false);
+    expect(isPlainHtml('<p><a href="https://acme.test">acme.test</a></p>')).toBe(false);
+    expect(isPlainHtml("<ul><li><p>Anna</p></li></ul>")).toBe(false);
+    expect(isPlainHtml('<p style="text-align:center">Anna</p>')).toBe(false);
+    expect(isPlainHtml('<p class="sig">Anna</p>')).toBe(false);
+    expect(isPlainHtml("<!-- komentarz --><p>Anna</p>")).toBe(false);
+    expect(isPlainHtml("<p>Anna</p><div>Acme</div>")).toBe(false);
+
+    const twoLines = "Anna Nowak\nAcme";
+    expect(isPlainHtml(textToHtml(twoLines))).toBe(true);
+    expect(editorText(textToHtml(twoLines))).toBe(twoLines);
   });
 });

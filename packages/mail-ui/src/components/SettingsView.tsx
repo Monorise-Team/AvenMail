@@ -1,6 +1,13 @@
 "use client";
 
-import { editorText, errorMessage, readerDate } from "@aven/client/display";
+import {
+  DISCONNECT_MAILBOX_DESCRIPTION_AFTER,
+  DISCONNECT_MAILBOX_DESCRIPTION_BEFORE,
+  DISCONNECT_MAILBOX_TITLE,
+  editorText,
+  errorMessage,
+  readerDate,
+} from "@aven/client/display";
 import type { MailAccount } from "@aven/contracts";
 import {
   AppearanceControls,
@@ -189,12 +196,12 @@ export function MailboxSettings({
       <ConfirmDialog
         open={asked !== null}
         onOpenChange={(open) => (open ? undefined : setAsked(null))}
-        title="Odłączyć skrzynkę?"
+        title={DISCONNECT_MAILBOX_TITLE}
         description={
           <>
-            AvenMail usunie hasło i ustawienia skrzynki{" "}
-            <strong className="font-semibold wrap-anywhere text-text-primary">{asked?.email}</strong>. Wiadomości
-            zostaną u dostawcy poczty, a skrzynkę możesz dodać ponownie.
+            {DISCONNECT_MAILBOX_DESCRIPTION_BEFORE}
+            <strong className="font-semibold wrap-anywhere text-text-primary">{asked?.email}</strong>
+            {DISCONNECT_MAILBOX_DESCRIPTION_AFTER}
           </>
         }
         confirmLabel="Odłącz"
