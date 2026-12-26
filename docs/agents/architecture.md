@@ -62,7 +62,7 @@ AvenMail jest klientem poczty Monorise (ADR-0095) działającym w przeglądarce,
 - **Brak przechowywania treści maili:** wiadomości są pobierane z IMAP na żądanie i nigdy nie trafiają do bazy, logów ani komunikatów błędów.
 - **Szyfrowanie haseł (`src/server/crypto.ts`):** hasła skrzynek są szyfrowane kluczem `AVEN_CREDENTIALS_KEY` (AES-256-GCM z kontekstem id skrzynki i konta Monorise) i nigdy nie wracają z API.
 - **Ochrona przed SSRF (`packages/mail-engine`):** każde połączenie IMAP/SMTP przechodzi przez `resolveMailHost` (blokada adresów prywatnych i portów spoza listy). Lokalnie i w testach z GreenMail odblokowuje to `AVEN_ALLOW_PRIVATE_MAIL_HOSTS=1`.
-- **Renderowanie HTML:** treść HTML wiadomości w przeglądarce i na komputerze wyświetla wyłącznie `messageDocument` w ramce bez skryptów (DOMPurify + CSP), a na telefonie `HtmlMessage` ([`mobile.md`](mobile.md)). Zdalne obrazy ładują się dopiero po zgodzie osoby.
+- **Renderowanie HTML:** treść HTML wiadomości w przeglądarce i na komputerze wyświetla wyłącznie `messageDocument` w ramce bez skryptów (DOMPurify + CSP), a na telefonie `HtmlMessage` ([`mobile.md`](mobile.md)). Zdalne obrazy ładują się dopiero po zgodzie osoby. Kolory, ramkę i kodowanie opisuje [`message-content.md`](message-content.md).
 - **Powłoka UI (`apps/web/src/app/mail/` i `packages/mail-ui`):** korzysta z `appearanceInitScript`, `ThemeProvider`, `ToastProvider` i `TooltipProvider` z `@monorise-team/ui`, obsługuje stany `LoadingView`, `SignIn`, `LoadErrorView`, `NoAccessView` (brak dostępu do produktu lub brak roli) i `SupportView` (tryb wsparcia), ogranicza akcje według `capabilities` i odczytuje parametr `?account=` z linku alertu.
 
 ## Pasek boczny i „Ustawienia” (`packages/mail-ui`)

@@ -80,7 +80,7 @@ Klient poczty Monorise i pierwszy produkt (ADR-0095). Jeden silnik poczty na ser
 1. **Treść maili nigdy nie trafia do bazy, logów ani komunikatów błędów.** Serwer pobiera ją z IMAP na żądanie i przekazuje dalej.
 2. **Hasła do skrzynek** tylko zaszyfrowane (`apps/web/src/server/crypto.ts`, kontekst = id skrzynki i konta Monorise); nigdy nie wracają z API.
 3. **Każde połączenie z serwerem poczty** przechodzi przez `resolveMailHost` (blokada sieci prywatnej i portów spoza IMAP/SMTP). Wyjątki tylko przez `AVEN_ALLOW_PRIVATE_MAIL_HOSTS=1` lokalnie i w testach.
-4. **HTML wiadomości** pokazujemy tylko przez `messageDocument` w ramce bez skryptów (DOMPurify + CSP), a na telefonie przez `HtmlMessage` (własne czyszczenie, CSP i widok strony bez JavaScriptu); obrazy z internetu dopiero po zgodzie.
+4. **HTML wiadomości** pokazujemy tylko przez `messageDocument` w ramce bez skryptów (DOMPurify + CSP, nigdy `allow-scripts`), a na telefonie przez `HtmlMessage` (własne czyszczenie, CSP i widok strony bez JavaScriptu); obrazy z internetu dopiero po zgodzie.
 5. **Osoba, pracownik i firma tylko z tokenu albo sesji** (`requireUser` w `apps/web/src/server/auth.ts`), nigdy z treści żądania ani adresu (ADR-0037). Przeglądarka działa przez BFF z sesją w bazie (`auth.sessions`) i ciasteczkiem `HttpOnly` (ADR-0098), aplikacje na komputer i telefon logują się przez przeglądarkę systemową z PKCE, trzymają token odświeżania w systemowym sejfie i korzystają ze wspólnej sesji `createAppSession` (komputer z `@monorise-team/auth/app`, telefon z `@monorise-team/mobile`). AvenMail nie ma własnych kont.
 6. **Komunikacja z MonoriseCore tylko przez `@monorise-team/sdk`** (`apps/web/src/server/core.ts`), bez ręcznego `fetch` do Core API (wyjątek: rejestracja w `apps/web/src/server/core-registration.ts`). W testach używaj `createFakeCore`, `defineProductContractTests` i `checkTenantIsolation` z `@monorise-team/testing`.
 7. **Uprawnienia i gotowe role deklarowane w kodzie** w `packages/contracts/src/permissions.ts` (`definePermissions("avenmail", ...)` i `AVENMAIL_ROLE_TEMPLATES`), rejestrowane przez `pnpm permissions:register`. Sprawdzanie wyłącznie w `apps/web/src/server/permissions.ts` na migawce z Core (brak produktu daje `403 PRODUCT_ACCESS_REQUIRED`, brak uprawnienia `403 PERMISSION_DENIED`).
@@ -105,4 +105,5 @@ Klient poczty Monorise i pierwszy produkt (ADR-0095). Jeden silnik poczty na ser
 - [Eksport i usuwanie danych osób i firm](docs/agents/data-requests.md)
 - [Tryb wsparcia dla operatora Monorise](docs/agents/support-mode.md)
 - [API, OpenAPI i zestawy testów](docs/agents/api.md)
+- [Treść wiadomości HTML](docs/agents/message-content.md): kolory na karcie, ramka, polskie znaki
 - [Aplikacja na telefon](docs/agents/mobile.md): ekrany, osłony treści HTML, token zamiast sesji i praca na symulatorach
