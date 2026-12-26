@@ -269,6 +269,25 @@ export function useDraftSaving({
 
   const getLatest = useCallback(() => latestRef.current, []);
 
+  const isTouched = useCallback(
+    () => hasSavedRef.current || inFlightRef.current !== null || isDirty(latestRef.current),
+    [isDirty],
+  );
+
+  /** Zapisuje zmiany od razu i zostawia okno otwarte. */
+  const save = useCallback(async (): Promise<boolean> => {
+    if (inFlightRef.current) await inFlightRef.current;
+    return !isDirty(latestRef.current) || (await performSave("explicit")).ok;
+  }, [isDirty, performSave]);
+
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!stoppedRef.current && isDirty(latestRef.current)) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [isDirty]);
+
   useEffect(() => {
     unmountedRef.current = false;
     schedule();
@@ -284,6 +303,8 @@ export function useDraftSaving({
     statusText: draftStatusText(status),
     update,
     getLatest,
+    isTouched,
+    save,
     saveBeforeClose,
     discard,
     prepareSend,

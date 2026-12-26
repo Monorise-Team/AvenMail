@@ -23,9 +23,9 @@
   "dependencies": {
     "@aven/client": "workspace:*",
     "@aven/contracts": "workspace:*",
-    "@monorise-team/config": "0.0.1-dev.81",
-    "@monorise-team/tokens": "0.0.1-dev.81",
-    "@monorise-team/ui": "0.0.1-dev.81",
+    "@monorise-team/config": "0.0.1-dev.82",
+    "@monorise-team/tokens": "0.0.1-dev.82",
+    "@monorise-team/ui": "0.0.1-dev.82",
     "@tanstack/react-query": "^5.90.0",
     "@tiptap/core": "^3.35.3",
     "@tiptap/extension-image": "^3.35.3",

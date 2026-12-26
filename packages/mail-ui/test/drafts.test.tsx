@@ -344,7 +344,7 @@ describe("wersje robocze w MailApp i Reader", () => {
     expect(screen.queryByRole("button", { name: "Odpowiedz" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Odpowiedz wszystkim" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Przekaż dalej" })).toBeNull();
-    expect(screen.getByText(/UDW: Ewa <ewa@acme.test>/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ewa <ewa@acme.test>" })).toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: "r" });
     fireEvent.keyDown(window, { key: "a" });

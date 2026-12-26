@@ -35,7 +35,7 @@ import {
   Star,
   Trash2,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef, useState, type Ref } from "react";
 import type { DefaultReply, ReadingPane } from "../lib/preferences.js";
 import { Conversation, type ConversationWriteActions } from "./Conversation.js";
 import { MessageDetailsDialog } from "./MessageDetailsDialog.js";
@@ -91,6 +91,7 @@ export function Reader({
   onShowRemoteImages,
   actions,
   write,
+  composeSlot,
 }: {
   open: boolean;
   readingPane: ReadingPane;
@@ -107,6 +108,8 @@ export function Reader({
   onShowRemoteImages?: () => void;
   actions: ReaderActions;
   write?: ConversationWriteActions;
+  /** Miejsce pod wiadomością na zaczętą odpowiedź. */
+  composeSlot?: Ref<HTMLDivElement>;
 }) {
   // Tylko dla tej wiadomości; następna znów pokazuje się w kolorach aplikacji
   const [originalColorsUid, setOriginalColorsUid] = useState<number | null>(null);
@@ -325,6 +328,7 @@ export function Reader({
           write={write}
           onMailto={actions.onMailto}
         />
+        <div ref={composeSlot} className="flex flex-col empty:hidden" />
       </article>
       {detailsUid === message.uid ? (
         <MessageDetailsDialog

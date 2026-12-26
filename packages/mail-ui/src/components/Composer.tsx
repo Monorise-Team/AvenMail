@@ -2,27 +2,71 @@
 
 import { draftToSend, messageHtml, sizeProblem, type Draft } from "@aven/client/display";
 import type { MessageRef } from "@aven/contracts";
-import { Button, cn, Dialog, formatShortcut, TextField, Tooltip } from "@monorise-team/ui";
+import { Button, cn, formatShortcut, TextField, Tooltip } from "@monorise-team/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, ChevronRight, Paperclip, PencilLine, Send, X } from "lucide-react";
-import { useRef, useState } from "react";
+import {
+  Archive,
+  ChevronRight,
+  Forward,
+  Maximize2,
+  Minimize2,
+  Minus,
+  Paperclip,
+  Pencil,
+  PencilLine,
+  Reply,
+  ReplyAll,
+  Send,
+  SquareArrowOutUpRight,
+  X,
+} from "lucide-react";
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { useMailClient } from "../lib/context.js";
 import { useDraftSaving } from "../lib/draft-saving.js";
 import { filesFrom, useFileDrop } from "../lib/files.js";
 import { splitContent } from "../lib/html.js";
-import type { OutgoingMessage } from "../lib/outbox.js";
+import type { OutgoingMessage, ReplyOrigin } from "../lib/outbox.js";
 import { usePreferences } from "../lib/preferences.js";
+import type { WritingHandle, WritingPlacement } from "../lib/writing.js";
 import { AddressField } from "./AddressField.js";
 import { DraftAttachments } from "./Attachments.js";
 import { MessageBody } from "./MessageBody.js";
 import { insertImages, RichText, useRichEditor } from "./RichText.js";
 
+const KINDS: Record<ReplyOrigin["kind"], { label: string; icon: ReactNode }> = {
+  reply: { label: "Odpowiedź", icon: <Reply /> },
+  replyAll: { label: "Odpowiedź do wszystkich", icon: <ReplyAll /> },
+  forward: { label: "Przekazanie dalej", icon: <Forward /> },
+};
+
+/** Okno w rogu nie blokuje poczty, a w wąskim oknie przeglądarki zajmuje cały ekran, także nad paskami. */
+const FRAME: Record<WritingPlacement, string> = {
+  inline: "mr-enter rounded-card border border-border-primary bg-bg-secondary",
+  window:
+    "mr-float mr-enter pointer-events-auto order-first w-xl max-w-full overflow-hidden rounded-2xl backdrop-blur-xl max-[900px]:fixed max-[900px]:inset-2 max-[900px]:z-10 max-[900px]:h-auto max-[900px]:w-auto",
+  bar: "mr-float pointer-events-auto w-64 max-w-full overflow-hidden rounded-card backdrop-blur-xl",
+};
+
 /**
  * Nowa wiadomość, odpowiedź albo przekazanie dalej: treść z formatowaniem i obrazami, cytat pod nią i pliki (z dysku,
  * upuszczone na okno albo ze schowka). Ctrl/⌘ + Enter wysyła. Wersja robocza zapisuje się sama na serwerze poczty (IMAP). Po „Wyślij” okno
- * oddaje wiadomość przez `onSend` i od razu się zamyka.
+ * oddaje wiadomość przez `onSend` i od razu się zamyka. Stoi pod otwartą wiadomością, w oknie w rogu albo jako pasek;
+ * zmiana miejsca nie rusza zaczętej treści.
  */
 export function Composer({
+  ref,
+  placement = "window",
+  front = true,
+  kind,
   accountId,
   from,
   draft,
@@ -31,8 +75,16 @@ export function Composer({
   canArchive,
   onSend,
   onClose,
+  onExpand,
+  onCollapse,
   onDraftRemoved,
 }: {
+  ref?: Ref<WritingHandle>;
+  placement?: WritingPlacement;
+  /** Na wierzchu, więc to ona bierze upuszczone pliki. */
+  front?: boolean;
+  /** Brak dla nowej wiadomości i wersji roboczej. */
+  kind?: ReplyOrigin["kind"];
   accountId: string;
   from: string;
   draft: Draft;
@@ -43,7 +95,10 @@ export function Composer({
   /** Pokazuje drugi przycisk „Wyślij i archiwizuj” (odpowiedź z folderu, który można archiwizować). */
   canArchive?: boolean;
   onSend: (message: OutgoingMessage, archive?: boolean) => void;
-  onClose: () => void;
+  /** `saved`, gdy zamknięcie zostawia treść w wersjach roboczych. */
+  onClose: (saved?: boolean) => void;
+  onExpand?: () => void;
+  onCollapse?: () => void;
   onDraftRemoved?: (ref: MessageRef) => void;
 }) {
   const queryClient = useQueryClient();
@@ -59,7 +114,10 @@ export function Composer({
   });
   const saving = useDraftSaving({ accountId, initial: draft, unsaved, queryClient, onDraftRemoved });
   const { value, status, statusText, update } = saving;
+  const [ccShown, setCcShown] = useState(draft.cc !== "");
   const [bccShown, setBccShown] = useState(draft.bcc !== "");
+  const [subjectShown, setSubjectShown] = useState(false);
+  const [large, setLarge] = useState(false);
   const [invalid, setInvalid] = useState<string | null>(problem ?? null);
   const [closing, setClosing] = useState(false);
   const [discarding, setDiscarding] = useState(false);
@@ -112,7 +170,31 @@ export function Composer({
     changeContent(editor.getHTML(), null);
     editor.commands.focus("start");
   }
-  const dragging = useFileDrop(addFiles);
+  const dragging = useFileDrop(addFiles, front);
+
+  const formId = useId();
+  const root = useRef<HTMLElement>(null);
+  const focus = () => {
+    if (saving.getLatest().to) editor.commands.focus();
+    else root.current?.querySelector<HTMLElement>('[role="combobox"]')?.focus();
+  };
+  useImperativeHandle(ref, () => ({
+    focus,
+    isTouched: saving.isTouched,
+    saved: () => saving.getLatest().saved,
+    save: saving.save,
+  }));
+
+  const focusWindow = useEffectEvent(focus);
+  const shownAs = useRef(placement);
+  useEffect(() => {
+    // Rozwinięta z paska albo spod wiadomości; nowe okno ustawia kursor samo
+    if (placement === "window" && shownAs.current !== "window") focusWindow();
+    shownAs.current = placement;
+  }, [placement]);
+  useEffect(() => {
+    if (placement === "inline") root.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [placement]);
 
   function submit(archive = false) {
     if (busy) return;
@@ -129,7 +211,7 @@ export function Composer({
     setClosing(true);
     try {
       const result = await saving.saveBeforeClose();
-      if (result.ok) onClose();
+      if (result.ok) onClose(saving.getLatest().saved !== undefined);
       else setInvalid(result.error ?? "Nie udało się zapisać wersji roboczej");
     } finally {
       setClosing(false);
@@ -148,17 +230,84 @@ export function Composer({
     }
   }
 
+  const inline = placement === "inline";
+  const bar = placement === "bar";
+  const { label, icon } = kind ? KINDS[kind] : { label: "Nowa wiadomość", icon: <Pencil /> };
+  const title = value.subject || label;
+  const failed = Boolean(invalid) || status.kind === "error";
+  const hiddenFields = inline
+    ? [
+        { label: "DW", shown: ccShown, show: () => setCcShown(true) },
+        { label: "UDW", shown: bccShown, show: () => setBccShown(true) },
+        { label: "Temat", shown: subjectShown, show: () => setSubjectShown(true) },
+      ].filter(({ shown }) => !shown)
+    : [];
+
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) void handleClose();
+    <section
+      ref={root}
+      role={placement === "window" ? "dialog" : "region"}
+      aria-label={title}
+      data-composer
+      className={cn(
+        "@container flex flex-col text-sm text-text-primary",
+        FRAME[placement],
+        placement === "window" &&
+          (large ? "h-[calc(100dvh-5rem)] w-[min(64rem,calc(100vw-2rem))]" : "h-[min(42rem,calc(100dvh-5rem))]"),
+      )}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented || bar) return;
+        event.preventDefault();
+        void handleClose();
       }}
-      title={value.subject || "Nowa wiadomość"}
-      className="max-w-3xl"
     >
+      <header className={cn("flex shrink-0 items-center gap-1 py-1.5 pr-2 pl-4", !bar && "min-h-11")}>
+        {bar ? (
+          <button
+            type="button"
+            aria-label={`Rozwiń: ${title}`}
+            className="-ml-2 flex min-w-0 flex-1 items-center gap-2 rounded-row px-2 py-1 text-left outline-none hover:bg-bg-hover focus-visible:ring-2 focus-visible:ring-accent"
+            onClick={onExpand}
+          >
+            <HeaderIcon icon={icon} failed={failed} />
+            <span className="truncate font-medium">{title}</span>
+          </button>
+        ) : (
+          <div className="flex min-w-28 flex-1 items-center gap-2">
+            <HeaderIcon icon={icon} failed={false} />
+            <h2 className="truncate font-semibold">{inline ? label : title}</h2>
+          </div>
+        )}
+        <p
+          role="status"
+          className={cn(
+            "ml-auto min-w-0 truncate px-1 text-xs",
+            status.kind === "error" ? "text-danger" : "text-text-tertiary",
+            bar && "sr-only",
+          )}
+        >
+          {statusText}
+        </p>
+        {inline && onExpand ? (
+          <HeaderButton label="Otwórz w oknie" icon={<SquareArrowOutUpRight />} onClick={onExpand} />
+        ) : null}
+        {placement === "window" && onCollapse ? (
+          <HeaderButton label="Zwiń" icon={<Minus />} onClick={onCollapse} />
+        ) : null}
+        {placement === "window" ? (
+          <HeaderButton
+            label={large ? "Zmniejsz" : "Powiększ"}
+            icon={large ? <Minimize2 /> : <Maximize2 />}
+            className="max-[900px]:hidden"
+            onClick={() => setLarge((current) => !current)}
+          />
+        ) : null}
+        <HeaderButton label="Zamknij" icon={<X />} disabled={busy} onClick={() => void handleClose()} />
+      </header>
       <form
-        className="flex flex-col gap-3"
+        id={formId}
+        hidden={bar}
+        className={cn(!bar && "flex min-h-0 flex-1 flex-col")}
         onSubmit={(event) => {
           event.preventDefault();
           submit(false);
@@ -183,107 +332,126 @@ export function Composer({
           addFiles(files);
         }}
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-tertiary">
-          <p>Od: {from}</p>
-          <p role="status" className={status.kind === "error" ? "text-danger" : undefined}>
-            {statusText}
-          </p>
-        </div>
-        <AddressField
-          label="Do"
-          placeholder="Imię, nazwisko albo adres, np. anna@acme.com"
-          defaultValue={draft.to}
-          onChange={(to) => update((current) => ({ ...current, to }))}
-          contacts={contacts}
-          autoFocus={!draft.to}
-        />
-        <div className="flex items-end gap-2">
-          <div className="min-w-0 flex-1">
-            <AddressField
-              label="DW"
-              defaultValue={draft.cc}
-              onChange={(cc) => update((current) => ({ ...current, cc }))}
-              contacts={contacts}
-            />
-          </div>
-          {bccShown ? null : (
-            <Button type="button" variant="ghost" size="sm" onClick={() => setBccShown(true)}>
-              UDW
-            </Button>
+        <div
+          className={cn(
+            "flex flex-col gap-3 px-4 pb-3",
+            !inline && "min-h-0 flex-1 overflow-y-auto border-t border-border-secondary pt-3",
           )}
-        </div>
-        {bccShown ? (
-          <AddressField
-            label="UDW"
-            defaultValue={draft.bcc}
-            onChange={(bcc) => update((current) => ({ ...current, bcc }))}
-            contacts={contacts}
-            autoFocus={!draft.bcc}
-          />
-        ) : null}
-        <TextField
-          label="Temat"
-          value={value.subject}
-          onChange={(e) => update((current) => ({ ...current, subject: e.target.value }))}
-        />
-        <RichText
-          editor={editor}
-          onPickImages={(images) => void addImages(images)}
-          // Niższa w niskim oknie, żeby pliki i „Wyślij” były widoczne bez przewijania
-          className="h-[clamp(7rem,32vh,24rem)]"
-        />
-        {quote ? <QuotePreview html={quote} onEdit={editQuote} onRemove={removeQuote} /> : null}
-        <DraftAttachments
-          accountId={accountId}
-          attachments={value.attachments}
-          disabled={busy}
-          onRemove={(removed) => {
-            update((current) => {
-              const attachments = current.attachments.filter((attachment) => attachment !== removed);
-              setInvalid(sizeProblem({ ...current, attachments }));
-              return { ...current, attachments };
-            });
-          }}
-        />
-        {dragging ? (
-          <p className="rounded-row border border-dashed border-accent px-3 py-2 text-center text-xs">
-            Upuść pliki, żeby dodać je do wiadomości
-          </p>
-        ) : null}
-        {invalid ? (
-          <p role="alert" className="text-sm text-danger">
-            {invalid}
-          </p>
-        ) : null}
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <div className="mr-auto flex items-center gap-3">
-            <input
-              ref={picker}
-              type="file"
-              multiple
-              hidden
-              onChange={(event) => {
-                addFiles([...(event.target.files ?? [])]);
-                // Ten sam plik po usunięciu z listy ma dać się wybrać jeszcze raz
-                event.target.value = "";
-              }}
-            />
-            <Button
-              type="button"
-              variant="outline"
-              size="md"
-              icon={<Paperclip />}
-              disabled={busy}
-              onClick={() => picker.current?.click()}
-            >
-              Dodaj pliki
-            </Button>
-            <span className="text-xs text-text-tertiary max-lg:hidden">Ctrl albo ⌘ + Enter wysyła</span>
+        >
+          {inline ? null : <p className="text-xs text-text-tertiary">Od: {from}</p>}
+          <div className="flex flex-wrap items-end gap-x-2 gap-y-1">
+            <div className="min-w-0 flex-1 basis-48">
+              <AddressField
+                label="Do"
+                placeholder="Imię, nazwisko albo adres, np. anna@acme.com"
+                defaultValue={draft.to}
+                onChange={(to) => update((current) => ({ ...current, to }))}
+                contacts={contacts}
+                autoFocus={!draft.to}
+              />
+            </div>
+            {hiddenFields.length ? (
+              <div className="flex h-9 items-center">
+                {hiddenFields.map((field) => (
+                  <Button key={field.label} type="button" variant="ghost" size="sm" onClick={field.show}>
+                    {field.label}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
           </div>
-          <Button type="button" variant="secondary" size="md" disabled={busy} onClick={() => void handleDiscard()}>
-            Odrzuć
-          </Button>
-          <div className="flex items-center justify-end gap-2">
+          {ccShown || !inline ? (
+            <div className="flex items-end gap-2">
+              <div className="min-w-0 flex-1">
+                <AddressField
+                  label="DW"
+                  defaultValue={draft.cc}
+                  onChange={(cc) => update((current) => ({ ...current, cc }))}
+                  contacts={contacts}
+                />
+              </div>
+              {bccShown || inline ? null : (
+                <Button type="button" variant="ghost" size="sm" onClick={() => setBccShown(true)}>
+                  UDW
+                </Button>
+              )}
+            </div>
+          ) : null}
+          {bccShown ? (
+            <AddressField
+              label="UDW"
+              defaultValue={draft.bcc}
+              onChange={(bcc) => update((current) => ({ ...current, bcc }))}
+              contacts={contacts}
+              autoFocus={!draft.bcc}
+            />
+          ) : null}
+          {subjectShown || !inline ? (
+            <TextField
+              label="Temat"
+              value={value.subject}
+              onChange={(e) => update((current) => ({ ...current, subject: e.target.value }))}
+            />
+          ) : null}
+          <RichText
+            editor={editor}
+            onPickImages={(images) => void addImages(images)}
+            fill={!inline}
+            className={inline ? "max-h-[45vh] min-h-32" : undefined}
+          />
+          {quote ? <QuotePreview html={quote} onEdit={editQuote} onRemove={removeQuote} /> : null}
+          <DraftAttachments
+            accountId={accountId}
+            attachments={value.attachments}
+            disabled={busy}
+            onRemove={(removed) => {
+              update((current) => {
+                const attachments = current.attachments.filter((attachment) => attachment !== removed);
+                setInvalid(sizeProblem({ ...current, attachments }));
+                return { ...current, attachments };
+              });
+            }}
+          />
+          {dragging ? (
+            <p className="rounded-row border border-dashed border-accent px-3 py-2 text-center text-xs">
+              Upuść pliki, żeby dodać je do wiadomości
+            </p>
+          ) : null}
+        </div>
+        <footer className={cn("flex flex-col gap-2 px-4 pb-3", !inline && "border-t border-border-secondary pt-3")}>
+          {invalid ? (
+            <p role="alert" className="text-sm text-danger">
+              {invalid}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <div className="mr-auto flex items-center gap-3">
+              <input
+                ref={picker}
+                type="file"
+                multiple
+                hidden
+                onChange={(event) => {
+                  addFiles([...(event.target.files ?? [])]);
+                  // Ten sam plik po usunięciu z listy ma dać się wybrać jeszcze raz
+                  event.target.value = "";
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="md"
+                icon={<Paperclip />}
+                disabled={busy}
+                onClick={() => picker.current?.click()}
+              >
+                Dodaj pliki
+              </Button>
+              <span className="text-xs text-text-tertiary @max-3xl:hidden">Ctrl albo ⌘ + Enter wysyła</span>
+            </div>
+            <Button type="button" variant="secondary" size="md" disabled={busy} onClick={() => void handleDiscard()}>
+              Odrzuć
+            </Button>
             {canArchive ? (
               <Tooltip content="Wyślij i przenieś do Archiwum" shortcut={formatShortcut("mod+shift+enter")}>
                 <Button
@@ -302,9 +470,48 @@ export function Composer({
               Wyślij
             </Button>
           </div>
-        </div>
+        </footer>
       </form>
-    </Dialog>
+    </section>
+  );
+}
+
+function HeaderIcon({ icon, failed }: { icon: ReactNode; failed: boolean }) {
+  return (
+    <span aria-hidden className={cn("shrink-0 [&_svg]:size-4", failed ? "text-danger" : "text-text-tertiary")}>
+      {icon}
+    </span>
+  );
+}
+
+function HeaderButton({
+  label,
+  icon,
+  disabled,
+  className,
+  onClick,
+}: {
+  label: string;
+  icon: ReactNode;
+  disabled?: boolean;
+  className?: string;
+  onClick: () => void;
+}) {
+  return (
+    <Tooltip content={label}>
+      <Button
+        type="button"
+        iconOnly
+        variant="ghost"
+        size="sm"
+        aria-label={label}
+        disabled={disabled}
+        className={className}
+        onClick={onClick}
+      >
+        {icon}
+      </Button>
+    </Tooltip>
   );
 }
 

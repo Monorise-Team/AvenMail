@@ -58,16 +58,17 @@ import { downloadInBrowser } from "../lib/files.js";
 import { useFolderActions } from "../lib/folder-actions.js";
 import { useMessageActions } from "../lib/message-actions.js";
 import { foldersQuery, useNewMail, useUnreadTitle, type NewMailTarget } from "../lib/new-mail.js";
-import { useOutbox, type ArchiveSource, type ReturnedMessage } from "../lib/outbox.js";
+import { useOutbox, type ArchiveSource, type ReplyOrigin, type ReturnedMessage } from "../lib/outbox.js";
 import { changePreferences, readPreferences, usePreferences } from "../lib/preferences.js";
 import { printMessage } from "../lib/print.js";
 import { richDraft, richForward, richNew, richReply } from "../lib/rich-drafts.js";
 import { shortcutsFor } from "../lib/shortcuts.js";
 import { threadQuery } from "../lib/thread-query.js";
 import { openHash, parseView, useHash, VIEW_HASHES } from "../lib/views.js";
+import { useWriting, type Reading } from "../lib/writing.js";
 import { AccountDialog } from "./AccountDialog.js";
 import { useSettingsHotkeys } from "./AppSidebar.js";
-import { Composer } from "./Composer.js";
+import { ComposerDock } from "./ComposerDock.js";
 import { ContactCardProvider } from "./ContactCard.js";
 import { FolderDialogs } from "./FolderDialogs.js";
 import { MailCommands } from "./MailCommands.js";
@@ -112,7 +113,8 @@ export function MailApp({ client, platform, signIn, signOut, saveFile = download
     <MailContext value={context}>
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
-          <ToastProvider>
+          {/* Po prawej stoi okno pisania */}
+          <ToastProvider position="bottom-left">
             <Session />
           </ToastProvider>
         </TooltipProvider>
@@ -191,20 +193,9 @@ interface Selection {
   uid: number | null;
 }
 
-/** Wiadomość w oknie pisania; `ReturnedMessage`, gdy wróciła po „Cofnij” albo nieudanym wysłaniu. */
-interface Writing extends Pick<ReturnedMessage, "accountId" | "draft" | "problem" | "source"> {
-  id: number;
-  unsaved?: boolean;
-}
-
-let writingCount = 0;
-/** Każda wiadomość dostaje nowe okno pisania, także gdy otwiera się w chwili zamknięcia poprzedniej. */
-function nextWritingId(): number {
-  writingCount += 1;
-  return writingCount;
-}
-
 const INBOX: Selection = { folder: "INBOX", uid: null };
+/** Otwarte okna, które zasłaniają pocztę; okno pisania stoi obok niej, więc nie ma `data-state`. */
+const MODAL = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]';
 const NO_FOLDERS: readonly Folder[] = [];
 const NO_ACCOUNTS: readonly MailAccount[] = [];
 const NOTHING_CHECKED: ReadonlySet<number> = new Set();
@@ -234,8 +225,6 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   const [accountDialog, setAccountDialog] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const palette = useCommandPalette();
-  /** Wiadomości do pisania; otwarta jest pierwsza, a cofnięta w trakcie pisania innej czeka za nią. */
-  const [writing, setWriting] = useState<readonly Writing[]>([]);
 
   const clearSearch = useCallback(() => {
     setSearchInput("");
@@ -456,23 +445,25 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     if (item) openMessage(item.latest.uid);
   };
 
-  const openWriting = (message: Omit<Writing, "id">) => {
-    const id = nextWritingId();
-    setWriting((current) => [...current, { ...message, draft: richDraft(message.draft), id }]);
-  };
-  const startWriting = (draft: Draft) => {
-    if (activeId) openWriting({ accountId: activeId, draft });
-  };
+  const reading = useMemo<Reading | null>(
+    () =>
+      activeId && openUid !== null
+        ? {
+            accountId: activeId,
+            folder: selection.folder,
+            uids: [openUid, ...(selectedRow?.messages.map(({ uid }) => uid) ?? [])],
+          }
+        : null,
+    [activeId, openUid, selectedRow, selection.folder],
+  );
+  const writing = useWriting(reading);
+  /** Miejsce pod otwartą wiadomością; `null`, gdy czytnika nie ma na ekranie, np. w „Ustawieniach”. */
+  const [composeSlot, setComposeSlot] = useState<HTMLElement | null>(null);
+  const openWriting = (message: Parameters<typeof writing.open>[0]) =>
+    writing.open({ ...message, draft: richDraft(message.draft) });
   const startNew = (start?: Partial<Draft>) => {
-    if (account) startWriting(richNew(account, start));
+    if (account) openWriting({ accountId: account.id, draft: richNew(account, start) });
   };
-  // Skrzynka mogła zostać w tym czasie odłączona
-  const writingNow = writing.find(({ accountId: id }) => accounts.data?.some((item) => item.id === id));
-  const writingFrom = accounts.data?.find(({ id }) => id === writingNow?.accountId);
-  const isWriting = useRef(false);
-  useEffect(() => {
-    isWriting.current = writingNow !== undefined;
-  }, [writingNow]);
 
   const replyArchiveSource = (uid: number, folder: string): ArchiveSource | undefined => {
     if (!activeId) return undefined;
@@ -484,26 +475,50 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   };
 
   /** Pobiera wiadomość, jeśli nie jest otwarta, i zaczyna z niej pisać. */
-  const writeFrom = async (uid: number, folder: string, start: (message: Message) => Draft, source?: ArchiveSource) => {
+  const writeFrom = async (
+    uid: number,
+    folder: string,
+    start: (message: Message) => Draft,
+    from?: Pick<ReturnedMessage, "source" | "origin">,
+  ) => {
     const query = messageQuery(uid, folder);
     try {
       const draft = start(queryClient.getQueryData(query.queryKey) ?? (await queryClient.fetchQuery(query)));
-      if (activeId) openWriting({ accountId: activeId, draft, source });
+      if (activeId) openWriting({ accountId: activeId, draft, ...from });
     } catch (error) {
       toast({ tone: "danger", title: "Nie udało się otworzyć wiadomości", description: errorMessage(error) });
     }
   };
+  const respond = (kind: ReplyOrigin["kind"], uid: number, folder: string) => {
+    if (!account) return;
+    // Odpowiedź na inną wiadomość niż otwarta, np. z menu na liście, ma własne okno
+    const beside = reading !== null && (folder !== reading.folder || reading.uids.includes(uid));
+    const origin: ReplyOrigin = {
+      kind,
+      folder,
+      uid,
+      opened: beside ? { folder: reading.folder, uid: reading.uids[0]! } : undefined,
+    };
+    if (writing.resumeReply(account.id, origin)) return;
+    void writeFrom(
+      uid,
+      folder,
+      (message) =>
+        kind === "forward" ? richForward(message, folder, account) : richReply(message, account, kind === "replyAll"),
+      { origin, source: kind === "forward" ? undefined : replyArchiveSource(uid, folder) },
+    );
+  };
   const write: WriteActions | undefined =
     allowSend && account
       ? {
-          onReply: (uid, folder = selection.folder) =>
-            void writeFrom(uid, folder, (source) => richReply(source, account, false), replyArchiveSource(uid, folder)),
-          onReplyAll: (uid, folder = selection.folder) =>
-            void writeFrom(uid, folder, (source) => richReply(source, account, true), replyArchiveSource(uid, folder)),
-          onForward: (uid, folder = selection.folder) =>
-            void writeFrom(uid, folder, (source) => richForward(source, folder, account)),
-          onContinueDraft: (uid) =>
-            void writeFrom(uid, selection.folder, (source) => draftFromMessage(source, selection.folder)),
+          onReply: (uid, folder = selection.folder) => respond("reply", uid, folder),
+          onReplyAll: (uid, folder = selection.folder) => respond("replyAll", uid, folder),
+          onForward: (uid, folder = selection.folder) => respond("forward", uid, folder),
+          onContinueDraft: (uid) => {
+            const { folder } = selection;
+            if (writing.resumeDraft(account.id, { folder, uid })) return;
+            void writeFrom(uid, folder, (source) => draftFromMessage(source, folder));
+          },
         }
       : undefined;
 
@@ -518,16 +533,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     [activeId, queryClient],
   );
   const outbox = useOutbox({
-    onReturned: (returned) => {
-      if (isWriting.current) {
-        toast({
-          tone: returned.problem ? "danger" : "neutral",
-          title: "Wiadomość nie została wysłana",
-          description: "Otworzy się, gdy skończysz tę, którą teraz piszesz.",
-        });
-      }
-      openWriting(returned);
-    },
+    onReturned: openWriting,
     onDraftRemoved: handleDraftRemoved,
   });
 
@@ -656,13 +662,12 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     }
   };
 
-  const windowOpen =
-    writingNow || accountDialog || actions.asked || folderActions.asking || moving || palette.open || helpOpen;
   // Skróty klawiszowe jak w desktopowym Aven; w „Ustawieniach” nie zmieniają niewidocznej poczty
   const onKey = useEffectEvent((event: KeyboardEvent) => {
-    const target = event.target as HTMLElement | null;
+    const target = event.target instanceof HTMLElement ? event.target : null;
     // Escape, który właśnie zamknął okno, np. podgląd pliku, nie zamyka też wiadomości pod nim
-    if (event.defaultPrevented || windowOpen || view !== "mail") return;
+    if (event.defaultPrevented || view !== "mail" || moving || document.querySelector(MODAL)) return;
+    if (target?.closest("[data-composer]")) return;
     if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key === "a") {
       // Przy otwartej wiadomości Ctrl+A zaznacza jej tekst, chyba że osoba jest na liście
@@ -672,7 +677,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
       return;
     }
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "p") {
-      if (platform !== "web" || !opened || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      if (platform !== "web" || !opened) return;
       event.preventDefault();
       void printMessage(opened, { remoteImages: openedRemoteImages });
       return;
@@ -788,13 +793,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
         onSearch={(address) => {
           const query = contactFromQuery(address);
           if (!query) return;
-          const targetFolder = contactSearchFolder(folders.data ?? NO_FOLDERS, selection.folder);
-          openHash(VIEW_HASHES.mail);
-          if (targetFolder !== selection.folder || preferences.readingPane === "hidden") {
-            setRemoteImagesKey(null);
-            setSelection({ folder: targetFolder, uid: null });
-          }
-          setFilter("all");
+          openFolder(contactSearchFolder(folders.data ?? NO_FOLDERS, selection.folder));
           setSearchInput(query);
           setActiveSearch(query);
         }}
@@ -888,6 +887,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
               onPrint: printOpened,
               onMailto: allowSend ? (href) => startNew(draftFromMailto(href)) : undefined,
             }}
+            composeSlot={setComposeSlot}
           />
         </div>
       </ContactCardProvider>
@@ -918,9 +918,10 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
         onAddAccount={() => setAccountDialog(true)}
         onCompose={compose}
         onSignOut={() => {
-          // Wiadomość czekająca na „Cofnij” wychodzi przed końcem sesji; niewysłana zostaje w oknie pisania
-          void outbox.flush().then((sent) => {
-            if (sent) onSignOut();
+          // Zaczęte wiadomości trafiają do wersji roboczych, a czekająca na „Cofnij” wychodzi przed końcem sesji;
+          // gdy coś się nie uda, zostaje w oknie pisania
+          void Promise.all([writing.saveAll(), outbox.flush()]).then((done) => {
+            if (done.every(Boolean)) onSignOut();
           });
         }}
       />
@@ -928,27 +929,24 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
       {allowManageMailboxes ? (
         <AccountDialog open={accountDialog} onOpenChange={setAccountDialog} onCreated={openAccount} />
       ) : null}
-      {writingNow && writingFrom && allowSend ? (
-        <Composer
-          key={writingNow.id}
-          accountId={writingFrom.id}
-          from={writingFrom.displayName ? `${writingFrom.displayName} <${writingFrom.email}>` : writingFrom.email}
-          draft={writingNow.draft}
-          unsaved={writingNow.unsaved}
-          problem={writingNow.problem}
-          canArchive={Boolean(writingNow.source)}
-          onSend={(msg, archive) =>
+      {allowSend ? (
+        <ComposerDock
+          writing={writing}
+          accounts={accounts.data ?? NO_ACCOUNTS}
+          inlineSlot={composeSlot}
+          onSend={({ source, origin }, message, archive) =>
             outbox.send({
-              ...msg,
-              source: writingNow.source,
-              onSent:
-                archive && writingNow.source
-                  ? () => actions.archiveAfterSend(writingNow.source!, msg.subject)
-                  : undefined,
+              ...message,
+              source,
+              origin,
+              onSent: archive && source ? () => actions.archiveAfterSend(source, message.subject) : undefined,
             })
           }
-          onClose={() => setWriting((current) => current.filter(({ id }) => id !== writingNow.id))}
-          onDraftRemoved={(ref) => handleDraftRemoved(writingFrom.id, ref)}
+          onClose={({ id }, saved) => {
+            writing.close(id);
+            if (saved) toast({ title: "Zapisano w wersjach roboczych" });
+          }}
+          onDraftRemoved={handleDraftRemoved}
         />
       ) : null}
       <MailCommands

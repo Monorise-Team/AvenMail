@@ -24,11 +24,14 @@ export function filesFrom(data: DataTransfer | null): File[] {
 
 /**
  * Upuszczanie plików w dowolnym miejscu okna. Bez tego przeglądarka otworzyłaby upuszczony plik zamiast strony
- * i pisana wiadomość by przepadła. Zwraca, czy osoba właśnie trzyma pliki nad oknem.
+ * i pisana wiadomość by przepadła. Z `enabled` równym `false` tylko chroni przed tym otwarciem, a plików nie bierze.
+ * Zwraca, czy osoba właśnie trzyma pliki nad oknem.
  */
-export function useFileDrop(onFiles: (files: File[]) => void): boolean {
+export function useFileDrop(onFiles: (files: File[]) => void, enabled = true): boolean {
   const [dragging, setDragging] = useState(false);
-  const drop = useEffectEvent(onFiles);
+  const drop = useEffectEvent((files: File[]) => {
+    if (enabled) onFiles(files);
+  });
   useEffect(() => {
     const listeners = new AbortController();
     const listen = (type: "dragover" | "dragleave" | "drop", handler: (event: DragEvent) => void) =>
@@ -49,5 +52,5 @@ export function useFileDrop(onFiles: (files: File[]) => void): boolean {
     });
     return () => listeners.abort();
   }, []);
-  return dragging;
+  return dragging && enabled;
 }
