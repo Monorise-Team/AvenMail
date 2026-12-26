@@ -1,6 +1,8 @@
 import type {
   Address,
   Attachment,
+  BatchRequest,
+  BatchResult,
   DraftResult,
   Folder,
   FolderRole,
@@ -179,6 +181,12 @@ function repairedAddresses(list: Address[], source: AddressObject | AddressObjec
   return repaired.length === list.length ? repaired : list;
 }
 
+/** Data od nadawcy, a gdy jest uszkodzona, data przyjęcia przez serwer. Jedna zła data nie może zepsuć całej listy. */
+function firstDate(...values: (Date | string | undefined)[]): Date {
+  const dates = values.map((value) => new Date(value ?? NaN));
+  return dates.find((date) => !Number.isNaN(date.getTime())) ?? new Date(0);
+}
+
 function toSummary(message: FetchMessageObject, parsed: ParsedMail | null): MessageSummary {
   const envelope = message.envelope;
   const flags = message.flags ?? new Set<string>();
@@ -188,7 +196,7 @@ function toSummary(message: FetchMessageObject, parsed: ParsedMail | null): Mess
     subject: (isDamaged(envelope?.subject) && parsed?.subject) || (envelope?.subject ?? ""),
     from: repairedAddresses(addresses(envelope?.from), parsed?.from)[0] ?? null,
     to: repairedAddresses(addresses(envelope?.to), parsed?.to),
-    date: new Date(envelope?.date ?? message.internalDate ?? 0).toISOString(),
+    date: firstDate(envelope?.date, message.internalDate).toISOString(),
     seen: flags.has("\\Seen"),
     flagged: flags.has("\\Flagged"),
     answered: flags.has("\\Answered"),
@@ -208,8 +216,11 @@ async function fetchSummaries(
   for await (const message of client.fetch(range, SUMMARY_FIELDS, options)) {
     fetched.push(message);
   }
-  fetched.sort((a, b) => (options?.uid ? b.uid - a.uid : b.seq - a.seq));
-  return Promise.all(fetched.map(async (message) => toSummary(message, await parseStart(message.source))));
+  const summaries = await Promise.all(
+    fetched.map(async (message) => toSummary(message, await parseStart(message.source))),
+  );
+  // Serwer układa folder według dodania, więc przeniesiona albo cofnięta starsza wiadomość byłaby na górze strony
+  return summaries.sort((a, b) => Date.parse(b.date) - Date.parse(a.date) || b.uid - a.uid);
 }
 
 /**
@@ -236,7 +247,7 @@ export function searchQuery(text: string): SearchObject | null {
   return query;
 }
 
-/** Strona wiadomości w folderze, od najnowszych (według kolejności na serwerze). */
+/** Strona wiadomości w folderze: ostatnio dodane na serwerze, w kolejności od najnowszej daty. */
 export async function listMessages(
   config: MailboxConfig,
   policy: HostPolicy,
@@ -437,57 +448,50 @@ export async function getAttachments(
   });
 }
 
-export async function setFlags(
-  config: MailboxConfig,
-  policy: HostPolicy,
-  { folder, uid, seen, flagged }: { folder: string; uid: number; seen?: boolean; flagged?: boolean },
-): Promise<void> {
-  await withImap(config, policy, async (client) => {
-    const lock = await client.getMailboxLock(folder);
-    try {
-      const range = String(uid);
-      if (seen === true) await client.messageFlagsAdd(range, ["\\Seen"], { uid: true });
-      if (seen === false) await client.messageFlagsRemove(range, ["\\Seen"], { uid: true });
-      if (flagged === true) await client.messageFlagsAdd(range, ["\\Flagged"], { uid: true });
-      if (flagged === false) await client.messageFlagsRemove(range, ["\\Flagged"], { uid: true });
-    } finally {
-      lock.release();
-    }
-  });
+/** Archiwum skrzynki, w Gmailu „Cała poczta”; gdy nie ma żadnego z nich, zakłada `Archive`. */
+async function resolveArchiveFolder(client: ImapFlow): Promise<string> {
+  const existing = (await findFolder(client, "archive")) ?? (await findFolder(client, "all"));
+  if (existing) return existing;
+  return (await client.mailboxCreate("Archive")).path || "Archive";
 }
 
-export async function moveMessage(
+/**
+ * Jedno działanie na wielu wiadomościach z folderu, w jednym połączeniu i jednym poleceniu IMAP. Usuwanie przenosi do
+ * kosza, a z kosza albo bez kosza usuwa na stałe.
+ */
+export async function changeMessages(
   config: MailboxConfig,
   policy: HostPolicy,
-  { folder, uid, to }: { folder: string; uid: number; to: string },
-): Promise<void> {
-  await withImap(config, policy, async (client) => {
-    const lock = await client.getMailboxLock(folder);
-    try {
-      const moved = await client.messageMove(String(uid), to, { uid: true });
-      if (!moved) throw new MailError("NOT_FOUND", `Nie udało się przenieść wiadomości ${uid} do ${to}`);
-    } finally {
-      lock.release();
-    }
-  });
-}
-
-/** Usuwa wiadomość: najpierw do kosza, a z kosza (albo bez kosza) na stałe. */
-export async function deleteMessage(
-  config: MailboxConfig,
-  policy: HostPolicy,
-  { folder, uid }: { folder: string; uid: number },
-): Promise<{ permanently: boolean }> {
+  { folder, uids, action }: BatchRequest,
+): Promise<BatchResult> {
+  const range = uids.join(",");
+  const byUid = { uid: true };
   return withImap(config, policy, async (client) => {
-    const trash = await findFolder(client, "trash");
+    let target: string | null = null;
+    if (action.type === "move") target = action.to;
+    else if (action.type === "archive") target = await resolveArchiveFolder(client);
+    else if (action.type === "delete") target = await findFolder(client, "trash");
+
     const lock = await client.getMailboxLock(folder);
     try {
-      if (trash && trash !== folder) {
-        await client.messageMove(String(uid), trash, { uid: true });
-        return { permanently: false };
+      if (action.type === "flags") {
+        const { seen, flagged } = action;
+        for (const [flag, on] of [["\\Seen", seen] as const, ["\\Flagged", flagged] as const]) {
+          if (on === true) await client.messageFlagsAdd(range, [flag], byUid);
+          if (on === false) await client.messageFlagsRemove(range, [flag], byUid);
+        }
+        return { moved: null, permanently: false };
       }
-      await client.messageDelete(String(uid), { uid: true });
-      return { permanently: true };
+      if (target && target !== folder) {
+        const moved = await client.messageMove(range, target, byUid);
+        if (!moved) throw new MailError("NOT_FOUND", `Nie udało się przenieść wiadomości ${range} do ${target}`);
+        return { moved: { folder: target, uids: [...(moved.uidMap?.values() ?? [])] }, permanently: false };
+      }
+      if (action.type !== "delete") return { moved: null, permanently: false };
+      if (!(await client.messageDelete(range, byUid))) {
+        throw new MailError("NOT_FOUND", `Nie udało się usunąć wiadomości ${range} z ${folder}`);
+      }
+      return { moved: null, permanently: true };
     } finally {
       lock.release();
     }

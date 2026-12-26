@@ -306,6 +306,34 @@ export type FlagsRequest = z.infer<typeof FlagsRequest>;
 export const MoveRequest = z.object({ to: z.string().min(1).max(1000) });
 export type MoveRequest = z.infer<typeof MoveRequest>;
 
+/** Najwięcej wiadomości w jednym działaniu; dłuższe zaznaczenie aplikacja dzieli na części. */
+export const MAX_BATCH = 200;
+
+const BatchAction = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("flags"), seen: z.boolean().optional(), flagged: z.boolean().optional() }),
+  z.object({ type: z.literal("move"), to: z.string().min(1).max(1000) }),
+  /** Do Archiwum; gdy skrzynka go nie ma, serwer zakłada folder `Archive`. */
+  z.object({ type: z.literal("archive") }),
+  /** Do Kosza, a z Kosza albo bez niego na stałe. */
+  z.object({ type: z.literal("delete") }),
+]);
+export type BatchAction = z.infer<typeof BatchAction>;
+
+/** Jedno działanie na wielu wiadomościach z tego samego folderu. */
+export const BatchRequest = z.object({
+  folder: z.string().min(1).max(1000),
+  uids: z.array(z.number().int().positive()).min(1).max(MAX_BATCH),
+  action: BatchAction,
+});
+export type BatchRequest = z.infer<typeof BatchRequest>;
+
+export const BatchResult = z.object({
+  /** Folder docelowy i nowe numery wiadomości w nim, potrzebne do „Cofnij”; puste, gdy serwer poczty ich nie podał. */
+  moved: z.object({ folder: z.string(), uids: z.array(z.number().int()) }).nullable(),
+  permanently: z.boolean(),
+});
+export type BatchResult = z.infer<typeof BatchResult>;
+
 export const DeleteMessageResult = z.object({
   permanently: z.boolean(),
 });

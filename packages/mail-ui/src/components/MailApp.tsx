@@ -11,32 +11,45 @@ import {
   folderLabel,
   forwardDraft,
   normalizeSearch,
+  permanentRemovalQuestion,
   replyDraft,
   resolveAccessDenialMessage,
   type Draft,
 } from "@aven/client/display";
-import type { MailAccount, Me, Message, MessageRef, MessageSummary } from "@aven/contracts";
-import { AppShell, Button, Card, EmptyState, TitleBar, TooltipProvider } from "@monorise-team/ui";
+import type { Folder, MailAccount, Me, Message, MessageRef, MessageSummary } from "@aven/contracts";
+import {
+  AppShell,
+  Button,
+  Card,
+  ConfirmDialog,
+  EmptyState,
+  TitleBar,
+  ToastProvider,
+  TooltipProvider,
+  useToast,
+} from "@monorise-team/ui";
 import {
   QueryClient,
   QueryClientProvider,
+  queryOptions,
   useInfiniteQuery,
-  useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { Inbox, Plus, RefreshCw, ShieldAlert } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { readAccountParam } from "../lib/access.js";
 import { useAccounts } from "../lib/accounts.js";
 import { MailContext, useMailClient, type MailContextValue, type Platform } from "../lib/context.js";
 import { downloadInBrowser } from "../lib/files.js";
+import { useMessageActions } from "../lib/message-actions.js";
 import { openHash, parseView, useHash, VIEW_HASHES } from "../lib/views.js";
 import { AccountDialog } from "./AccountDialog.js";
 import { useSettingsHotkeys } from "./AppSidebar.js";
 import { Composer } from "./Composer.js";
 import { MailSidebar } from "./MailSidebar.js";
-import { MessageList } from "./MessageList.js";
+import { messageAt, MessageList } from "./MessageList.js";
+import type { WriteActions } from "./MessageMenu.js";
 import { Reader } from "./Reader.js";
 import { MailboxSettings, SettingsView } from "./SettingsView.js";
 import { LoadErrorView, LoadingView, NoAccessView, SignIn, SupportEndedView } from "./SignIn.js";
@@ -73,7 +86,9 @@ export function MailApp({ client, platform, signIn, signOut, saveFile = download
     <MailContext value={context}>
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
-          <Session />
+          <ToastProvider>
+            <Session />
+          </ToastProvider>
         </TooltipProvider>
       </QueryClientProvider>
     </MailContext>
@@ -151,10 +166,13 @@ interface Selection {
 }
 
 const INBOX: Selection = { folder: "INBOX", uid: null };
+const NO_FOLDERS: readonly Folder[] = [];
+const NOTHING_CHECKED: ReadonlySet<number> = new Set();
 
 function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: () => void }) {
   const { client, platform } = useMailClient();
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const hash = useHash();
   const view = parseView(hash);
   const userName = me.employee.fullName || me.account.email || "Konto Monorise";
@@ -217,12 +235,16 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     else setActiveSearch(normalized);
   }, [activeSearch, refetchSearch, searchInput]);
 
+  const messageQuery = (uid: number | null) =>
+    queryOptions({
+      queryKey: ["message", activeId, selection.folder, uid],
+      queryFn: () => client.mail.message(activeId!, selection.folder, uid!),
+      staleTime: 5 * 60_000,
+      retry: (count, error) => !(error instanceof ApiError && error.code === "NOT_FOUND") && count < 1,
+    });
   const message = useQuery({
-    queryKey: ["message", activeId, selection.folder, selection.uid],
-    queryFn: () => client.mail.message(activeId!, selection.folder, selection.uid!),
+    ...messageQuery(selection.uid),
     enabled: Boolean(activeId && selection.uid && allowRead),
-    staleTime: 5 * 60_000,
-    retry: (count, error) => !(error instanceof ApiError && error.code === "NOT_FOUND") && count < 1,
   });
 
   // Otwarta wersja robocza mogła zostać zastąpiona nowszym UID: wracamy do listy bez komunikatu błędu
@@ -234,48 +256,79 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     await queryClient.invalidateQueries({ queryKey: ["messages", activeId] });
   }, [activeId, queryClient]);
 
-  const setFlags = useMutation({
-    mutationFn: (flags: { uid: number; seen?: boolean; flagged?: boolean }) =>
-      client.mail.setFlags(activeId!, selection.folder, flags.uid, { seen: flags.seen, flagged: flags.flagged }),
-    // Otwarta wiadomość żyje osobno od listy, więc bez tego gwiazdka przy niej zostałaby stara
-    onSuccess: (_, { uid, ...flags }) =>
-      queryClient.setQueryData<Message>(["message", activeId, selection.folder, uid], (current) =>
-        current ? { ...current, ...flags } : current,
-      ),
-    onSettled: refreshLists,
+  /** Lista, której dotyczy zaznaczenie; w innym folderze, skrzynce albo wyszukiwaniu nic nie jest zaznaczone. */
+  const listKey = JSON.stringify([activeId, selection.folder, activeSearch]);
+  const [checkedIn, setCheckedIn] = useState({ listKey, uids: NOTHING_CHECKED });
+  const checked = checkedIn.listKey === listKey ? checkedIn.uids : NOTHING_CHECKED;
+  const checkedMessages = list.filter(({ uid }) => checked.has(uid));
+  const setChecked = (uids: Iterable<number>) => setCheckedIn({ listKey, uids: new Set(uids) });
+  /** Otwarte menu z folderami dla zaznaczonych albo otwartej wiadomości. */
+  const [moving, setMoving] = useState(false);
+  /** Od tej wiadomości zaznacza kliknięcie z klawiszem Shift. */
+  const checkedFrom = useRef<number | null>(null);
+
+  const actions = useMessageActions(activeId, selection.folder, folders.data ?? NO_FOLDERS, (uids) => {
+    const taken = new Set(uids);
+    setSelection((current) => (current.uid && taken.has(current.uid) ? { ...current, uid: null } : current));
+    setChecked([...checked].filter((uid) => !taken.has(uid)));
   });
-  const remove = useMutation({
-    mutationFn: (uid: number) => client.mail.remove(activeId!, selection.folder, uid),
-    onSuccess: async () => {
-      setSelection((current) => ({ ...current, uid: null }));
-      await refreshLists();
-    },
-  });
+
+  const openMessage = (uid: number) => {
+    setSelection((current) => ({ ...current, uid }));
+    checkedFrom.current = uid;
+  };
+  const check = (uid: number, range = false) => {
+    const from = range ? list.findIndex((item) => item.uid === checkedFrom.current) : -1;
+    checkedFrom.current = uid;
+    if (from >= 0) {
+      const to = list.findIndex((item) => item.uid === uid);
+      const between = list.slice(Math.min(from, to), Math.max(from, to) + 1);
+      setChecked([...checked, ...between.map((item) => item.uid)]);
+    } else {
+      setChecked(checked.has(uid) ? [...checked].filter((other) => other !== uid) : [...checked, uid]);
+    }
+  };
 
   // Otwarta wiadomość staje się przeczytana
   const opened = openUid ? message.data : undefined;
   useEffect(() => {
-    if (opened && !opened.seen && !setFlags.isPending) setFlags.mutate({ uid: opened.uid, seen: true });
+    if (opened && !opened.seen) actions.setFlags([opened.uid], { seen: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- tylko przy otwarciu nowej wiadomości
   }, [opened?.uid]);
 
-  const reply = useCallback(
-    (all: boolean) => {
-      if (!allowSend || !opened || opened.draft || !account) return;
-      setDraft(replyDraft(opened, account, all));
-    },
-    [account, allowSend, opened],
-  );
+  /** Ostatnio otwarta wiadomość i jej miejsce na liście, żeby J i K szły dalej także po jej zamknięciu. */
+  const lastOpened = useRef({ listKey, uid: 0, index: 0 });
+  useEffect(() => {
+    const index = list.findIndex(({ uid }) => uid === openUid);
+    if (openUid && index >= 0) lastOpened.current = { listKey, uid: openUid, index };
+  }, [list, listKey, openUid]);
+  const step = (by: 1 | -1) => {
+    const last = lastOpened.current.listKey === listKey ? lastOpened.current : null;
+    const at = list.findIndex(({ uid }) => uid === (openUid ?? last?.uid));
+    // Na miejscu wiadomości zabranej z listy jest już następna
+    const next = at >= 0 ? at + by : (last?.index ?? 0) + Math.min(by, 0);
+    const item = list[Math.max(0, Math.min(list.length - 1, next))];
+    if (item) openMessage(item.uid);
+  };
 
-  const forward = useCallback(() => {
-    if (!allowSend || !opened || opened.draft) return;
-    setDraft(forwardDraft(opened, selection.folder));
-  }, [allowSend, opened, selection.folder]);
-
-  const continueDraft = useCallback(() => {
-    if (!allowSend || !opened?.draft) return;
-    setDraft(draftFromMessage(opened, selection.folder));
-  }, [allowSend, opened, selection.folder]);
+  /** Pobiera wiadomość, jeśli nie jest otwarta, i zaczyna z niej pisać. */
+  const writeFrom = async (uid: number, start: (message: Message) => Draft) => {
+    const query = messageQuery(uid);
+    try {
+      setDraft(start(queryClient.getQueryData(query.queryKey) ?? (await queryClient.fetchQuery(query))));
+    } catch (error) {
+      toast({ tone: "danger", title: "Nie udało się otworzyć wiadomości", description: errorMessage(error) });
+    }
+  };
+  const write: WriteActions | undefined =
+    allowSend && account
+      ? {
+          onReply: (uid) => void writeFrom(uid, (source) => replyDraft(source, account, false)),
+          onReplyAll: (uid) => void writeFrom(uid, (source) => replyDraft(source, account, true)),
+          onForward: (uid) => void writeFrom(uid, (source) => forwardDraft(source, selection.folder)),
+          onContinueDraft: (uid) => void writeFrom(uid, (source) => draftFromMessage(source, selection.folder)),
+        }
+      : undefined;
 
   const handleDraftRemoved = useCallback(
     (ref: MessageRef) => {
@@ -300,90 +353,93 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
 
   useSettingsHotkeys();
 
-  // Skróty klawiszowe jak w desktopowym Aven; w „Ustawieniach” nie zmieniają niewidocznej poczty
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      const target = event.target as HTMLElement | null;
-      // Escape, który właśnie zamknął okno, np. podgląd pliku, nie zamyka też wiadomości pod nim
-      if (event.defaultPrevented) return;
-      if (event.metaKey || event.ctrlKey || event.altKey || draft || accountDialog || view !== "mail") return;
-      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
-      const index = list.findIndex((m) => m.uid === selection.uid);
-      const go = (next: number) => {
-        const item = list[Math.max(0, Math.min(list.length - 1, next))];
-        if (item) setSelection((current) => ({ ...current, uid: item.uid }));
-      };
-      switch (event.key) {
-        case "j":
-          if (allowRead) go(index + 1);
-          else return;
-          break;
-        case "k":
-          if (allowRead) go(index - 1);
-          else return;
-          break;
-        case "c":
-          if (allowSend) setDraft(emptyDraft);
-          else return;
-          break;
-        case "r":
-          if (allowSend) reply(false);
-          else return;
-          break;
-        case "a":
-          if (allowSend) reply(true);
-          else return;
-          break;
-        case "f":
-          if (allowSend) forward();
-          else return;
-          break;
-        case "s":
-          if (allowRead && opened) setFlags.mutate({ uid: opened.uid, flagged: !opened.flagged });
-          else return;
-          break;
-        case "u":
-          if (allowRead && opened) setFlags.mutate({ uid: opened.uid, seen: false });
-          else return;
-          break;
-        case "#":
-        case "Delete":
-          if (allowRead && openUid) remove.mutate(openUid);
-          else return;
-          break;
-        case "/":
-          if (allowRead && activeId) {
-            searchRef.current?.focus();
-            searchRef.current?.select();
-          } else return;
-          break;
-        case "Escape":
-          closeMessage();
-          break;
-        default:
-          return;
+  /** Wiadomości, których dotyczy skrót: zaznaczone, otwarta albo ta, na której stoi klawiatura. */
+  const shortcutTargets = (): MessageSummary[] => {
+    if (checkedMessages.length) return checkedMessages;
+    if (opened) return [opened];
+    const focused = messageAt(document.activeElement);
+    return list.filter(({ uid }) => uid === focused);
+  };
+
+  /** Wykonuje skrót i mówi, czy klawisz był skrótem. */
+  const runShortcut = (key: string): boolean => {
+    const targets = allowRead ? shortcutTargets() : [];
+    const uids = targets.map(({ uid }) => uid);
+    const { archive } = actions;
+    const junk = folders.data?.find(({ role }) => role === "junk");
+    switch (key) {
+      case "j":
+      case "k":
+        if (allowRead) step(key === "j" ? 1 : -1);
+        return allowRead;
+      case "c":
+        if (allowSend) setDraft(emptyDraft);
+        return allowSend;
+      case "r":
+      case "a":
+      case "f":
+        if (!write || !opened || opened.draft) return false;
+        (key === "r" ? write.onReply : key === "a" ? write.onReplyAll : write.onForward)(opened.uid);
+        return true;
+      case "s":
+        actions.setFlags(uids, { flagged: !targets.every(({ flagged }) => flagged) });
+        return uids.length > 0;
+      case "u":
+        actions.setFlags(uids, { seen: targets.every(({ seen }) => !seen) });
+        return uids.length > 0;
+      case "x": {
+        const uid = messageAt(document.activeElement) ?? openUid;
+        if (allowRead && uid) check(uid);
+        return Boolean(allowRead && uid);
       }
-      event.preventDefault();
+      case "e":
+        archive?.(uids);
+        return Boolean(archive && uids.length);
+      case "v":
+        if (allowRead && (checkedMessages.length || opened)) setMoving(true);
+        else return false;
+        return true;
+      case "!":
+        if (junk) actions.move(uids, junk.path);
+        return Boolean(junk && uids.length);
+      case "#":
+      case "Delete":
+        actions.remove(uids);
+        return uids.length > 0;
+      case "/":
+        if (!allowRead || !activeId) return false;
+        searchRef.current?.focus();
+        searchRef.current?.select();
+        return true;
+      case "Escape":
+        if (checkedMessages.length) setChecked(NOTHING_CHECKED);
+        else closeMessage();
+        return true;
+      default:
+        return false;
     }
+  };
+
+  // Skróty klawiszowe jak w desktopowym Aven; w „Ustawieniach” nie zmieniają niewidocznej poczty
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    const target = event.target as HTMLElement | null;
+    // Escape, który właśnie zamknął okno, np. podgląd pliku, nie zamyka też wiadomości pod nim
+    if (event.defaultPrevented || draft || accountDialog || actions.asked || moving || view !== "mail") return;
+    if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key === "a") {
+      // Przy otwartej wiadomości Ctrl+A zaznacza jej tekst, chyba że osoba jest na liście
+      if (!allowRead || !list.length || (openUid && messageAt(target) === null)) return;
+      setChecked(list.map(({ uid }) => uid));
+      event.preventDefault();
+      return;
+    }
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (runShortcut(event.key)) event.preventDefault();
+  });
+  useEffect(() => {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [
-    accountDialog,
-    activeId,
-    allowRead,
-    allowSend,
-    closeMessage,
-    draft,
-    forward,
-    list,
-    openUid,
-    opened,
-    remove,
-    reply,
-    selection.uid,
-    setFlags,
-    view,
-  ]);
+  }, []);
 
   const titleBar =
     platform === "desktop" ? (
@@ -465,14 +521,16 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     content = (
       <>
         <MessageList
+          folder={selection.folder}
           folderName={folderName}
-          folderRole={currentFolder?.role ?? null}
+          folders={folders.data ?? NO_FOLDERS}
           allowRead={allowRead}
           activeSearch={activeSearch}
           searchInput={searchInput}
           searchRef={searchRef}
           hidden={openUid !== null}
           selectedUid={openUid}
+          checked={checked}
           messages={list}
           total={activeFeed.data?.pages[0]?.total}
           isPending={activeFeed.isPending}
@@ -483,7 +541,17 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
           onSearchInputChange={setSearchInput}
           onSearchSubmit={submitSearch}
           onSearchClear={clearSearch}
-          onSelect={(uid) => setSelection((current) => ({ ...current, uid }))}
+          actions={actions}
+          write={write}
+          moving={moving && checkedMessages.length > 0}
+          onMovingChange={setMoving}
+          onSelect={(uid) => {
+            openMessage(uid);
+            setChecked(NOTHING_CHECKED);
+          }}
+          onCheck={check}
+          onCheckAll={() => setChecked(list.map(({ uid }) => uid))}
+          onUncheckAll={() => setChecked(NOTHING_CHECKED)}
           onRefresh={() => void refreshLists()}
           onLoadMore={() => void activeFeed.fetchNextPage()}
         />
@@ -492,18 +560,23 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
           open={openUid !== null}
           accountId={activeId ?? ""}
           folder={selection.folder}
-          message={openUid ? message.data : undefined}
+          folders={folders.data ?? NO_FOLDERS}
+          message={opened}
           loading={Boolean(openUid) && message.isPending}
           error={message.error && !messageNotFound ? errorMessage(message.error) : null}
           actions={{
             onBack: closeMessage,
-            onContinueDraft: allowSend ? continueDraft : undefined,
-            onReply: () => reply(false),
-            onReplyAll: () => reply(true),
-            onForward: forward,
-            onToggleFlag: () => opened && setFlags.mutate({ uid: opened.uid, flagged: !opened.flagged }),
-            onMarkUnread: () => opened && setFlags.mutate({ uid: opened.uid, seen: false }),
-            onDelete: () => openUid && remove.mutate(openUid),
+            onContinueDraft: write && (() => opened && write.onContinueDraft(opened.uid)),
+            onReply: () => opened && write?.onReply(opened.uid),
+            onReplyAll: () => opened && write?.onReplyAll(opened.uid),
+            onForward: () => opened && write?.onForward(opened.uid),
+            onToggleFlag: () => opened && actions.setFlags([opened.uid], { flagged: !opened.flagged }),
+            onMarkUnread: () => opened && actions.setFlags([opened.uid], { seen: false }),
+            onArchive: actions.archive && (() => opened && actions.archive?.([opened.uid])),
+            onMove: (to) => opened && actions.move([opened.uid], to),
+            moving: moving && checkedMessages.length === 0,
+            onMovingChange: setMoving,
+            onDelete: () => opened && actions.remove([opened.uid]),
           }}
         />
       </>
@@ -531,6 +604,9 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
           clearSearch();
           openHash(VIEW_HASHES.mail);
         }}
+        onDropMessages={({ folder, uids }, to) => {
+          if (folder === selection.folder) actions.move(uids, to);
+        }}
         onAddAccount={() => setAccountDialog(true)}
         onCompose={allowSend ? () => setDraft(emptyDraft) : undefined}
         onSignOut={onSignOut}
@@ -548,6 +624,17 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
           onDraftRemoved={handleDraftRemoved}
         />
       ) : null}
+      <ConfirmDialog
+        open={actions.asked !== null}
+        onOpenChange={(open) => {
+          if (!open) actions.cancelRemoval();
+        }}
+        title="Usunąć na stałe?"
+        description={permanentRemovalQuestion(actions.asked?.length ?? 1)}
+        confirmLabel="Usuń na stałe"
+        danger
+        onConfirm={actions.confirmRemoval}
+      />
     </AppShell>
   );
 }

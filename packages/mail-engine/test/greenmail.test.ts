@@ -3,20 +3,19 @@
  * Bez zmiennej AVEN_TEST_IMAP_HOST testy się pomijają.
  */
 import { randomUUID } from "node:crypto";
+import type { BatchAction, MessageSummary } from "@aven/contracts";
 import { describe, expect, it } from "vitest";
 import {
   appendToSent,
+  changeMessages,
   deleteDraft,
-  deleteMessage,
   getAttachments,
   getMessage,
   listFolders,
   listMessages,
-  moveMessage,
   saveDraft,
   searchMessages,
   sendMessage,
-  setFlags,
   verifyMailbox,
   withImap,
   type MailboxConfig,
@@ -68,21 +67,84 @@ describe.skipIf(!host)("silnik na serwerze GreenMail", () => {
     expect(message.text).toContain("Termin płatności 14 dni");
     expect(message.to[0]?.address).toBe(user);
 
-    await setFlags(config, policy, { folder: "INBOX", uid: summary.uid, seen: true, flagged: true });
+    await changeMessages(config, policy, {
+      folder: "INBOX",
+      uids: [summary.uid],
+      action: { type: "flags", seen: true, flagged: true },
+    });
     const after = await listMessages(config, policy, { folder: "INBOX", page: 1, pageSize: 20 });
     expect(after.messages.find((m) => m.uid === summary.uid)).toMatchObject({ seen: true, flagged: true });
 
     await withImap(config, policy, (client) => client.mailboxCreate("Klienci").then(() => undefined));
-    await moveMessage(config, policy, { folder: "INBOX", uid: summary.uid, to: "Klienci" });
+    await changeMessages(config, policy, {
+      folder: "INBOX",
+      uids: [summary.uid],
+      action: { type: "move", to: "Klienci" },
+    });
     const folders = await listFolders(config, policy);
     expect(folders.find((folder) => folder.path === "Klienci")?.total).toBe(1);
     expect(folders[0]?.role).toBe("inbox");
 
     const moved = await listMessages(config, policy, { folder: "Klienci", page: 1, pageSize: 20 });
-    const result = await deleteMessage(config, policy, { folder: "Klienci", uid: moved.messages[0]!.uid });
-    expect(result.permanently).toBe(true);
+    const result = await changeMessages(config, policy, {
+      folder: "Klienci",
+      uids: [moved.messages[0]!.uid],
+      action: { type: "delete" },
+    });
+    expect(result).toEqual({ moved: null, permanently: true });
 
     expect(await appendToSent(config, policy, sent.raw)).toBe(false);
+  });
+
+  it("zmienia wiele wiadomości naraz i mówi, gdzie teraz są", { timeout: 60_000 }, async () => {
+    const mailbox = { ...config, email: `jan-${randomUUID().slice(0, 8)}@acme.test` };
+    await withImap(mailbox, policy, async (client) => {
+      for (const [index, subject] of ["Pierwsza", "Druga", "Trzecia", "Czwarta"].entries()) {
+        const date = new Date(Date.UTC(2026, 11, 1 + index));
+        const headers = [`Subject: ${subject}`, "From: ewa@acme.test", `Date: ${date.toUTCString()}`];
+        await client.append("INBOX", [...headers, "", "Treść"].join("\r\n"), [], date);
+      }
+    });
+    const list = async (folder: string) =>
+      (await listMessages(mailbox, policy, { folder, page: 1, pageSize: 20 })).messages;
+    const subjects = async (folder: string) => (await list(folder)).map(({ subject }) => subject);
+    const change = (folder: string, uids: number[], action: BatchAction) =>
+      changeMessages(mailbox, policy, { folder, uids, action });
+    const uidsOf = (messages: MessageSummary[], ...names: string[]) =>
+      messages.filter(({ subject }) => names.includes(subject)).map(({ uid }) => uid);
+
+    const inbox = await list("INBOX");
+    await change("INBOX", uidsOf(inbox, "Pierwsza", "Druga"), { type: "flags", seen: true });
+    expect((await list("INBOX")).map(({ seen }) => seen)).toEqual([false, false, true, true]);
+
+    // Skrzynka bez archiwum dostaje je przy pierwszym użyciu, a nowe numery pozwalają cofnąć przeniesienie
+    const archived = await change("INBOX", uidsOf(inbox, "Pierwsza", "Druga", "Trzecia"), { type: "archive" });
+    expect(archived).toMatchObject({ moved: { folder: "Archive" }, permanently: false });
+    expect(await subjects("Archive")).toEqual(["Trzecia", "Druga", "Pierwsza"]);
+    expect(await subjects("INBOX")).toEqual(["Czwarta"]);
+    expect(archived.moved!.uids).toHaveLength(3);
+    await change("Archive", archived.moved!.uids, { type: "move", to: "INBOX" });
+    expect(await subjects("INBOX")).toEqual(["Czwarta", "Trzecia", "Druga", "Pierwsza"]);
+
+    await withImap(mailbox, policy, (client) => client.mailboxCreate("Trash").then(() => undefined));
+    const trashed = await change("INBOX", uidsOf(await list("INBOX"), "Trzecia", "Czwarta"), { type: "delete" });
+    expect(trashed).toMatchObject({ moved: { folder: "Trash" }, permanently: false });
+    expect(await change("Trash", uidsOf(await list("Trash"), "Trzecia"), { type: "delete" })).toEqual({
+      moved: null,
+      permanently: true,
+    });
+    expect(await subjects("Trash")).toEqual(["Czwarta"]);
+    expect(await subjects("INBOX")).toEqual(["Druga", "Pierwsza"]);
+  });
+
+  it("zamiast uszkodzonej daty od nadawcy pokazuje datę przyjęcia", async () => {
+    const mailbox = { ...config, email: `ewa-${randomUUID().slice(0, 8)}@acme.test` };
+    const received = new Date(Date.UTC(2026, 11, 3));
+    await withImap(mailbox, policy, async (client) => {
+      await client.append("INBOX", "Subject: Zła data\r\nDate: w piątek\r\n\r\nTreść", [], received);
+    });
+    const { messages } = await listMessages(mailbox, policy, { folder: "INBOX", page: 1, pageSize: 20 });
+    expect(messages.map(({ date }) => date)).toEqual([received.toISOString()]);
   });
 
   it("wysyła pliki i oddaje je bez zmian", { timeout: 60_000 }, async () => {

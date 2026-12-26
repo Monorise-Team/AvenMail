@@ -8,6 +8,8 @@ import {
   MOBILE_CLIENT_ID,
   type ApiErrorBody,
   type ApiResponse,
+  type BatchRequest,
+  type BatchResult,
   type Capabilities,
   type DraftRequest,
   type DraftResult,
@@ -146,6 +148,8 @@ export function createClient({ baseUrl = "", getToken, mobileVersion, fetch: fet
       search: (id: string, folder: string, query: string, page = 1, pageSize = 50) =>
         request<MessagePage>("POST", `${account(id)}/messages/search`, { folder, query, page, pageSize }),
       message: (id: string, folder: string, uid: number) => request<Message>("GET", message(id, folder, uid)),
+      /** Jedno działanie na wielu wiadomościach z folderu; najwyżej `MAX_BATCH` naraz. */
+      change: (id: string, input: BatchRequest) => request<BatchResult>("POST", `${account(id)}/messages/batch`, input),
       setFlags: (id: string, folder: string, uid: number, flags: FlagsRequest) =>
         request<null>("PATCH", message(id, folder, uid), flags),
       move: (id: string, folder: string, uid: number, to: MoveRequest["to"]) =>
