@@ -8,24 +8,35 @@ import {
   type MobileAppearance,
 } from "@monorise-team/mobile/ui";
 import { productThemes } from "@monorise-team/tokens";
+import * as SecureStore from "expo-secure-store";
 import { useCallback, useEffect, useState } from "react";
 import { client, isUpdateRequired } from "./api";
+import { createPreferencesStore, type MailPreferences } from "./preferences";
 import { scanQrCode, session } from "./session";
 import { SignedIn } from "./SignedIn";
 
 const appearanceStore = createAppearanceStore("avenmail.appearance", { theme: productThemes.avenmail, mode: "system" });
+const preferencesStore = createPreferencesStore("avenmail.preferences", SecureStore);
 
 const signOut = () => session.signOut();
 
 /** AvenMail na telefonie: logowanie kontem Monorise i poczta w wyglądzie wersji z przeglądarki i komputera. */
 export function App() {
   const [appearance, setAppearance] = useState(() => appearanceStore.read());
+  const [preferences, setPreferences] = useState(() => preferencesStore.read());
   const [signedIn, setSignedIn] = useState<boolean | undefined>(undefined);
   const [updateRequired, setUpdateRequired] = useState(false);
   const requireUpdate = useCallback(() => setUpdateRequired(true), []);
   const changeAppearance = useCallback((next: MobileAppearance) => {
     setAppearance(next);
     appearanceStore.write(next);
+  }, []);
+  const changePreferences = useCallback((change: Partial<MailPreferences>) => {
+    setPreferences((current) => {
+      const next = { ...current, ...change };
+      preferencesStore.write(next);
+      return next;
+    });
   }, []);
 
   useEffect(() => {
@@ -43,6 +54,8 @@ export function App() {
         <SignedIn
           appearance={appearance}
           onAppearanceChange={changeAppearance}
+          preferences={preferences}
+          onPreferencesChange={changePreferences}
           onSignOut={signOut}
           onUpdateRequired={requireUpdate}
         />

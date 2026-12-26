@@ -9,6 +9,7 @@ import {
   ScreenHeader,
   Separator,
   Skeleton,
+  SwitchItem,
   useMobileTheme,
 } from "@monorise-team/mobile/ui";
 import { useNavigation } from "@react-navigation/native";
@@ -72,9 +73,9 @@ function Accounts({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-/** Ustawienia: wygląd, skrzynki i konto. */
+/** Ustawienia: wygląd, poczta, skrzynki i konto. */
 export function Settings({ onOpenAccount }: { onOpenAccount: () => void }) {
-  const { me, appearance, changeAppearance, signOut } = useAppState();
+  const { me, appearance, changeAppearance, preferences, changePreferences, signOut } = useAppState();
   const { gap, radius } = useMobileTheme();
   const [signingOut, setSigningOut] = useState(false);
   return (
@@ -88,6 +89,18 @@ export function Settings({ onOpenAccount }: { onOpenAccount: () => void }) {
         <Card>
           <AppText variant="heading">Wygląd</AppText>
           <AppearanceControls appearance={appearance} onChange={changeAppearance} />
+        </Card>
+        <Card style={styles.list}>
+          <View style={styles.cardHeader}>
+            <AppText variant="heading">Poczta</AppText>
+          </View>
+          <Separator />
+          <SwitchItem
+            title="Grupuj w rozmowy"
+            description="Wiadomość i odpowiedzi na nią są na liście jednym wierszem."
+            value={preferences.groupThreads}
+            onChange={(groupThreads) => changePreferences({ groupThreads })}
+          />
         </Card>
         <Accounts onOpen={onOpenAccount} />
         <Card style={styles.list}>

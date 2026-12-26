@@ -59,7 +59,7 @@ Pasek boczny jest taki jak w pozostałych aplikacjach Monorise: firma i osoba, w
 
 ### AvenMail na telefonie
 
-Aplikacja na iPhone'a i Androida wygląda i działa jak poczta w przeglądarce: lista folderu, szukanie z warunkami, foldery z licznikami, czytanie z ukrytymi obrazami z internetu i zwiniętą historią, odpowiedź, przekazanie, gwiazdka, przeniesienie, usunięcie, wypisanie z newslettera, pisanie z podpowiedziami adresów i UDW, wersje robocze na serwerze poczty, załączniki z miniaturami, kilka skrzynek i wybór motywu. Poczta zostaje tylko w pamięci aplikacji i znika po wylogowaniu. Budowanie na symulatorze i emulatorze oraz zasady opisuje [`docs/agents/mobile.md`](docs/agents/mobile.md).
+Aplikacja na iPhone'a i Androida wygląda i działa jak poczta w przeglądarce: lista folderu z grupowaniem w rozmowy, szukanie z warunkami, foldery z licznikami, czytanie z ukrytymi obrazami z internetu i zwiniętą historią, przechodzenie po rozmowie, szczegóły wiadomości z oceną nadawcy, odpowiedź, przekazanie, gwiazdka, przeniesienie, usunięcie, wypisanie z newslettera, pisanie z podpowiedziami adresów i UDW, wersje robocze na serwerze poczty, załączniki z miniaturami, kilka skrzynek i wybór motywu. Poczta zostaje tylko w pamięci aplikacji i znika po wylogowaniu. Budowanie na symulatorze i emulatorze oraz zasady opisuje [`docs/agents/mobile.md`](docs/agents/mobile.md).
 
 ## Uprawnienia, role i dostęp
 
