@@ -42,8 +42,37 @@ export interface Draft {
 export const emptyDraft: Draft = { to: "", cc: "", bcc: "", subject: "", text: "", attachments: [] };
 
 /** Podpis skrzynki zwykłym tekstem, oddzielony od treści pustym wierszem. */
-const signatureText = ({ signature }: Pick<MailAccount, "signature">): string =>
-  signature ? `\n\n${editorText(signature)}` : "";
+const signatureText = ({ signature }: Pick<MailAccount, "signature">): string => {
+  const text = signature ? editorText(signature) : "";
+  return text ? `\n\n${text}` : "";
+};
+
+/**
+ * Podmienia zwykły podpis po zmianie skrzynki. Szuka ostatniego wystąpienia poprzedniego podpisu (z pustym wierszem
+ * przed nim, kończącego się końcem tekstu albo końcem wiersza); jeśli osoba go zmieniła albo usunęła, zostawia treść.
+ */
+export function swapSignatureText(
+  text: string,
+  previous: Pick<MailAccount, "signature">,
+  next: Pick<MailAccount, "signature">,
+): string {
+  const before = signatureText(previous);
+  const after = signatureText(next);
+  if (before === after) return text;
+  if (!before) return text + after;
+  let from = text.length;
+  while (from >= 0) {
+    const index = text.lastIndexOf(before, from);
+    if (index < 0) return text;
+    const end = index + before.length;
+    if (end === text.length || text[end] === "\n") {
+      return text.slice(0, index) + after + text.slice(end);
+    }
+    if (index === 0) break;
+    from = index - 1;
+  }
+  return text;
+}
 
 /** Nowa wiadomość z podpisem skrzynki; `start` to np. odbiorca albo szkic z linku `mailto:`. */
 export function newDraft(account: Pick<MailAccount, "signature">, start: Partial<Draft> = {}): Draft {

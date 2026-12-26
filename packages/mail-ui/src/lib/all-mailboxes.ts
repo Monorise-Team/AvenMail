@@ -1,10 +1,9 @@
 import { ApiError, type AvenClient } from "@aven/client";
 import {
-  errorMessage,
+  loadMailboxesPage,
   nextMailboxesPage,
   type MailboxesPage,
   type MailboxesPageParam,
-  type MailboxPart,
 } from "@aven/client/display";
 import { infiniteQueryOptions, type QueryClient } from "@tanstack/react-query";
 
@@ -26,27 +25,15 @@ export const allMailboxesQuery = (
 ) =>
   infiniteQueryOptions({
     queryKey: allMailboxesKey(accountIds, search),
-    queryFn: async ({ pageParam }): Promise<MailboxesPage> => {
-      const errors: unknown[] = [];
-      const parts = await Promise.all(
-        pageParam.accountIds.map(async (accountId): Promise<MailboxPart> => {
-          try {
-            // Po odrzuconym haśle nie pytamy dalej sami, jak przy folderach (`foldersQuery`)
-            const refused = queryClient.getQueryState(["folders", accountId])?.error;
-            if (refused instanceof ApiError && refused.code === "MAIL_AUTH_FAILED") throw refused;
-            const page = search
-              ? await client.mail.search(accountId, INBOX_PATH, search, pageParam.page, PAGE_SIZE)
-              : await client.mail.messages(accountId, INBOX_PATH, pageParam.page, PAGE_SIZE);
-            return { accountId, page, error: null };
-          } catch (error) {
-            errors.push(error);
-            return { accountId, page: null, error: errorMessage(error) };
-          }
-        }),
-      );
-      if (errors.length === parts.length) throw errors[0];
-      return { parts };
-    },
+    queryFn: ({ pageParam }): Promise<MailboxesPage> =>
+      loadMailboxesPage(pageParam, (accountId, page) => {
+        // Po odrzuconym haśle nie pytamy dalej sami, jak przy folderach (`foldersQuery`)
+        const refused = queryClient.getQueryState(["folders", accountId])?.error;
+        if (refused instanceof ApiError && refused.code === "MAIL_AUTH_FAILED") throw refused;
+        return search
+          ? client.mail.search(accountId, INBOX_PATH, search, page, PAGE_SIZE)
+          : client.mail.messages(accountId, INBOX_PATH, page, PAGE_SIZE);
+      }),
     initialPageParam: { page: 1, accountIds } as MailboxesPageParam,
     getNextPageParam: nextMailboxesPage,
   });
