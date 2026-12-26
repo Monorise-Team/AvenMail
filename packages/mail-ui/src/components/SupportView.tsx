@@ -47,6 +47,7 @@ export function SupportView({
   return (
     <AppShell titleBar={<SupportBanner expiresAt={support.expiresAt} />}>
       <SidebarShell
+        resizable
         aria-label="Nawigacja AvenMail"
         footer={<AppSidebarFooter me={me} view={view} busy={busy} onSignOut={onSignOut} />}
       >

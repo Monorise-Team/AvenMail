@@ -74,6 +74,7 @@ export function MailSidebar(props: MailSidebarProps) {
   const { me, view, busy, account, onSignOut } = props;
   return (
     <SidebarShell
+      resizable
       aria-label="Nawigacja AvenMail"
       footer={<AppSidebarFooter me={me} view={view} busy={busy} onSignOut={onSignOut} />}
     >
