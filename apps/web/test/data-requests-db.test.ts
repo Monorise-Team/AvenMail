@@ -7,7 +7,7 @@ import {
   markCompanyRemoved,
   Prisma,
   uuidv7,
-  withCompanyExport,
+  withCompanyRead,
   withCompanyRemoval,
   withUser,
   type Actor,
@@ -275,7 +275,7 @@ describe("eksport danych firmy", () => {
   });
 
   it("w transakcji eksportu nie da się nic zapisać", async () => {
-    await expect(withCompanyExport(getDb(), acme.id, (tx) => tx.mailAccount.deleteMany())).rejects.toThrow(
+    await expect(withCompanyRead(getDb(), acme.id, (tx) => tx.mailAccount.deleteMany())).rejects.toThrow(
       /read-only transaction/,
     );
   });

@@ -3,11 +3,19 @@ import { definePermissions, type PermissionKeyOf } from "@monorise-team/permissi
 /**
  * Uprawnienia AvenMail deklarowane w kodzie produktu (ADR-0036).
  * Manifest i gotowe role są rejestrowane w MonoriseCore poleceniem `pnpm permissions:register`.
+ *
+ * `support: true` dostaje operator Monorise, gdy Owner zgodzi się na dostęp serwisowy (ADR-0119). Uprawnienia do
+ * wiadomości i skrzynek nigdy go nie mają, bo pokazałyby treść maili albo pozwoliły coś zmienić.
  */
 export const AVENMAIL_PERMISSIONS = definePermissions("avenmail", {
   "mail.read": "Odczyt folderów, wiadomości i zmiana ich stanu w podłączonych skrzynkach",
   "mail.send": "Wysyłanie, odpowiadanie i przekazywanie wiadomości e-mail",
   "mailboxes.manage": "Dodawanie, testowanie i usuwanie skrzynek pocztowych",
+  "mailboxes.read": {
+    description:
+      "Podgląd ustawień skrzynek firmy w trybie wsparcia Monorise, bez haseł i wiadomości. W zwykłej pracy niczego nie zmienia",
+    support: true,
+  },
 });
 
 export const AVENMAIL_PERMISSION_MANIFEST = AVENMAIL_PERMISSIONS.manifest;

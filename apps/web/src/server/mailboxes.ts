@@ -25,7 +25,7 @@ function assertMailboxId(mailboxId: string): void {
   if (!UUID.test(mailboxId)) throw new ApiFailure(404, "NOT_FOUND", "Nie ma takiej skrzynki");
 }
 
-function toAccount(row: MailAccountRow): MailAccount {
+export function toAccount(row: Omit<MailAccountRow, "passwordCiphertext">): MailAccount {
   return {
     id: row.id,
     email: row.email,

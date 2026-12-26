@@ -97,7 +97,8 @@ export type Capabilities = z.infer<typeof Capabilities>;
 export const Me = z.object({
   account: z.object({
     id: z.string(),
-    email: z.string(),
+    /** `null` w trybie wsparcia: operator Monorise nie ma konta w firmie. */
+    email: z.string().nullable(),
   }),
   employee: z.object({
     id: z.string(),
@@ -111,6 +112,8 @@ export const Me = z.object({
     name: z.string(),
   }),
   capabilities: Capabilities,
+  /** Tryb wsparcia (ADR-0119): do kiedy operator Monorise ogląda ustawienia skrzynek firmy; `null` u zwykłej osoby. */
+  support: z.object({ expiresAt: z.string() }).nullable(),
 });
 export type Me = z.infer<typeof Me>;
 
@@ -156,6 +159,17 @@ export type MailAccount = z.infer<typeof MailAccount>;
 
 export const MailAccountsList = z.array(MailAccount);
 export type MailAccountsList = z.infer<typeof MailAccountsList>;
+
+/** Skrzynka z firmy widziana w trybie wsparcia (ADR-0119): ustawienia bez hasła, folderów i wiadomości. */
+export const SupportMailbox = MailAccount.extend({
+  /** Imię i nazwisko właściciela skrzynki; `null`, gdy katalog Core już go nie podaje. */
+  ownerName: z.string().nullable(),
+  updatedAt: z.string(),
+});
+export type SupportMailbox = z.infer<typeof SupportMailbox>;
+
+export const SupportMailboxesList = z.array(SupportMailbox);
+export type SupportMailboxesList = z.infer<typeof SupportMailboxesList>;
 
 export const TestAccountResult = z.object({
   ok: z.literal(true),
