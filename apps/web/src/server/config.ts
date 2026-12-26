@@ -6,13 +6,20 @@ const list = (value: string | undefined, fallback = "") =>
     .map((item) => item.trim())
     .filter(Boolean);
 
-const parseEventFeedIntervalMs = (value: string | undefined, fallback: number): number => {
+const parseIntervalMs = (value: string | undefined, fallback: number): number => {
   if (value === undefined || value.trim() === "") return fallback;
   const trimmed = value.trim();
   if (!/^(0|[1-9][0-9]*)$/.test(trimmed)) return 0;
   const parsed = Number(trimmed);
   return Number.isSafeInteger(parsed) ? parsed : 0;
 };
+
+/** Co ile domyślnie sprawdzać zlecenia usunięcia danych osób (15 sekund). */
+export const DEFAULT_PERSON_REMOVALS_INTERVAL_MS = 15_000;
+/** Co ile domyślnie pytać Core o zlecone eksporty danych firmy (5 minut); zwykle budzi je zdarzenie. */
+export const DEFAULT_DATA_EXPORTS_INTERVAL_MS = 5 * 60_000;
+/** Co ile domyślnie pytać Core o zlecone usunięcia danych firm (5 minut); zwykle budzi je zdarzenie. */
+export const DEFAULT_DATA_DELETIONS_INTERVAL_MS = 5 * 60_000;
 
 /** Ustawienia serwera ze zmiennych środowiskowych (lokalnie `.env.local`, tworzy go `pnpm setup:env`). */
 export const config = {
@@ -73,6 +80,18 @@ export const config = {
   /** Interwał odpytywania kanału zdarzeń Core w ms (0 wyłącza; domyślnie 5000, a w testach 0). */
   get eventFeedIntervalMs() {
     const fallback = process.env.NODE_ENV === "test" ? 0 : 5000;
-    return parseEventFeedIntervalMs(process.env.AVEN_EVENT_FEED_INTERVAL_MS, fallback);
+    return parseIntervalMs(process.env.AVEN_EVENT_FEED_INTERVAL_MS, fallback);
+  },
+  /** Co ile sprawdzać zlecenia usunięcia danych osób w ms (K-26, ADR-0120); `0` wyłącza. */
+  get personRemovalsIntervalMs() {
+    return parseIntervalMs(process.env.AVEN_PERSON_REMOVALS_INTERVAL_MS, DEFAULT_PERSON_REMOVALS_INTERVAL_MS);
+  },
+  /** Co ile pytać Core o zlecone eksporty danych firmy w ms (K-26, ADR-0120); `0` wyłącza. */
+  get dataExportsIntervalMs() {
+    return parseIntervalMs(process.env.AVEN_DATA_EXPORTS_INTERVAL_MS, DEFAULT_DATA_EXPORTS_INTERVAL_MS);
+  },
+  /** Co ile pytać Core o zlecone usunięcia danych firm w ms (K-26, ADR-0120); `0` wyłącza. */
+  get dataDeletionsIntervalMs() {
+    return parseIntervalMs(process.env.AVEN_DATA_DELETIONS_INTERVAL_MS, DEFAULT_DATA_DELETIONS_INTERVAL_MS);
   },
 };

@@ -29,7 +29,7 @@ AvenMail jest klientem poczty Monorise (ADR-0095) działającym w przeglądarce,
 - **Tożsamość żądania:** wyłącznie `requireUser(request)` w `src/server/auth.ts`. Zwraca `Caller` (`organizationId`, `accountId`, `employeeId`, `userId`, `id`, `context`, `session`, `token`). AvenMail nie prowadzi własnych kont.
 - **Klient Core SDK (`src/server/core.ts` i `src/server/core-machine.ts`):**
   - `createUserCoreClient(session)`: wywołania w imieniu zalogowanej osoby (`GET /core/v1/me` dla `GET /api/v1/me`).
-  - `getMachineCoreClient()`: token maszynowy OAuth 2.1 (`client_credentials`, zakresy `core:permissions.read core:directory.read core:events.read core:notifications.send`), buforowany do 30 s przed wygaśnięciem z pojedynczym odświeżaniem w locie (`single-flight`).
+  - `getMachineCoreClient()`: token maszynowy OAuth 2.1 (`client_credentials`, zakresy `core:permissions.read core:directory.read core:events.read core:notifications.send`), buforowany do 30 s przed wygaśnięciem z pojedynczym odświeżaniem w locie (`single-flight`). `getDataRequestsCoreClient()` ma osobny token z zakresem `core:data_requests.write` ([`data-requests.md`](data-requests.md)).
   - Oba klienty ponawiają żądania przy krótkich błędach sieci i statusach `429`, `502`, `503`, `504` (`DEFAULT_CORE_RETRY`: 3 próby, 200 do 2000 ms). Przy trwałej awarii serwer odmawia bezpiecznie kodem `503` (fail-closed), z wyjątkiem wywołań best-effort takich jak powiadomienia e-mail.
 - **Powiadomienia e-mail (`src/server/notifications.ts`, ADR-0048):**
   - Gdy operacja na podłączonej skrzynce w `src/server/mailboxes.ts` (`runWithConnectedMailbox` / `withConnectedMailbox`) otrzyma błąd uwierzytelnienia `MAIL_AUTH_FAILED`, serwer zleca w Core powiadomienie `POST /core/v1/organizations/{organizationId}/notifications` (`sendNotification` w `@monorise-team/sdk`) w kategorii `avenmail.alerts`.
@@ -53,6 +53,7 @@ AvenMail jest klientem poczty Monorise (ADR-0095) działającym w przeglądarce,
   - W środowisku Node.js `register()` uruchamia `startCoreEventPolling()`, gdy `AVEN_EVENT_FEED_INTERVAL_MS > 0` (domyślnie `5000`, `0` wyłącza).
   - Po odebraniu `organization.permissions.changed` natychmiast wywołuje `invalidatePermissionCache({ organizationId, accountId })`.
   - Po odebraniu `organization.account.deactivated` unieważnia pamięć podręczną uprawnień oraz atomowo usuwa wszystkie sesje BFF tego konta z tabeli `auth.sessions`.
+  - `organization.employee.anonymized` usuwa dane osoby, a `organization.data_export.requested` i `organization.data_deletion.requested` budzą pętle eksportu i usuwania firmy ([`data-requests.md`](data-requests.md)).
   - Ograniczenie: pamięć podręczna uprawnień działa w pamięci pojedynczego procesu; przed skalowaniem na wiele instancji potrzebna będzie wspólna pamięć podręczna albo osobny kursor na instancję.
 
 ## Bezpieczeństwo poczty i interfejs

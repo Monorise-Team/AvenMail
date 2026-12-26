@@ -86,8 +86,9 @@ Następnie w Core API (`http://localhost:3200/core/v1`, z tokenem Ownera firmy) 
 ### Kanał zdarzeń Core, powiadomienia i baza danych
 
 - **Kanał zdarzeń Core (ADR-0100):** `apps/web/src/instrumentation.ts` uruchamia odpytywanie `GET /core/v1/products/avenmail/events` (`AVEN_EVENT_FEED_INTERVAL_MS`, domyślnie `5000` ms, `0` wyłącza). Zdarzenie `organization.permissions.changed` natychmiast unieważnia pamięć podręczną uprawnień dla wskazanej firmy i konta, a `organization.account.deactivated` dodatkowo usuwa sesje BFF tego konta z bazy.
+- **Eksport i usuwanie danych (ADR-0120):** na zlecenie Core AvenMail oddaje listę skrzynek firmy bez haseł, usuwa skrzynki i sesje osoby, a 30 dni po końcu umowy wszystko o firmie. Wiadomości zostają na serwerze poczty ([szczegóły](docs/agents/data-requests.md)).
 - **Alerty skrzynek (ADR-0048):** gdy serwer wykryje odrzucone logowanie do podłączonej skrzynki (`MAIL_AUTH_FAILED`), zleca best-effort powiadomienie e-mail w Core (`avenmail.alerts`) z linkiem do tej skrzynki i deterministycznym `Idempotency-Key`.
-- **Baza danych:** PostgreSQL na porcie `5434` (kontener `aven-mail-database`). Serwer łączy się rolą `aven_mail_app`, którą obowiązuje wymuszone RLS na `mail_accounts` (skrzynkę widzi tylko jej właściciel w swojej firmie, ADR-0037). Baza zawiera także tabele techniczne (`auth.sessions`, `public.event_feed_cursors`, `public.processed_events`).
+- **Baza danych:** PostgreSQL na porcie `5434` (kontener `aven-mail-database`). Serwer łączy się rolą `aven_mail_app`, którą obowiązuje wymuszone RLS na `mail_accounts` (skrzynkę widzi tylko jej właściciel w swojej firmie, ADR-0037). Baza zawiera także tabele techniczne (`auth.sessions`, `public.event_feed_cursors`, `public.processed_events`, `public.person_removals`, `public.company_removals`).
 
 ## Polecenia i kontrole
 
@@ -115,4 +116,4 @@ Jedna wersja wszystkich części (ADR-0087): Release Please liczy ją z commitó
 
 Wspólne biblioteki `@monorise-team/*` mają w AvenMail zawsze jedną, dokładną wersję. Aktualizacja: Renovate (pull request co tydzień) albo ręcznie `pnpm shared:update` (`latest`, `dev` albo numer wersji).
 
-Szczegóły techniczne dla agentów i programistów: [`docs/agents/architecture.md`](docs/agents/architecture.md), [`docs/agents/database.md`](docs/agents/database.md), [`docs/agents/api.md`](docs/agents/api.md), [`docs/agents/mobile.md`](docs/agents/mobile.md). Zasady pracy: [CONTRIBUTING.md organizacji](https://github.com/Monorise-Team/.github/blob/main/CONTRIBUTING.md).
+Szczegóły techniczne dla agentów i programistów: [`docs/agents/architecture.md`](docs/agents/architecture.md), [`docs/agents/database.md`](docs/agents/database.md), [`docs/agents/data-requests.md`](docs/agents/data-requests.md), [`docs/agents/api.md`](docs/agents/api.md), [`docs/agents/mobile.md`](docs/agents/mobile.md). Zasady pracy: [CONTRIBUTING.md organizacji](https://github.com/Monorise-Team/.github/blob/main/CONTRIBUTING.md).
