@@ -5,30 +5,17 @@ import {
   canManageMailboxes,
   canReadMail,
   canSendMail,
-  displayName,
   emptyDraft,
   errorMessage,
   folderLabel,
   forwardDraft,
-  listDate,
+  normalizeSearch,
   replyDraft,
   resolveAccessDenialMessage,
   type Draft,
 } from "@aven/client/display";
 import type { MailAccount, Me, Message, MessageSummary } from "@aven/contracts";
-import {
-  AppShell,
-  Avatar,
-  Button,
-  Card,
-  CardHeader,
-  cn,
-  EmptyState,
-  ListItem,
-  Skeleton,
-  TitleBar,
-  TooltipProvider,
-} from "@monorise-team/ui";
+import { AppShell, Button, Card, EmptyState, TitleBar, TooltipProvider } from "@monorise-team/ui";
 import {
   QueryClient,
   QueryClientProvider,
@@ -38,7 +25,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Inbox, Plus, RefreshCw, ShieldAlert } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { readAccountParam } from "../lib/access.js";
 import { useAccounts } from "../lib/accounts.js";
 import { MailContext, useMailClient, type MailContextValue, type Platform } from "../lib/context.js";
@@ -48,6 +35,7 @@ import { AccountDialog } from "./AccountDialog.js";
 import { useSettingsHotkeys } from "./AppSidebar.js";
 import { Composer } from "./Composer.js";
 import { MailSidebar } from "./MailSidebar.js";
+import { MessageList } from "./MessageList.js";
 import { Reader } from "./Reader.js";
 import { MailboxSettings, SettingsView } from "./SettingsView.js";
 import { LoadErrorView, LoadingView, NoAccessView, SignIn, SupportEndedView } from "./SignIn.js";
@@ -178,8 +166,16 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     typeof window === "undefined" ? null : readAccountParam(window.location.search),
   );
   const [selection, setSelection] = useState<Selection>(INBOX);
+  const [searchInput, setSearchInput] = useState("");
+  const [activeSearch, setActiveSearch] = useState<string | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const [accountDialog, setAccountDialog] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
+
+  const clearSearch = useCallback(() => {
+    setSearchInput("");
+    setActiveSearch(null);
+  }, []);
 
   const account: MailAccount | undefined = accounts.data?.find((a) => a.id === accountId) ?? accounts.data?.[0];
   const activeId = account?.id ?? null;
@@ -195,13 +191,30 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     queryFn: ({ pageParam }) => client.mail.messages(activeId!, selection.folder, pageParam, PAGE_SIZE),
     initialPageParam: 1,
     getNextPageParam: (last) => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
-    enabled: Boolean(activeId && allowRead),
+    enabled: Boolean(activeId && allowRead && !activeSearch),
   });
+  const search = useInfiniteQuery({
+    queryKey: ["messages", activeId, selection.folder, "search", activeSearch],
+    queryFn: ({ pageParam }) => client.mail.search(activeId!, selection.folder, activeSearch!, pageParam, PAGE_SIZE),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
+    enabled: Boolean(activeId && allowRead && activeSearch),
+  });
+  const { refetch: refetchSearch } = search;
+  const activeFeed = activeSearch ? search : messages;
   const currentFolder = folders.data?.find((folder) => folder.path === selection.folder);
+  const folderName = currentFolder ? folderLabel(currentFolder) : selection.folder;
   const list: MessageSummary[] = useMemo(
-    () => messages.data?.pages.flatMap((page) => page.messages) ?? [],
-    [messages.data],
+    () => activeFeed.data?.pages.flatMap((page) => page.messages) ?? [],
+    [activeFeed.data],
   );
+
+  const submitSearch = useCallback(() => {
+    const normalized = normalizeSearch(searchInput);
+    if (!normalized) return;
+    if (normalized === activeSearch) void refetchSearch();
+    else setActiveSearch(normalized);
+  }, [activeSearch, refetchSearch, searchInput]);
 
   const message = useQuery({
     queryKey: ["message", activeId, selection.folder, selection.uid],
@@ -253,10 +266,14 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     setDraft(forwardDraft(opened, selection.folder));
   }, [allowSend, opened, selection.folder]);
 
-  const openAccount = useCallback((id: string) => {
-    setAccountId(id);
-    setSelection(INBOX);
-  }, []);
+  const openAccount = useCallback(
+    (id: string) => {
+      setAccountId(id);
+      setSelection(INBOX);
+      clearSearch();
+    },
+    [clearSearch],
+  );
 
   const closeMessage = useCallback(() => setSelection((current) => ({ ...current, uid: null })), []);
 
@@ -311,6 +328,12 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
           if (allowRead && selection.uid) remove.mutate(selection.uid);
           else return;
           break;
+        case "/":
+          if (allowRead && activeId) {
+            searchRef.current?.focus();
+            searchRef.current?.select();
+          } else return;
+          break;
         case "Escape":
           closeMessage();
           break;
@@ -323,6 +346,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     return () => window.removeEventListener("keydown", onKey);
   }, [
     accountDialog,
+    activeId,
     allowRead,
     allowSend,
     closeMessage,
@@ -364,6 +388,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
               if (id !== activeId) return;
               setAccountId(null);
               setSelection(INBOX);
+              clearSearch();
             }}
           />
         }
@@ -415,84 +440,28 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   } else {
     content = (
       <>
-        <Card
-          surface="middle"
-          className={cn(
-            "flex w-96 shrink-0 flex-col max-[900px]:w-auto max-[900px]:min-w-0 max-[900px]:flex-1",
-            selection.uid !== null && "max-[900px]:hidden",
-          )}
-        >
-          <CardHeader className="justify-between">
-            <span className="truncate text-sm font-semibold">
-              {currentFolder ? folderLabel(currentFolder) : selection.folder}
-            </span>
-            {allowRead ? (
-              <Button
-                iconOnly
-                variant="ghost"
-                aria-label="Odśwież"
-                onClick={() => void refreshLists()}
-                disabled={messages.isFetching}
-              >
-                <RefreshCw className={messages.isFetching ? "animate-spin" : undefined} />
-              </Button>
-            ) : null}
-          </CardHeader>
-          <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2" role="list" aria-label="Wiadomości">
-            {!allowRead ? (
-              <EmptyState
-                icon={<ShieldAlert />}
-                title="Brak uprawnienia do odczytu"
-                description="Twoja rola nie pozwala na przeglądanie wiadomości."
-              />
-            ) : messages.isPending ? (
-              Array.from({ length: 8 }, (_, i) => (
-                <div key={i} className="flex gap-3 px-3 py-2.5">
-                  <Skeleton className="size-8 rounded-full" />
-                  <div className="flex flex-1 flex-col gap-2">
-                    <Skeleton className="h-3.5 w-1/2" />
-                    <Skeleton className="h-3.5 w-5/6" />
-                  </div>
-                </div>
-              ))
-            ) : messages.error ? (
-              <EmptyState
-                icon={<ShieldAlert />}
-                title="Nie udało się pobrać wiadomości"
-                description={errorMessage(messages.error)}
-              />
-            ) : list.length === 0 ? (
-              <EmptyState icon={<Inbox />} title="Pusto" description="W tym folderze nie ma wiadomości." />
-            ) : (
-              <>
-                {list.map((item) => (
-                  <div role="listitem" key={item.uid}>
-                    <ListItem
-                      leading={<Avatar name={displayName(item.from)} seed={item.from?.address ?? "?"} />}
-                      title={displayName(item.from)}
-                      meta={listDate(item.date)}
-                      subtitle={item.subject || "(bez tematu)"}
-                      preview={item.preview}
-                      unread={!item.seen}
-                      selected={selection.uid === item.uid}
-                      onClick={() => setSelection((current) => ({ ...current, uid: item.uid }))}
-                    />
-                  </div>
-                ))}
-                {messages.hasNextPage ? (
-                  <Button
-                    variant="ghost"
-                    className="mx-auto my-2"
-                    onClick={() => void messages.fetchNextPage()}
-                    disabled={messages.isFetchingNextPage}
-                  >
-                    {messages.isFetchingNextPage ? "Ładowanie…" : "Pokaż starsze"}
-                  </Button>
-                ) : null}
-              </>
-            )}
-          </div>
-        </Card>
+        <MessageList
+          folderName={folderName}
+          allowRead={allowRead}
+          activeSearch={activeSearch}
+          searchInput={searchInput}
+          searchRef={searchRef}
+          hidden={selection.uid !== null}
+          selectedUid={selection.uid}
+          messages={list}
+          total={activeFeed.data?.pages[0]?.total}
+          isPending={activeFeed.isPending}
+          isFetching={activeFeed.isFetching}
+          error={activeFeed.error}
+          hasNextPage={activeFeed.hasNextPage}
+          isFetchingNextPage={activeFeed.isFetchingNextPage}
+          onSearchInputChange={setSearchInput}
+          onSearchSubmit={submitSearch}
+          onSearchClear={clearSearch}
+          onSelect={(uid) => setSelection((current) => ({ ...current, uid }))}
+          onRefresh={() => void refreshLists()}
+          onLoadMore={() => void activeFeed.fetchNextPage()}
+        />
 
         <Reader
           open={selection.uid !== null}
@@ -533,6 +502,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
         }}
         onOpenFolder={(folder) => {
           setSelection({ folder, uid: null });
+          clearSearch();
           openHash(VIEW_HASHES.mail);
         }}
         onAddAccount={() => setAccountDialog(true)}
