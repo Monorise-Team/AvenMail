@@ -1,6 +1,6 @@
 "use client";
 
-import { errorMessage } from "@aven/client/display";
+import { errorMessage, SECURITY_LABELS } from "@aven/client/display";
 import { detectProvider, guessServers, type MailAccountInput, type Security } from "@aven/contracts";
 import { Button, Dialog, Select, TextField } from "@monorise-team/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -12,8 +12,6 @@ interface ServerForm {
   port: string;
   security: Security;
 }
-
-const SECURITY_LABELS: Record<Security, string> = { ssl: "SSL/TLS", starttls: "STARTTLS", none: "Bez szyfrowania" };
 
 function ServerFields({
   label,
