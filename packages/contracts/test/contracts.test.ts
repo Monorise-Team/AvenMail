@@ -7,11 +7,15 @@ import {
   AVENMAIL_ROLE_TEMPLATES,
   Capabilities,
   detectProvider,
+  DraftRequest,
+  DraftResult,
   ERROR_CODES,
   guessServers,
   Health,
   MailAccountInput,
   Me,
+  Message,
+  MessageSummary,
   PageQuery,
   PROVIDER_PRESETS,
   SearchRequest,
@@ -72,11 +76,78 @@ describe("schematy", () => {
 
   it("wiadomość wymaga co najmniej jednego odbiorcy", () => {
     expect(SendRequest.safeParse({ to: [], text: "Cześć" }).success).toBe(false);
-    expect(SendRequest.parse({ to: [{ name: null, address: "anna@acme.com" }], text: "Cześć" })).toMatchObject({
+    expect(
+      SendRequest.parse({
+        to: [{ name: null, address: "anna@acme.com" }],
+        text: "Cześć",
+        draft: { folder: "Drafts", uid: 3 },
+      }),
+    ).toMatchObject({
       cc: [],
       bcc: [],
       subject: "",
+      draft: { folder: "Drafts", uid: 3 },
     });
+  });
+
+  it("wersja robocza dopuszcza pustych odbiorców, pustą treść i wskazuje poprzednią wersję", () => {
+    expect(DraftRequest.parse({})).toEqual({
+      to: [],
+      cc: [],
+      bcc: [],
+      subject: "",
+      text: "",
+      attachments: [],
+    });
+    expect(
+      DraftRequest.parse({
+        replaces: { folder: "Drafts", uid: 7 },
+        attachments: [{ folder: "Drafts", uid: 7, id: "2" }],
+      }),
+    ).toMatchObject({
+      replaces: { folder: "Drafts", uid: 7 },
+      attachments: [{ folder: "Drafts", uid: 7, id: "2" }],
+    });
+    expect(DraftRequest.safeParse({ replaces: { folder: "Drafts", uid: 0 } }).success).toBe(false);
+    expect(
+      DraftResult.parse({
+        folder: "Drafts",
+        uid: 8,
+        attachments: [{ id: "2", filename: "plan.pdf", contentType: "application/pdf", size: 12, inline: false }],
+      }),
+    ).toMatchObject({ folder: "Drafts", uid: 8 });
+  });
+
+  it("MessageSummary ma flagę draft, a Message zawiera pole bcc", () => {
+    const summary = {
+      uid: 1,
+      messageId: null,
+      subject: "Szkic",
+      from: null,
+      to: [],
+      date: "2026-12-20T10:00:00.000Z",
+      seen: true,
+      flagged: false,
+      answered: false,
+      draft: true,
+      hasAttachments: false,
+      preview: null,
+      size: 10,
+    };
+    expect(MessageSummary.parse(summary).draft).toBe(true);
+    expect(
+      Message.parse({
+        ...summary,
+        cc: [],
+        bcc: [{ name: "Ewa", address: "ewa@acme.test" }],
+        replyTo: [],
+        inReplyTo: null,
+        references: [],
+        html: null,
+        text: "Treść",
+        attachments: [],
+      }).bcc,
+    ).toEqual([{ name: "Ewa", address: "ewa@acme.test" }]);
   });
 
   it("używa kodu INTERNAL_ERROR i PRODUCT_ACCESS_REQUIRED w ERROR_CODES", () => {
