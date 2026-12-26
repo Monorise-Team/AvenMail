@@ -63,7 +63,7 @@ export interface MailAppProps {
   client: AvenClient;
   platform: Platform;
   /** Logowanie kontem Monorise w aplikacji na komputer (zob. MailContextValue.signIn). */
-  signIn?: () => Promise<string | null>;
+  signIn?: (cancelled: AbortSignal) => Promise<string | null>;
   /** Wylogowanie w aplikacji na komputer (zob. MailContextValue.signOut). */
   signOut?: () => Promise<void>;
 }

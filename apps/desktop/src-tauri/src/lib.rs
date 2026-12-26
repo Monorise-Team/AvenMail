@@ -8,7 +8,8 @@
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const KEYRING_SERVICE: &str = "studio.monorise.avenmail";
@@ -22,33 +23,52 @@ const DONE_PAGE: &str = "<!doctype html><html lang=\"pl\"><head><meta charset=\"
 
 /// Nasłuch na powrót z logowania, otwarty przez `oauth_listen` i odebrany przez `oauth_wait`.
 #[derive(Default)]
-struct PendingSignIn(Mutex<Option<TcpListener>>);
+struct PendingSignIn {
+    /// Numer logowania i jego nasłuch.
+    listener: Mutex<Option<(u64, TcpListener)>>,
+    /// Numer bieżącego logowania. Zmienia go nowe logowanie i `oauth_cancel`, a starsze przestaje wtedy czekać.
+    current: Arc<AtomicU64>,
+}
 
 /// Otwiera nasłuch na 127.0.0.1 na wolnym porcie i zwraca ten port (adres powrotu dla Core).
 #[tauri::command]
 fn oauth_listen(pending: tauri::State<'_, PendingSignIn>) -> Result<u16, String> {
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    *pending.0.lock().map_err(|e| e.to_string())? = Some(listener);
+    let id = pending.current.fetch_add(1, Ordering::SeqCst) + 1;
+    *pending.listener.lock().map_err(|e| e.to_string())? = Some((id, listener));
     Ok(port)
 }
 
-/// Czeka na powrót z Core i zwraca ścieżkę z parametrami (kod, stan i wystawcę) albo nic, gdy przez 5 minut
-/// nikt nie dokończył logowania.
+/// Kończy czekanie na powrót z Core, np. gdy osoba zamknęła kartę z logowaniem.
+#[tauri::command]
+fn oauth_cancel(pending: tauri::State<'_, PendingSignIn>) {
+    pending.current.fetch_add(1, Ordering::SeqCst);
+}
+
+/// Czeka na powrót z Core i zwraca ścieżkę z parametrami (kod, stan i wystawcę) albo nic, gdy osoba
+/// anulowała logowanie albo nie dokończyła go przez 5 minut.
 #[tauri::command]
 async fn oauth_wait(pending: tauri::State<'_, PendingSignIn>) -> Result<Option<String>, String> {
-    let listener = pending
-        .0
+    let (id, listener) = pending
+        .listener
         .lock()
         .map_err(|e| e.to_string())?
         .take()
         .ok_or_else(|| "Logowanie nie zostało rozpoczęte".to_string())?;
-    tauri::async_runtime::spawn_blocking(move || wait_for_callback(listener, SIGN_IN_TIMEOUT))
-        .await
-        .map_err(|e| e.to_string())?
+    let current = pending.current.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        wait_for_callback(listener, SIGN_IN_TIMEOUT, || current.load(Ordering::SeqCst) != id)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
-fn wait_for_callback(listener: TcpListener, timeout: Duration) -> Result<Option<String>, String> {
+fn wait_for_callback(
+    listener: TcpListener,
+    timeout: Duration,
+    cancelled: impl Fn() -> bool,
+) -> Result<Option<String>, String> {
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let deadline = Instant::now() + timeout;
     loop {
@@ -59,7 +79,7 @@ fn wait_for_callback(listener: TcpListener, timeout: Duration) -> Result<Option<
                 }
             }
             Err(e) if e.kind() == ErrorKind::WouldBlock => {
-                if Instant::now() >= deadline {
+                if cancelled() || Instant::now() >= deadline {
                     return Ok(None);
                 }
                 std::thread::sleep(Duration::from_millis(100));
@@ -143,6 +163,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             oauth_listen,
             oauth_wait,
+            oauth_cancel,
             tokens_get,
             tokens_set,
             tokens_delete
@@ -179,7 +200,7 @@ mod tests {
                 assert!(response.starts_with("HTTP/1.1"));
             }
         });
-        let target = wait_for_callback(listener, Duration::from_secs(10)).unwrap();
+        let target = wait_for_callback(listener, Duration::from_secs(10), || false).unwrap();
         browser.join().unwrap();
         assert_eq!(target.as_deref(), Some("/oauth/callback?code=k&state=s"));
     }
@@ -187,6 +208,14 @@ mod tests {
     #[test]
     fn konczy_czekanie_po_czasie() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        assert_eq!(wait_for_callback(listener, Duration::from_millis(200)), Ok(None));
+        assert_eq!(wait_for_callback(listener, Duration::from_millis(200), || false), Ok(None));
+    }
+
+    #[test]
+    fn konczy_czekanie_po_anulowaniu() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let start = Instant::now();
+        assert_eq!(wait_for_callback(listener, Duration::from_secs(10), || true), Ok(None));
+        assert!(start.elapsed() < Duration::from_secs(5));
     }
 }

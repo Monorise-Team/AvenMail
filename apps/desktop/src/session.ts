@@ -61,8 +61,13 @@ const keychain: TokenStore = {
 /** Sesja aplikacji: osobne tokeny dla API AvenMail i dla Core API. */
 export const session = createAppSession(desktopSignIn, keychain);
 
-/** Logowanie z ekranu startowego; zwraca komunikat dla osoby albo `null`, gdy nie ma czego wyjaśniać. */
-export async function signIn(): Promise<string | null> {
+/**
+ * Logowanie z ekranu startowego; zwraca komunikat dla osoby albo `null`, gdy nie ma czego wyjaśniać. `cancelled`
+ * kończy czekanie na powrót z przeglądarki.
+ */
+export async function signIn(cancelled: AbortSignal): Promise<string | null> {
+  const cancel = () => void invoke("oauth_cancel");
+  cancelled.addEventListener("abort", cancel);
   try {
     await session.signIn();
     return null;
@@ -71,5 +76,7 @@ export async function signIn(): Promise<string | null> {
     if (error instanceof AuthError) return error.message;
     if (error instanceof OAuthError) return "Nie udało się zalogować. Spróbuj ponownie.";
     return "Brak połączenia z Monorise. Sprawdź internet i spróbuj ponownie.";
+  } finally {
+    cancelled.removeEventListener("abort", cancel);
   }
 }

@@ -14,7 +14,9 @@ const world = {
   revoked: [] as string[],
   offline: false,
   /** Co robi osoba w przeglądarce z adresem logowania; `null` to brak powrotu do aplikacji. */
-  browser: (url: URL): string | null => callback(url),
+  browser: (url: URL): string | null | Promise<string | null> => callback(url),
+  /** Kończy czekanie powłoki na powrót z przeglądarki. */
+  cancel: () => {},
   opened: null as URL | null,
   nonce: "",
 };
@@ -64,6 +66,9 @@ vi.mock("@tauri-apps/api/core", () => ({
         return Promise.resolve(51234);
       case "oauth_wait":
         return Promise.resolve(world.browser(world.opened!));
+      case "oauth_cancel":
+        world.cancel();
+        return Promise.resolve();
       case "tokens_get":
         return Promise.resolve(world.keychain);
       case "tokens_set":
@@ -90,7 +95,11 @@ vi.mock("@tauri-apps/plugin-http", () => ({ fetch: core }));
 async function launch() {
   vi.resetModules();
   const [{ session, signIn }, { client }] = await Promise.all([import("../src/session"), import("../src/client")]);
-  return { session, signIn, me: () => client.session.me() };
+  return {
+    session,
+    signIn: (cancelled = new AbortController().signal) => signIn(cancelled),
+    me: () => client.session.me(),
+  };
 }
 
 beforeEach(() => {
@@ -167,6 +176,19 @@ describe("nieudane logowanie na komputerze", () => {
     world.browser = (url) => callback(url, { error: "access_denied" });
     expect(await app.signIn()).toBeNull();
     expect(await app.session.isSignedIn()).toBe(false);
+  });
+
+  it("„Anuluj” kończy czekanie na przeglądarkę, a następne logowanie działa", async () => {
+    const app = await launch();
+    world.browser = () => new Promise((resolve) => (world.cancel = () => resolve(null)));
+    const attempt = new AbortController();
+    const result = app.signIn(attempt.signal);
+    await vi.waitFor(() => expect(world.opened).not.toBeNull());
+    attempt.abort();
+    expect(await result).toBeNull();
+    world.browser = (url) => callback(url);
+    expect(await app.signIn()).toBeNull();
+    expect(await app.session.isSignedIn()).toBe(true);
   });
 
   it("odrzuca odpowiedź z innego logowania i mówi o braku połączenia", async () => {
