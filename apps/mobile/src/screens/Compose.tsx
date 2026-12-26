@@ -1,4 +1,4 @@
-import type { DraftRequest } from "@aven/contracts";
+import type { DraftRequest, MailAccount } from "@aven/contracts";
 import {
   draftFiles,
   draftToSave,
@@ -6,9 +6,11 @@ import {
   isEmptyDraft,
   sameDraft,
   sizeProblem,
+  swapSignatureText,
   type Draft,
 } from "@aven/client/display";
 import {
+  AppText,
   Button,
   Card,
   IconButton,
@@ -23,20 +25,32 @@ import { usePreventRemove } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useMutation } from "@tanstack/react-query";
 import Camera from "lucide-react-native/icons/camera";
+import ChevronsUpDown from "lucide-react-native/icons/chevrons-up-down";
 import File from "lucide-react-native/icons/file";
 import Image from "lucide-react-native/icons/image";
 import Paperclip from "lucide-react-native/icons/paperclip";
 import Send from "lucide-react-native/icons/send";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
-import { Alert, Keyboard, KeyboardAvoidingView, Linking, StyleSheet, View, type TextInput } from "react-native";
+import {
+  Alert,
+  Keyboard,
+  KeyboardAvoidingView,
+  Linking,
+  Pressable,
+  StyleSheet,
+  View,
+  type TextInput,
+} from "react-native";
 import { client, describeError } from "../api";
-import { makePhoto, pickFiles, pickPhotos, tooLargeMessage, type PickedFiles } from "../files";
+import { makePhoto, memoryFile, pickFiles, pickPhotos, tooLargeMessage, type PickedFiles } from "../files";
+import { moveDraft, needsDraftMove } from "../move-draft";
 import type { RootStackParams } from "../navigation";
 import { useOutbox } from "../outbox";
 import { AddressField } from "../parts/AddressField";
 import { Attachments } from "../parts/Attachments";
-import { HeaderField } from "../parts/FormField";
+import { HeaderField, HeaderLabel } from "../parts/FormField";
 import { ListBanner } from "../parts/ListStatus";
+import { RowAvatar } from "../parts/RowAvatar";
 import { useAccounts, useContacts, useRefreshLists } from "../queries";
 
 const SOURCES = [
@@ -47,28 +61,87 @@ const SOURCES = [
 
 /** Nowa wiadomość, odpowiedź albo przekazanie dalej zwykłym tekstem; formatowanie z komputera zostaje bez zmian. */
 export function Compose({ route, navigation }: NativeStackScreenProps<RootStackParams, "Compose">) {
-  const { accountId, draft, problem: returnedProblem = null, undone = false, unsaved = false } = route.params;
-  const { gap, colors } = useMobileTheme();
-  const account = useAccounts().data?.find((item) => item.id === accountId);
+  const {
+    accountId: initialAccountId,
+    draft,
+    problem: returnedProblem = null,
+    undone = false,
+    unsaved = false,
+    reply = false,
+  } = route.params;
+  const { gap, colors, radius } = useMobileTheme();
+  const { data: accounts = [] } = useAccounts();
+  const [selectedAccountId, setSelectedAccountId] = useState(initialAccountId);
+  const [baseline, setBaseline] = useState(draft);
+  const [wasUnsaved, setWasUnsaved] = useState(unsaved);
+  const [moving, setMoving] = useState(false);
+  const [senderSheetOpen, setSenderSheetOpen] = useState(false);
+  const account = accounts.find((item) => item.id === selectedAccountId);
   const refreshLists = useRefreshLists();
   const outbox = useOutbox();
-  const { data: contacts = [] } = useContacts(accountId);
+  const { data: contacts = [] } = useContacts(selectedAccountId);
   const body = useRef<ComponentRef<typeof TextInput>>(null);
   const placedCursor = useRef(false);
   const [value, setValue] = useState(draft);
   const [copyShown, setCopyShown] = useState(draft.cc !== "");
   const [blindCopyShown, setBlindCopyShown] = useState(draft.bcc !== "");
   const [problem, setProblem] = useState(returnedProblem);
+  const [warning, setWarning] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const saveDraft = useMutation({
     mutationFn: ({ input, files }: { input: DraftRequest; files: Blob[] }) =>
-      client.mail.saveDraft(accountId, input, files),
-    onSuccess: () => void refreshLists(accountId),
+      client.mail.saveDraft(selectedAccountId, input, files),
+    onSuccess: () => void refreshLists(selectedAccountId),
   });
-  const busy = saveDraft.isPending;
+  const canChooseSender = !reply && accounts.length > 1;
+  const busy = saveDraft.isPending || moving;
   const finished = submitted || saveDraft.isSuccess;
 
   const change = (next: Partial<Draft>) => setValue((current) => ({ ...current, ...next }));
+
+  const changeSender = async (next: MailAccount) => {
+    if (busy || !account || next.id === selectedAccountId) return;
+    if (!needsDraftMove(value)) {
+      const untouched = !wasUnsaved && !value.saved && isEmptyDraft(value, baseline);
+      const nextValue =
+        value.html === undefined ? { ...value, text: swapSignatureText(value.text, account, next) } : value;
+      setSelectedAccountId(next.id);
+      setValue(nextValue);
+      // Sam nowy podpis to jeszcze nie jest zaczęta wiadomość
+      if (untouched) setBaseline(nextValue);
+      setProblem(null);
+      return;
+    }
+    const previousId = account.id;
+    setMoving(true);
+    setProblem(null);
+    setWarning(null);
+    try {
+      const result = await moveDraft({
+        draft: value,
+        previousAccount: account,
+        nextAccount: next,
+        download: (ref) => client.mail.attachment(previousId, ref.folder, ref.uid, ref.id),
+        saveDraft: (input, files) => client.mail.saveDraft(next.id, input, files),
+        deleteDraft: (ref) => client.mail.deleteDraft(previousId, ref),
+        toFile: memoryFile,
+        describeError,
+      });
+      if (!result.ok) {
+        setProblem(result.error);
+        return;
+      }
+      setSelectedAccountId(next.id);
+      setValue(result.draft);
+      setBaseline(result.draft);
+      setWasUnsaved(false);
+      setWarning(result.warning ?? null);
+      void refreshLists(previousId);
+      void refreshLists(next.id);
+    } finally {
+      setMoving(false);
+    }
+  };
 
   // Systemowe okno wyboru otwiera się nad arkuszem, który znika dopiero po nim: iPhone nie pokaże go nad zamykanym
   const [choosing, setChoosing] = useState(false);
@@ -91,17 +164,23 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
     onSettled: () => setChoosing(false),
   });
 
-  const changed = unsaved || !sameDraft(value, draft);
+  const changed = wasUnsaved || !sameDraft(value, baseline);
   // Szkic zostaje tylko w pamięci i na serwerze poczty, więc przy wyjściu pytamy o zapis
-  const hasUnsavedChanges = changed && (Boolean(draft.saved) || !isEmptyDraft(value));
+  const hasUnsavedChanges = changed && (Boolean(value.saved) || !isEmptyDraft(value, baseline));
 
   const submit = () => {
+    if (busy) return;
     const ready = draftToSend(value);
     if ("problem" in ready) {
       setProblem(ready.problem);
       return;
     }
-    outbox.send({ accountId, draft: value, saved: Boolean(draft.saved) && !hasUnsavedChanges });
+    outbox.send({
+      accountId: selectedAccountId,
+      draft: value,
+      reply,
+      saved: Boolean(value.saved) && !hasUnsavedChanges,
+    });
     setSubmitted(true);
   };
 
@@ -137,7 +216,7 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
         <View style={[styles.fill, { padding: gap, gap }]}>
           <ScreenHeader
             title={value.subject || "Nowa wiadomość"}
-            subtitle={from ? `Od: ${from}` : undefined}
+            subtitle={!canChooseSender && from ? `Od: ${from}` : undefined}
             onBack={() => navigation.goBack()}
           >
             <IconButton
@@ -150,14 +229,17 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
               }}
             />
             <View style={styles.send}>
-              <Button size="sm" icon={Send} label="Wyślij" busy={busy} onPress={submit} />
+              <Button size="sm" icon={Send} label="Wyślij" busy={busy} disabled={busy} onPress={submit} />
             </View>
           </ScreenHeader>
           <Card fill>
             {error ? <ListBanner tone="danger" message={error} /> : null}
+            {warning ? <ListBanner tone="warning" message={warning} /> : null}
             {undone ? (
               <ListBanner
-                message={unsaved ? "Wysłanie cofnięte." : "Wysłanie cofnięte. Wiadomość jest też w wersjach roboczych."}
+                message={
+                  wasUnsaved ? "Wysłanie cofnięte." : "Wysłanie cofnięte. Wiadomość jest też w wersjach roboczych."
+                }
               />
             ) : null}
             {draft.html === undefined ? null : (
@@ -170,6 +252,39 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
               />
             )}
             <View style={styles.form}>
+              {canChooseSender && account ? (
+                <View style={styles.senderRow}>
+                  <HeaderLabel>Od</HeaderLabel>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Od: ${account.email}. Zmień`}
+                    disabled={busy}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setSenderSheetOpen(true);
+                    }}
+                    style={({ pressed }) => [
+                      styles.senderButton,
+                      {
+                        borderRadius: radius.row,
+                        borderColor: colors.border,
+                        backgroundColor: pressed ? colors.pressed : colors.control,
+                      },
+                      busy ? styles.disabled : null,
+                    ]}
+                  >
+                    <View style={styles.senderText}>
+                      <AppText numberOfLines={1}>{account.displayName ?? account.email}</AppText>
+                      {account.displayName ? (
+                        <AppText variant="muted" numberOfLines={1}>
+                          {account.email}
+                        </AppText>
+                      ) : null}
+                    </View>
+                    <ChevronsUpDown size={16} color={colors.textMuted} />
+                  </Pressable>
+                </View>
+              ) : null}
               <AddressField
                 label="Do"
                 placeholder="Osoba albo adres"
@@ -180,7 +295,7 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
                 onChange={(to) => change({ to })}
               >
                 {copyShown ? null : (
-                  <Button size="sm" variant="secondary" label="DW" onPress={() => setCopyShown(true)} />
+                  <Button size="sm" variant="secondary" label="DW" disabled={busy} onPress={() => setCopyShown(true)} />
                 )}
               </AddressField>
               {copyShown ? (
@@ -193,7 +308,13 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
                   onChange={(cc) => change({ cc })}
                 >
                   {blindCopyShown ? null : (
-                    <Button size="sm" variant="secondary" label="UDW" onPress={() => setBlindCopyShown(true)} />
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      label="UDW"
+                      disabled={busy}
+                      onPress={() => setBlindCopyShown(true)}
+                    />
                   )}
                 </AddressField>
               ) : null}
@@ -215,7 +336,7 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
               />
               {value.attachments.length > 0 ? (
                 <Attachments
-                  accountId={accountId}
+                  accountId={selectedAccountId}
                   files={draftFiles(value.attachments)}
                   disabled={busy}
                   onRemove={(removed) => {
@@ -246,6 +367,22 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
           </Card>
         </View>
       </KeyboardAvoidingView>
+      <Sheet open={senderSheetOpen} title="Wyślij z" onClose={() => setSenderSheetOpen(false)}>
+        {accounts.map((item) => (
+          <OptionItem
+            key={item.id}
+            label={item.displayName ?? item.email}
+            description={item.displayName ? item.email : undefined}
+            leading={<RowAvatar name={item.displayName ?? item.email} seed={item.email} />}
+            selected={item.id === selectedAccountId}
+            disabled={busy}
+            onPress={() => {
+              setSenderSheetOpen(false);
+              void changeSender(item);
+            }}
+          />
+        ))}
+      </Sheet>
       <Sheet
         open={choosing}
         title="Dodaj załącznik"
@@ -271,4 +408,17 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   send: { paddingRight: 6 },
   form: { flex: 1, padding: 12, gap: 8 },
+  senderRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  senderButton: {
+    flex: 1,
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderWidth: 1,
+  },
+  senderText: { flex: 1 },
+  disabled: { opacity: 0.5 },
 });

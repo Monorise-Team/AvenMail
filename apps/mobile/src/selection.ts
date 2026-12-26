@@ -1,4 +1,4 @@
-import type { Thread } from "@aven/client/display";
+import { rowSource, type Thread } from "@aven/client/display";
 
 /** Zaznaczone wiersze listy: rozmowy albo pojedyncze wiadomości, tak jak je widać. */
 export type SelectedThreads = readonly Thread[];
@@ -39,4 +39,32 @@ export function flagChoices(threads: SelectedThreads): FlagChoice[] {
     { key: "plain", label: "Bez gwiazdki", flags: { flagged: false }, useful: messages.some(({ flagged }) => flagged) },
   ];
   return choices.filter(({ useful }) => useful).map(({ key, label, flags }) => ({ key, label, flags }));
+}
+
+/** Identyfikator skrzynki, gdy wszystkie zaznaczone wiersze pochodzą z jednej; w przeciwnym razie `null`. */
+export function selectionMailbox(threads: SelectedThreads, accountIds: readonly string[]): string | null {
+  let found: string | null = null;
+  for (const thread of threads) {
+    const id = accountIds[rowSource(thread.latest.uid).mailbox];
+    if (!id) return null;
+    if (found === null) found = id;
+    else if (found !== id) return null;
+  }
+  return found;
+}
+
+/** Dzieli zaznaczone wiersze na te usuwane na stałe i te przenoszone do Kosza. */
+export function splitRemoval(
+  rows: readonly number[],
+  accountIds: readonly string[],
+  isPermanent: (accountId: string) => boolean,
+): { permanent: number[]; movable: number[] } {
+  const permanent: number[] = [];
+  const movable: number[] = [];
+  for (const row of rows) {
+    const accountId = accountIds[rowSource(row).mailbox];
+    if (accountId !== undefined && isPermanent(accountId)) permanent.push(row);
+    else movable.push(row);
+  }
+  return { permanent, movable };
 }

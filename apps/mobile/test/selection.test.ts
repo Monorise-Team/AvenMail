@@ -1,7 +1,7 @@
-import type { Thread } from "@aven/client/display";
+import { rowNumber, type Thread } from "@aven/client/display";
 import type { MessageSummary } from "@aven/contracts";
 import { describe, expect, it } from "vitest";
-import { flagChoices, isSelected, selectedUids, toggleThread } from "../src/selection";
+import { flagChoices, isSelected, selectedUids, selectionMailbox, splitRemoval, toggleThread } from "../src/selection";
 
 const thread = (...messages: Pick<MessageSummary, "uid" | "seen" | "flagged">[]): Thread =>
   ({ latest: messages[0], messages }) as unknown as Thread;
@@ -33,5 +33,22 @@ describe("zaznaczanie na liście", () => {
       "Z gwiazdką",
       "Bez gwiazdki",
     ]);
+  });
+
+  it("rozpoznaje wspólną skrzynkę zaznaczonych wierszy i dzieli usuwanie na trwałe oraz do Kosza", () => {
+    const ids = ["anna", "biuro"];
+    const first = thread(message(rowNumber(0, 1)));
+    const second = thread(message(rowNumber(0, 2)));
+    const other = thread(message(rowNumber(1, 1)));
+
+    expect(selectionMailbox([], ids)).toBeNull();
+    expect(selectionMailbox([first, second], ids)).toBe("anna");
+    expect(selectionMailbox([other], ids)).toBe("biuro");
+    expect(selectionMailbox([first, other], ids)).toBeNull();
+
+    expect(splitRemoval([rowNumber(0, 1), rowNumber(1, 2), rowNumber(0, 3)], ids, (id) => id === "biuro")).toEqual({
+      permanent: [rowNumber(1, 2)],
+      movable: [rowNumber(0, 1), rowNumber(0, 3)],
+    });
   });
 });

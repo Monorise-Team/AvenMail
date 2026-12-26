@@ -3,32 +3,33 @@ import { Screen, TabBar, useMobileTheme, type TabBarTab } from "@monorise-team/m
 import FolderIcon from "lucide-react-native/icons/folder";
 import Mail from "lucide-react-native/icons/mail";
 import SettingsIcon from "lucide-react-native/icons/settings";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
-import { useAppState } from "../app-state";
 import { SelectionBar } from "../parts/SelectionControls";
-import { useAccount, useFolders } from "../queries";
+import { inboxUnread, useFolders, useFoldersOf, useOpenMailboxes } from "../queries";
 import { useSelection } from "../use-selection";
 import { Folders } from "./Folders";
 import { Messages } from "./Messages";
 import { Settings } from "./Settings";
 
 type TabKey = "messages" | "folders" | "settings";
+const NO_IDS: readonly string[] = [];
 
 /** Trzy zakładki aplikacji. Raz otwarta zostaje w pamięci, żeby powrót nie gubił miejsca na liście. */
 export function Tabs() {
   const { gap } = useMobileTheme();
-  const account = useAccount();
-  const { folder } = useAppState();
-  const { data: folders } = useFolders(account?.id);
-  const folderKey = `${account?.id}:${folder}`;
+  const { all, accounts, folder } = useOpenMailboxes();
+  const accountIds = useMemo(() => accounts.map((item) => item.id), [accounts]);
+  const { data: folders } = useFolders(all ? undefined : accountIds[0]);
+  const allFolders = useFoldersOf(all ? accountIds : NO_IDS);
+  const folderKey = `${all ? `all:${accountIds.join(",")}` : accountIds[0]}:${folder}`;
   const [filterIn, setFilterIn] = useState<{ key: string; filter: ListFilter }>({ key: folderKey, filter: "all" });
   const filter = filterIn.key === folderKey ? filterIn.filter : "all";
   const setFilter = (next: ListFilter) => setFilterIn({ key: folderKey, filter: next });
   const selection = useSelection(`${folderKey}:${filter}`);
   const [active, setActive] = useState<TabKey>("messages");
   const [opened, setOpened] = useState<readonly TabKey[]>(["messages"]);
-  const unread = folders?.find(({ role }) => role === "inbox")?.unread ?? 0;
+  const unread = all ? accountIds.reduce((sum, id) => sum + inboxUnread(allFolders.get(id)), 0) : inboxUnread(folders);
 
   const tabs: readonly TabBarTab<TabKey>[] = [
     { key: "messages", label: "Wiadomości", icon: Mail, count: unread },
@@ -49,8 +50,8 @@ export function Tabs() {
             {views[key]}
           </View>
         ))}
-        {account && selection.active ? (
-          <SelectionBar accountId={account.id} folder={folder} selection={selection} />
+        {accountIds.length > 0 && selection.active ? (
+          <SelectionBar accountIds={accountIds} folder={folder} selection={selection} />
         ) : (
           <TabBar
             tabs={tabs}

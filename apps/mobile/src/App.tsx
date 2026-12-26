@@ -34,6 +34,14 @@ export function App() {
   const changePreferences = useCallback((change: Partial<MailPreferences>) => {
     setPreferences((current) => {
       const next = { ...current, ...change };
+      if (
+        next.groupThreads === current.groupThreads &&
+        next.undoSeconds === current.undoSeconds &&
+        next.listGrouping === current.listGrouping &&
+        next.allMailboxes === current.allMailboxes
+      ) {
+        return current;
+      }
       preferencesStore.write(next);
       return next;
     });

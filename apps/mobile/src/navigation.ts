@@ -18,6 +18,8 @@ export interface ComposeParams {
   undone?: boolean;
   /** Powód, dla którego nie wyszła. */
   problem?: string;
+  /** Odpowiedź albo przekazanie dalej zawsze wychodzą ze skrzynki oryginału. */
+  reply?: boolean;
 }
 
 /** Ekrany na stosie: zakładki, a nad nimi otwarta wiadomość, karta kontaktu, szukanie, pisanie i foldery. */
@@ -25,7 +27,7 @@ export type RootStackParams = {
   Tabs: undefined;
   Message: MessageRef;
   Contact: { accountId: string; folder: string; address: Address };
-  Search: { accountId: string; folder: string; query?: string };
+  Search: { accountId: string | null; folder: string; query?: string };
   Compose: ComposeParams;
   AddAccount: undefined;
   /** Ustawienia połączenia, nazwa nadawcy, podpis i odłączanie skrzynki. */

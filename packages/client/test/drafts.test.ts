@@ -14,6 +14,7 @@ import {
   replyDraft,
   sameDraft,
   splitLinks,
+  swapSignatureText,
 } from "../src/display/index.js";
 
 const jan = { email: "jan@acme.test", signature: null };
@@ -282,6 +283,28 @@ describe("szkic odpowiedzi", () => {
     const problem = "Obrazy w treści są razem za duże. Dodaj je jako pliki.";
     expect(draftToSave(heavy)).toEqual({ problem });
     expect(draftToSend(heavy)).toEqual({ problem });
+  });
+
+  it("swapSignatureText podmienia, dodaje i usuwa podpis tylko wtedy, gdy nikt go nie zmienił", () => {
+    const anna = { signature: "<p>Anna Nowak</p>" };
+    const biuro = { signature: "<p>Biuro Acme</p><p>tel. 600 000 000</p>" };
+    const empty = { signature: null };
+
+    expect(swapSignatureText("Dzień dobry\n\nAnna Nowak", anna, biuro)).toBe(
+      "Dzień dobry\n\nBiuro Acme\ntel. 600 000 000",
+    );
+    expect(swapSignatureText("Dzień dobry\n\nAnia", anna, biuro)).toBe("Dzień dobry\n\nAnia");
+    expect(swapSignatureText("Dzień dobry", empty, biuro)).toBe("Dzień dobry\n\nBiuro Acme\ntel. 600 000 000");
+    expect(swapSignatureText("Dzień dobry\n\nAnna Nowak", anna, empty)).toBe("Dzień dobry");
+    expect(swapSignatureText("Wiadomość\n\nAnna Nowak\n\nAnna Nowak", anna, biuro)).toBe(
+      "Wiadomość\n\nAnna Nowak\n\nBiuro Acme\ntel. 600 000 000",
+    );
+    expect(swapSignatureText("Dzień dobry\n\nAnna Nowak\n\nW dniu 12.12 ktoś napisał(a):\n> Cześć", anna, biuro)).toBe(
+      "Dzień dobry\n\nBiuro Acme\ntel. 600 000 000\n\nW dniu 12.12 ktoś napisał(a):\n> Cześć",
+    );
+    expect(swapSignatureText("Dzień dobry\n\nAnna Nowak i zespół", anna, biuro)).toBe(
+      "Dzień dobry\n\nAnna Nowak i zespół",
+    );
   });
 });
 
