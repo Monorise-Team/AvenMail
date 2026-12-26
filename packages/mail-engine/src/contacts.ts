@@ -1,7 +1,8 @@
 import { MAX_CONTACTS, type Contact } from "@aven/contracts";
 import type { ImapFlow, MessageAddressObject } from "imapflow";
 import type { HostPolicy } from "./hosts.js";
-import { findFolder, withImap } from "./imap.js";
+import { withImap } from "./imap.js";
+import { findFolder } from "./roles.js";
 import type { MailboxConfig } from "./types.js";
 
 const ENVELOPE_LIMIT = 300;

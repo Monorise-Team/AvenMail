@@ -7,7 +7,8 @@ import { isIP } from "node:net";
 import { findTopHeader, parseAuthenticationResults } from "./details.js";
 import { MailError } from "./errors.js";
 import { isPrivateAddress, type HostPolicy } from "./hosts.js";
-import { folderRole, withImap } from "./imap.js";
+import { withImap } from "./imap.js";
+import { folderRoles } from "./roles.js";
 import type { MailboxConfig } from "./types.js";
 
 const MAX_URL_LENGTH = 4_096;
@@ -62,8 +63,7 @@ export function unsubscribeOptions(rawHeaders: string, imapHost: string, policy:
 
 /** Spamerowi wypisanie mówi tylko, że ktoś czyta tę skrzynkę. */
 export async function isJunk(client: ImapFlow, path: string): Promise<boolean> {
-  const folder = (await client.list()).find((item) => item.path === path);
-  return folder !== undefined && folderRole(folder) === "junk";
+  return folderRoles(await client.list()).get(path) === "junk";
 }
 
 const failed = (message: string, cause?: unknown) => new MailError("UNSUBSCRIBE_FAILED", message, { cause });

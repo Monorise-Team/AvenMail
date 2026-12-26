@@ -1,13 +1,6 @@
 /** Działania na jednej albo wielu wiadomościach: teksty i natychmiastowa zmiana listy, wspólne dla aplikacji. */
 import type { BatchAction, Folder, MessagePage } from "@aven/contracts";
 
-/** Foldery, do których nie da się przenieść wiadomości, bo serwer poczty sam ustala ich zawartość. */
-const VIRTUAL_ROLES: readonly Folder["role"][] = ["flagged", "all"];
-
-/** Foldery, do których można przenieść wiadomość z folderu `from`. */
-export const moveTargets = (folders: readonly Folder[], from: string): Folder[] =>
-  folders.filter(({ path, role }) => path !== from && !VIRTUAL_ROLES.includes(role));
-
 /** Z Archiwum, „Wszystkich” i Wersji roboczych nie ma czego archiwizować. */
 export const canArchiveFrom = (role: Folder["role"] | undefined): boolean =>
   role !== "archive" && role !== "all" && role !== "drafts";

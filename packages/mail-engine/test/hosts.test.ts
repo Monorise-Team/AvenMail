@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { folderRole, isPrivateAddress, resolveMailHost } from "../src/index.js";
+import { isPrivateAddress, resolveMailHost } from "../src/index.js";
 
 const STRICT = { allowPrivateHosts: false, allowInsecure: false };
 
@@ -45,15 +45,5 @@ describe("ochrona przed łączeniem z siecią wewnętrzną", () => {
     await expect(
       resolveMailHost("127.0.0.1", 3143, "imap", { allowPrivateHosts: true, allowInsecure: true }),
     ).resolves.toBe("127.0.0.1");
-  });
-});
-
-describe("role folderów", () => {
-  it("rozpoznaje INBOX, znaczniki serwera i polskie nazwy", () => {
-    expect(folderRole({ path: "INBOX", name: "INBOX", specialUse: undefined })).toBe("inbox");
-    expect(folderRole({ path: "Foo", name: "Foo", specialUse: "\\Sent" })).toBe("sent");
-    expect(folderRole({ path: "INBOX.Kosz", name: "Kosz", specialUse: undefined })).toBe("trash");
-    expect(folderRole({ path: "Wysłane", name: "Wysłane", specialUse: undefined })).toBe("sent");
-    expect(folderRole({ path: "Klienci", name: "Klienci", specialUse: undefined })).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { errorMessage, folderLabel, moveTargets } from "@aven/client/display";
+import { errorMessage, folderTree, moveTargets } from "@aven/client/display";
 import type { Folder, MailAccount, Me } from "@aven/contracts";
 import {
   Avatar,
@@ -12,7 +12,6 @@ import {
   MenuLabel,
   MenuSeparator,
   MenuTrigger,
-  SidebarItem,
   SidebarNav,
   SidebarSection,
   SidebarShell,
@@ -22,11 +21,11 @@ import {
   useSidebar,
 } from "@monorise-team/ui";
 import { ChevronsUpDown, PenSquare, Plus } from "lucide-react";
-import { useState } from "react";
-import { carriesMessages, droppedMessages, type DraggedMessages } from "../lib/message-drag.js";
+import type { FolderActions } from "../lib/folder-actions.js";
+import type { DraggedMessages } from "../lib/message-drag.js";
 import type { AppView } from "../lib/views.js";
 import { AppSidebarFooter, AppSidebarHeader } from "./AppSidebar.js";
-import { FOLDER_ICONS } from "./FolderIcon.js";
+import { FolderRows } from "./FolderRows.js";
 
 export interface MailSidebarProps {
   me: Me;
@@ -42,6 +41,7 @@ export interface MailSidebarProps {
   allowManageMailboxes: boolean;
   onOpenAccount: (id: string) => void;
   onOpenFolder: (path: string) => void;
+  folderActions: FolderActions;
   /** Wiadomości przeciągnięte z listy na folder. */
   onDropMessages: (dragged: DraggedMessages, to: string) => void;
   onAddAccount: () => void;
@@ -76,46 +76,23 @@ function MailNavigation({
   allowManageMailboxes,
   onOpenAccount,
   onOpenFolder,
+  folderActions,
   onDropMessages,
   onAddAccount,
   onCompose,
 }: MailSidebarProps & { account: MailAccount }) {
   const { collapsed } = useSidebar();
-  /** Folder, nad którym osoba trzyma przeciągane wiadomości. */
-  const [dropFolder, setDropFolder] = useState<string | null>(null);
-  const targets = new Set(moveTargets(folders.data ?? [], folder).map(({ path }) => path));
-  const item = (entry: Folder) => {
-    const { path, role } = entry;
-    const label = folderLabel(entry);
-    const unread = !role || role === "inbox" || role === "drafts" ? entry.unread : 0;
-    return (
-      <SidebarItem
-        key={path}
-        icon={FOLDER_ICONS[role ?? "own"]}
-        label={label}
-        count={unread || undefined}
-        active={view === "mail" && folder === path}
-        aria-label={unread ? `${label}, nieprzeczytane: ${unread}` : undefined}
-        onClick={() => onOpenFolder(path)}
-        className={dropFolder === path ? "bg-sidebar-hover ring-2 ring-accent" : undefined}
-        onDragOver={(event) => {
-          if (!targets.has(path) || !carriesMessages(event)) return;
-          event.preventDefault();
-          setDropFolder(path);
-        }}
-        onDragLeave={() => setDropFolder((current) => (current === path ? null : current))}
-        onDrop={(event) => {
-          setDropFolder(null);
-          const dragged = droppedMessages(event);
-          if (!dragged || !targets.has(path)) return;
-          event.preventDefault();
-          onDropMessages(dragged, path);
-        }}
-      />
-    );
+  const list = folders.data ?? [];
+  const { system, own } = folderTree(list);
+  const rows = {
+    accountId: account.id,
+    folders: list,
+    open: view === "mail" ? folder : null,
+    dropTargets: new Set(moveTargets(list, folder).map((target) => target.folder.path)),
+    actions: folderActions,
+    onOpen: onOpenFolder,
+    onDropMessages,
   };
-  const system = folders.data?.filter(({ role }) => role) ?? [];
-  const own = folders.data?.filter(({ role }) => !role) ?? [];
 
   return (
     <>
@@ -189,8 +166,27 @@ function MailNavigation({
           )
         ) : folders.data ? (
           <>
-            <SidebarSection>{system.map(item)}</SidebarSection>
-            {own.length > 0 ? <SidebarSection title="Foldery">{own.map(item)}</SidebarSection> : null}
+            <SidebarSection>
+              <FolderRows nodes={system} {...rows} />
+            </SidebarSection>
+            <SidebarSection
+              title="Foldery"
+              action={
+                <Tooltip content="Nowy folder">
+                  <Button
+                    iconOnly
+                    size="xs"
+                    variant="ghost"
+                    aria-label="Nowy folder"
+                    onClick={() => folderActions.ask({ kind: "create", parent: null })}
+                  >
+                    <Plus aria-hidden />
+                  </Button>
+                </Tooltip>
+              }
+            >
+              <FolderRows nodes={own} {...rows} />
+            </SidebarSection>
           </>
         ) : folders.error ? (
           collapsed ? null : (
