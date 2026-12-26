@@ -15,24 +15,35 @@ const anna: Me = {
   support: null,
 };
 
-it("pokazuje komunikat po nieudanym logowaniu, a po udanym otwiera aplikację", async () => {
+it("pokazuje komunikat po nieudanym logowaniu, daje je anulować, a po udanym otwiera aplikację", async () => {
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   const signedOut = new ApiError(401, { code: "UNAUTHENTICATED", message: "Brak sesji", details: [] });
   const me = vi.fn<() => Promise<Me>>().mockRejectedValue(signedOut);
-  const signIn = vi.fn<() => Promise<string | null>>().mockResolvedValueOnce("Brak połączenia z Monorise.");
+  const signIn = vi
+    .fn<(cancelled: AbortSignal) => Promise<string | null>>()
+    .mockResolvedValueOnce("Brak połączenia z Monorise.");
   render(
     <ThemeProvider>
       <MailApp client={{ session: { me } } as unknown as AvenClient} platform="desktop" signIn={signIn} />
     </ThemeProvider>,
   );
 
-  const button = await screen.findByRole("button", { name: "Zaloguj się kontem Monorise" });
-  fireEvent.click(button);
+  const start = async () => fireEvent.click(await screen.findByRole("button", { name: "Zaloguj się kontem Monorise" }));
+  await start();
   expect(await screen.findByText("Brak połączenia z Monorise.")).toBeInTheDocument();
-  expect(button).toBeEnabled();
 
-  signIn.mockResolvedValueOnce(null);
-  me.mockResolvedValue(anna);
-  fireEvent.click(button);
+  // Osoba zamknęła kartę w przeglądarce, więc anuluje i próbuje jeszcze raz
+  signIn.mockImplementationOnce(
+    (cancelled) => new Promise((resolve) => cancelled.addEventListener("abort", () => resolve(null))),
+  );
+  await start();
+  expect(screen.queryByText("Brak połączenia z Monorise.")).not.toBeInTheDocument();
+  fireEvent.click(await screen.findByRole("button", { name: "Anuluj" }));
+
+  signIn.mockImplementationOnce(() => {
+    me.mockResolvedValue(anna);
+    return Promise.resolve(null);
+  });
+  await start();
   expect(await screen.findByText("Anna Nowak · Acme")).toBeInTheDocument();
 });

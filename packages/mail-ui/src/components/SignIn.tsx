@@ -50,7 +50,8 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
     const reason = new URLSearchParams(window.location.search).get("auth_error");
     return reason ? (AUTH_ERROR_MESSAGES[reason] ?? AUTH_ERROR_MESSAGES.failed ?? "Nie udało się zalogować.") : null;
   });
-  const [busy, setBusy] = useState(false);
+  /** Trwające logowanie w aplikacji na komputer. */
+  const [pending, setPending] = useState<AbortController | null>(null);
   const available = platform === "web" || signIn !== undefined;
 
   async function start() {
@@ -61,9 +62,10 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
       return;
     }
     if (!signIn) return;
-    setBusy(true);
-    const failure = await signIn();
-    setBusy(false);
+    const attempt = new AbortController();
+    setPending(attempt);
+    const failure = await signIn(attempt.signal);
+    setPending(null);
     setError(failure);
     if (failure === null) onSignedIn();
   }
@@ -79,9 +81,20 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
       {available ? null : (
         <p className="text-sm text-text-secondary">Logowanie w aplikacji na komputer pojawi się w kolejnej wersji.</p>
       )}
-      <Button variant="primary" size="lg" className="w-full" disabled={busy || !available} onClick={() => void start()}>
-        {busy ? "Logowanie…" : "Zaloguj się kontem Monorise"}
-      </Button>
+      {pending ? (
+        <>
+          <p role="status" className="text-sm text-text-secondary">
+            Dokończ logowanie w przeglądarce. Potem wróć do tego okna.
+          </p>
+          <Button variant="secondary" size="lg" className="w-full" onClick={() => pending.abort()}>
+            Anuluj
+          </Button>
+        </>
+      ) : (
+        <Button variant="primary" size="lg" className="w-full" disabled={!available} onClick={() => void start()}>
+          Zaloguj się kontem Monorise
+        </Button>
+      )}
     </CenteredCardLayout>
   );
 }
