@@ -14,9 +14,10 @@ AvenMail na telefonie to ta sama poczta co w przeglądarce i na komputerze. Przy
 | `src/App.tsx`               | wybór ekranu: aktualizacja, wczytywanie, logowanie albo aplikacja; motyw i tryb zapamiętane w telefonie                                |
 | `src/SignedIn.tsx`          | dostęp do AvenMail, pamięć poczty tej osoby (`QueryClient`), wspólny stan (`useAppState()`) i stos ekranów (React Navigation)          |
 | `src/queries.ts`            | skrzynki, foldery, lista i wiadomość z TanStack Query (klucze i czasy jak w przeglądarce) oraz zmiany: flagi, przeniesienie, usunięcie |
-| `src/files.ts`              | podgląd załącznika, wybór plików i zdjęć oraz usuwanie ich kopii z telefonu                                                            |
+| `src/files.ts`              | podgląd załącznika, adres miniatury, wybór plików i zdjęć oraz usuwanie ich kopii z telefonu                                           |
 | `src/message-html.ts`       | czyszczenie HTML wiadomości i decyzja, co zrobić z dotkniętym adresem                                                                  |
 | `src/parts/HtmlMessage.tsx` | odizolowany widok strony z treścią HTML                                                                                                |
+| `src/parts/Attachments.tsx` | kafelki załączników w wiadomości i przy pisaniu                                                                                        |
 | `src/parts/`                | wiersze folderów i list, pola formularzy, pasek działań, przełączanie skrzynek                                                         |
 | `src/screens/`              | zakładki `Messages`, `Folders` i `Settings` (`Tabs`) oraz ekrany nad nimi: `MessageView`, `Search`, `Compose` i `AddAccount`           |
 
@@ -25,8 +26,8 @@ AvenMail na telefonie to ta sama poczta co w przeglądarce i na komputerze. Przy
 - **Wiadomości:** lista otwartego folderu, starsze doczytują się przy przewijaniu, pociągnięcie odświeża. „Napisz” i wyszukiwanie w nagłówku.
 - **Szukanie:** wyszukiwanie w otwartym folderze na serwerze poczty, bez zapisywania historii.
 - **Foldery:** odpowiednik paska bocznego: skrzynka z przełącznikiem i foldery z licznikami.
-- **Wiadomość:** gwiazdka, nieprzeczytane, odpowiedź, odpowiedź wszystkim, przekazanie, przeniesienie i usunięcie; w wersji roboczej przycisk „Pisz dalej” otwiera edycję i pokazuje też UDW. Dotknięty załącznik otwiera się w podglądzie iPhone'a albo w aplikacji, którą wskaże Android. Usunięcie na stałe (z Kosza albo bez Kosza) wymaga potwierdzenia.
-- **Pisanie:** zwykły tekst, pola DW i UDW, pliki, zdjęcia z galerii i z aparatu, razem do 25 MB. Autozapisu nie ma; wyjście ze zmianami pyta o „Zapisz wersję roboczą”, „Odrzuć” albo „Pisz dalej”. Szkice trafiają wyłącznie na serwer poczty (IMAP), nigdy do pamięci telefonu.
+- **Wiadomość:** gwiazdka, nieprzeczytane, odpowiedź, odpowiedź wszystkim, przekazanie, przeniesienie i usunięcie; w wersji roboczej przycisk „Pisz dalej” otwiera edycję i pokazuje też UDW. Załączniki to kafelki z miniaturą zdjęcia albo ikoną rodzaju pliku; dotknięty otwiera się w podglądzie iPhone'a albo w aplikacji, którą wskaże Android. Usunięcie na stałe (z Kosza albo bez Kosza) wymaga potwierdzenia.
+- **Pisanie:** zwykły tekst, pola DW i UDW, pliki, zdjęcia z galerii i z aparatu, razem do 25 MB, na takich samych kafelkach z krzyżykiem. Autozapisu nie ma; wyjście ze zmianami pyta o „Zapisz wersję roboczą”, „Odrzuć” albo „Pisz dalej”. Szkice trafiają wyłącznie na serwer poczty (IMAP), nigdy do pamięci telefonu.
 - **Dodawanie skrzynki:** te same podpowiedzi serwerów co w przeglądarce (`detectProvider`, `guessServers`).
 - **Ustawienia:** wygląd, skrzynki, konto z wersją aplikacji i wylogowanie.
 
@@ -36,6 +37,7 @@ Poza zakresem, tak jak w przeglądarce: odłączanie skrzynki. Powiadomień push
 
 - **Poczta tylko w pamięci aplikacji (ADR-0124).** Nie zapisuj w telefonie wiadomości, folderów ani adresów, nie dodawaj zapisu `QueryClient` na dysk i nie wypisuj ich w logach. Zapisujemy wyłącznie token odświeżania (w sejfie systemu) i wybrany wygląd. Wylogowanie usuwa resztę.
 - **Pliki idą tylko przez `src/files.ts`.** Podgląd telefonu czyta z dysku, więc otwarty załącznik ma kopię w pamięci podręcznej aplikacji do następnego otwarcia, startu albo wylogowania (`clearFiles`). Wybrane pliki trzymamy w pamięci, a kopie po bibliotekach Expo usuwamy zaraz po odczycie. Nowa biblioteka, która zostawia pliki, wymaga dopisania jej folderu do `PICKED`.
+- **Miniatury** powstają w pamięci jako adres `data:` (`pictureUri`), nigdy z pliku na dysku. Same pobierają się tylko do 10 MB na wiadomość (`pictureThumbnails`), a pobraną zawartość przez 2 minuty bierze też podgląd (`fileQuery`).
 - **Zdjęcia zapisujemy od nowa** jako JPEG do 2048 px: iPhone robi HEIC, którego wiele komputerów nie otworzy, a oryginał zdradza miejsce zrobienia. Kto chce wysłać oryginał, dodaje go przez „Pliki”.
 - **Formularz z plikiem** składa Expo, a nie React Native: `{ uri }` w nim nie działa, tylko obiekt z `name`, `type` i `bytes()`.
 - **HTML wiadomości ma cztery osłony** i żadnej nie wolno zdjąć:

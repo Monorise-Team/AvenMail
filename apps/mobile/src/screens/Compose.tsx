@@ -1,6 +1,7 @@
 import type { DraftRequest, SendRequest } from "@aven/contracts";
 import {
   attachmentsProblem,
+  draftFiles,
   draftToSave,
   draftToSend,
   isEmptyDraft,
@@ -40,7 +41,7 @@ import {
 import { client, describeError } from "../api";
 import { makePhoto, pickFiles, pickPhotos, tooLargeMessage, type PickedFiles } from "../files";
 import type { RootStackParams } from "../navigation";
-import { AttachmentChip, AttachmentRow } from "../parts/AttachmentChip";
+import { Attachments } from "../parts/Attachments";
 import { HeaderField } from "../parts/FormField";
 import { ListBanner } from "../parts/ListStatus";
 import { useAccounts, useRefreshLists } from "../queries";
@@ -220,20 +221,15 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
                 onChangeText={(subject) => change({ subject })}
               />
               {value.attachments.length > 0 ? (
-                <AttachmentRow>
-                  {value.attachments.map((attachment, index) => (
-                    <AttachmentChip
-                      key={`${index}-${attachment.name}`}
-                      name={attachment.name}
-                      size={attachment.size}
-                      disabled={busy}
-                      onRemove={() => {
-                        setProblem(null);
-                        change({ attachments: value.attachments.filter((item) => item !== attachment) });
-                      }}
-                    />
-                  ))}
-                </AttachmentRow>
+                <Attachments
+                  accountId={accountId}
+                  files={draftFiles(value.attachments)}
+                  disabled={busy}
+                  onRemove={(removed) => {
+                    setProblem(null);
+                    change({ attachments: value.attachments.filter((_, index) => index !== removed) });
+                  }}
+                />
               ) : null}
               <TextField
                 ref={body}

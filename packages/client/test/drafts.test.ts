@@ -216,8 +216,8 @@ describe("szkic odpowiedzi", () => {
     expect(merged.text).toBe("v2");
     expect(merged.saved).toEqual({ folder: "Drafts", uid: 5 });
     expect(merged.attachments).toEqual([
-      { name: "a.txt", size: 1, ref: { folder: "Drafts", uid: 5, id: "3" } },
-      { name: "old.pdf", size: 2, ref: { folder: "Drafts", uid: 5, id: "2" } },
+      { name: "a.txt", size: 1, origin: fileA.file, ref: { folder: "Drafts", uid: 5, id: "3" } },
+      { name: "old.pdf", size: 2, origin: refOld.ref, ref: { folder: "Drafts", uid: 5, id: "2" } },
       fileAdded,
     ]);
   });

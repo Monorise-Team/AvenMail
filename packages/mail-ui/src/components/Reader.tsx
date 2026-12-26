@@ -1,6 +1,6 @@
 "use client";
 
-import { displayName, formatAddresses, listedAttachments, readerDate, splitLinks } from "@aven/client/display";
+import { displayName, formatAddresses, readerDate, splitLinks } from "@aven/client/display";
 import type { Message } from "@aven/contracts";
 import {
   Avatar,
@@ -99,7 +99,6 @@ export function Reader({
     );
   }
 
-  const attachments = listedAttachments(message);
   const originalColors = originalColorsUid === message.uid;
   return (
     <Card surface="reading" className={CARD}>
@@ -208,15 +207,7 @@ export function Reader({
             )}
           </div>
         )}
-        {attachments.length ? (
-          <MessageAttachments
-            key={message.uid}
-            accountId={accountId}
-            folder={folder}
-            uid={message.uid}
-            attachments={attachments}
-          />
-        ) : null}
+        <MessageAttachments accountId={accountId} folder={folder} message={message} />
       </article>
     </Card>
   );
