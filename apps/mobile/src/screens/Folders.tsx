@@ -203,11 +203,7 @@ export function Folders({ onOpen }: { onOpen: () => void }) {
                       pressed ? { backgroundColor: colors.pressed } : null,
                     ]}
                   >
-                    <RowAvatar
-                      name={item.displayName ?? (me ? fullName(me) : item.email)}
-                      seed={item.email}
-                      size={28}
-                    />
+                    <RowAvatar name={item.displayName ?? item.email} seed={item.email} size={28} />
                     <AppText numberOfLines={1} style={styles.folderName}>
                       {item.email}
                     </AppText>

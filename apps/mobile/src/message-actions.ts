@@ -67,7 +67,8 @@ export function useMessageActions(accountIds: readonly string[], folder: string,
             movedUids.length === uids.length
               ? {
                   label: "Cofnij",
-                  onPress: () => void run(accountId, to, movedUids, { type: "move", to: from }, { undoing: true }),
+                  onPress: () =>
+                    void run(accountId, to, movedUids, { type: "move", to: from }, { undoing: true, mailbox }),
                 }
               : undefined,
         });

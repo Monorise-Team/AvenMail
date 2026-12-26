@@ -43,6 +43,7 @@ import { ListViewSheet } from "../parts/ListViewSheet";
 import { MessageList } from "../parts/MessageList";
 import { SelectionHeader, type SelectionProps } from "../parts/SelectionControls";
 import {
+  INBOX_PATH,
   useAccount,
   useAccounts,
   useAllMessages,
@@ -264,8 +265,8 @@ export function Messages({
   const filterQuery = filteredSearch(filter, null);
   const filterActive = filter !== "all";
   const viewLabel = filterActive ? `Widok listy: ${LIST_FILTER_LABELS[filter]}` : "Widok listy";
-  const title = all ? ALL_MAILBOXES_LABEL : folder ? folderLabel(folder) : path === "INBOX" ? "Odebrane" : path;
-  const subtitle = all ? `Skrzynki: ${openAccounts.length}` : account?.email;
+  const title = folder ? folderLabel(folder) : path === INBOX_PATH ? "Odebrane" : path;
+  const subtitle = all ? ALL_MAILBOXES_LABEL : account?.email;
   return (
     <>
       {accountIds.length > 0 && selection.active ? (
