@@ -14,7 +14,7 @@ import {
   Toolbar,
   Tooltip,
 } from "@monorise-team/ui";
-import { ArrowLeft, Forward, Image as ImageIcon, MailOpen, Reply, ReplyAll, Star, Trash2 } from "lucide-react";
+import { ArrowLeft, Forward, Image as ImageIcon, MailOpen, Pencil, Reply, ReplyAll, Star, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { hasRemoteImages, messageDocument } from "../lib/html.js";
 import { MessageAttachments } from "./Attachments.js";
@@ -22,6 +22,7 @@ import { MessageAttachments } from "./Attachments.js";
 export interface ReaderActions {
   /** Zamyka wiadomość; w wąskim oknie to powrót do listy. */
   onBack: () => void;
+  onContinueDraft?: () => void;
   onReply: () => void;
   onReplyAll: () => void;
   onForward: () => void;
@@ -126,21 +127,31 @@ export function Reader({
       <CardHeader className="justify-between">
         <Toolbar aria-label="Działania na wiadomości">
           {back}
-          <Tooltip content="Odpowiedz" shortcut="R">
-            <Button iconOnly variant="ghost" aria-label="Odpowiedz" onClick={actions.onReply}>
-              <Reply />
-            </Button>
-          </Tooltip>
-          <Tooltip content="Odpowiedz wszystkim" shortcut="A">
-            <Button iconOnly variant="ghost" aria-label="Odpowiedz wszystkim" onClick={actions.onReplyAll}>
-              <ReplyAll />
-            </Button>
-          </Tooltip>
-          <Tooltip content="Przekaż dalej" shortcut="F">
-            <Button iconOnly variant="ghost" aria-label="Przekaż dalej" onClick={actions.onForward}>
-              <Forward />
-            </Button>
-          </Tooltip>
+          {message.draft ? (
+            actions.onContinueDraft ? (
+              <Button variant="primary" size="sm" icon={<Pencil />} onClick={actions.onContinueDraft}>
+                Pisz dalej
+              </Button>
+            ) : null
+          ) : (
+            <>
+              <Tooltip content="Odpowiedz" shortcut="R">
+                <Button iconOnly variant="ghost" aria-label="Odpowiedz" onClick={actions.onReply}>
+                  <Reply />
+                </Button>
+              </Tooltip>
+              <Tooltip content="Odpowiedz wszystkim" shortcut="A">
+                <Button iconOnly variant="ghost" aria-label="Odpowiedz wszystkim" onClick={actions.onReplyAll}>
+                  <ReplyAll />
+                </Button>
+              </Tooltip>
+              <Tooltip content="Przekaż dalej" shortcut="F">
+                <Button iconOnly variant="ghost" aria-label="Przekaż dalej" onClick={actions.onForward}>
+                  <Forward />
+                </Button>
+              </Tooltip>
+            </>
+          )}
           <Separator vertical />
           <Tooltip content={message.flagged ? "Usuń gwiazdkę" : "Oznacz gwiazdką"} shortcut="S">
             <Button
@@ -174,6 +185,7 @@ export function Reader({
             <p className="truncate text-xs text-text-tertiary">
               {message.from?.address} · do: {formatAddresses(message.to) || "—"}
               {message.cc.length ? ` · DW: ${formatAddresses(message.cc)}` : ""}
+              {message.bcc.length ? ` · UDW: ${formatAddresses(message.bcc)}` : ""}
             </p>
           </div>
           <time className="shrink-0 text-xs text-text-tertiary" dateTime={message.date}>

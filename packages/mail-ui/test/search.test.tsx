@@ -35,6 +35,7 @@ const summary = (uid: number, subject: string): MessageSummary => ({
   seen: true,
   flagged: false,
   answered: false,
+  draft: false,
   hasAttachments: false,
   preview: `Treść: ${subject}`,
   size: 100,

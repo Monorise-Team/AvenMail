@@ -5,6 +5,7 @@ import {
   canManageMailboxes,
   canReadMail,
   canSendMail,
+  draftFromMessage,
   emptyDraft,
   errorMessage,
   folderLabel,
@@ -14,7 +15,7 @@ import {
   resolveAccessDenialMessage,
   type Draft,
 } from "@aven/client/display";
-import type { MailAccount, Me, Message, MessageSummary } from "@aven/contracts";
+import type { MailAccount, Me, Message, MessageRef, MessageSummary } from "@aven/contracts";
 import { AppShell, Button, Card, EmptyState, TitleBar, TooltipProvider } from "@monorise-team/ui";
 import {
   QueryClient,
@@ -221,7 +222,12 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     queryFn: () => client.mail.message(activeId!, selection.folder, selection.uid!),
     enabled: Boolean(activeId && selection.uid && allowRead),
     staleTime: 5 * 60_000,
+    retry: (count, error) => !(error instanceof ApiError && error.code === "NOT_FOUND") && count < 1,
   });
+
+  // Otwarta wersja robocza mogła zostać zastąpiona nowszym UID: wracamy do listy bez komunikatu błędu
+  const messageNotFound = message.error instanceof ApiError && message.error.code === "NOT_FOUND";
+  const openUid = messageNotFound ? null : selection.uid;
 
   const refreshLists = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: ["folders", activeId] });
@@ -247,7 +253,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   });
 
   // Otwarta wiadomość staje się przeczytana
-  const opened = message.data;
+  const opened = openUid ? message.data : undefined;
   useEffect(() => {
     if (opened && !opened.seen && !setFlags.isPending) setFlags.mutate({ uid: opened.uid, seen: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- tylko przy otwarciu nowej wiadomości
@@ -255,16 +261,31 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
 
   const reply = useCallback(
     (all: boolean) => {
-      if (!allowSend || !opened || !account) return;
+      if (!allowSend || !opened || opened.draft || !account) return;
       setDraft(replyDraft(opened, account, all));
     },
     [account, allowSend, opened],
   );
 
   const forward = useCallback(() => {
-    if (!allowSend || !opened) return;
+    if (!allowSend || !opened || opened.draft) return;
     setDraft(forwardDraft(opened, selection.folder));
   }, [allowSend, opened, selection.folder]);
+
+  const continueDraft = useCallback(() => {
+    if (!allowSend || !opened?.draft) return;
+    setDraft(draftFromMessage(opened, selection.folder));
+  }, [allowSend, opened, selection.folder]);
+
+  const handleDraftRemoved = useCallback(
+    (ref: MessageRef) => {
+      queryClient.removeQueries({ queryKey: ["message", activeId, ref.folder, ref.uid] });
+      setSelection((current) =>
+        current.folder === ref.folder && current.uid === ref.uid ? { ...current, uid: null } : current,
+      );
+    },
+    [activeId, queryClient],
+  );
 
   const openAccount = useCallback(
     (id: string) => {
@@ -325,7 +346,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
           break;
         case "#":
         case "Delete":
-          if (allowRead && selection.uid) remove.mutate(selection.uid);
+          if (allowRead && openUid) remove.mutate(openUid);
           else return;
           break;
         case "/":
@@ -353,6 +374,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     draft,
     forward,
     list,
+    openUid,
     opened,
     remove,
     reply,
@@ -446,8 +468,8 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
           activeSearch={activeSearch}
           searchInput={searchInput}
           searchRef={searchRef}
-          hidden={selection.uid !== null}
-          selectedUid={selection.uid}
+          hidden={openUid !== null}
+          selectedUid={openUid}
           messages={list}
           total={activeFeed.data?.pages[0]?.total}
           isPending={activeFeed.isPending}
@@ -464,20 +486,21 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
         />
 
         <Reader
-          open={selection.uid !== null}
+          open={openUid !== null}
           accountId={activeId ?? ""}
           folder={selection.folder}
-          message={selection.uid ? message.data : undefined}
-          loading={Boolean(selection.uid) && message.isPending}
-          error={message.error ? errorMessage(message.error) : null}
+          message={openUid ? message.data : undefined}
+          loading={Boolean(openUid) && message.isPending}
+          error={message.error && !messageNotFound ? errorMessage(message.error) : null}
           actions={{
             onBack: closeMessage,
+            onContinueDraft: allowSend ? continueDraft : undefined,
             onReply: () => reply(false),
             onReplyAll: () => reply(true),
             onForward: forward,
             onToggleFlag: () => opened && setFlags.mutate({ uid: opened.uid, flagged: !opened.flagged }),
             onMarkUnread: () => opened && setFlags.mutate({ uid: opened.uid, seen: false }),
-            onDelete: () => selection.uid && remove.mutate(selection.uid),
+            onDelete: () => openUid && remove.mutate(openUid),
           }}
         />
       </>
@@ -519,6 +542,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
           from={account.displayName ? `${account.displayName} <${account.email}>` : account.email}
           draft={draft}
           onClose={() => setDraft(null)}
+          onDraftRemoved={handleDraftRemoved}
         />
       ) : null}
     </AppShell>
