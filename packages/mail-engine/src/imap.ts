@@ -5,24 +5,17 @@ import {
   type BatchRequest,
   type BatchResult,
   type DraftResult,
-  type Folder,
-  type FolderRole,
   type Message,
   type MessagePage,
   type MessageRef,
   type MessageSummary,
 } from "@aven/contracts";
-import {
-  ImapFlow,
-  type FetchMessageObject,
-  type FetchQueryObject,
-  type ListResponse,
-  type MessageStructureObject,
-} from "imapflow";
+import { ImapFlow, type FetchMessageObject, type FetchQueryObject, type MessageStructureObject } from "imapflow";
 import { simpleParser, type AddressObject, type Attachment as ParsedAttachment, type ParsedMail } from "mailparser";
 import { composeMessage, type ComposableMessage } from "./compose.js";
 import { MailError, toMailError } from "./errors.js";
 import { resolveMailHost, type HostPolicy } from "./hosts.js";
+import { findFolder } from "./roles.js";
 import { searchQuery } from "./search.js";
 import { parseMessage, previewText } from "./text.js";
 import { parseMessageIds, parseThreadHeaders, trimReferences } from "./threads.js";
@@ -88,60 +81,6 @@ export async function withImap<T>(
   } finally {
     await client.logout().catch(() => client.close());
   }
-}
-
-// ── Foldery ─────────────────────────────────────────────────────────────────
-
-const SPECIAL_USE: Record<string, FolderRole> = {
-  "\\Inbox": "inbox",
-  "\\Sent": "sent",
-  "\\Drafts": "drafts",
-  "\\Trash": "trash",
-  "\\Junk": "junk",
-  "\\Archive": "archive",
-  "\\Flagged": "flagged",
-  "\\All": "all",
-};
-
-const NAME_ROLES: [RegExp, FolderRole][] = [
-  [/^(sent|sent items|sent mail|sent messages|wys[lł]ane|elementy wys[lł]ane)$/i, "sent"],
-  [/^(drafts?|szkice|kopie robocze|wersje robocze)$/i, "drafts"],
-  [/^(trash|deleted|deleted items|deleted messages|bin|kosz|elementy usuni[eę]te)$/i, "trash"],
-  [/^(junk|junk e-?mail|spam|wiadomo[sś]ci-?[sś]mieci)$/i, "junk"],
-  [/^(archive|archives|archiwum)$/i, "archive"],
-];
-
-/** Rola folderu: ze znacznika serwera (SPECIAL-USE), a gdy go nie ma, z typowej nazwy. */
-export function folderRole(folder: Pick<ListResponse, "path" | "name" | "specialUse">): FolderRole | null {
-  if (folder.path.toUpperCase() === "INBOX") return "inbox";
-  if (folder.specialUse && SPECIAL_USE[folder.specialUse]) return SPECIAL_USE[folder.specialUse]!;
-  return NAME_ROLES.find(([pattern]) => pattern.test(folder.name))?.[1] ?? null;
-}
-
-const ROLE_ORDER: FolderRole[] = ["inbox", "flagged", "drafts", "sent", "archive", "junk", "trash", "all"];
-
-export async function listFolders(config: MailboxConfig, policy: HostPolicy): Promise<Folder[]> {
-  return withImap(config, policy, async (client) => {
-    const list = await client.list({ statusQuery: { messages: true, unseen: true, uidNext: true } });
-    const folders = list
-      .filter((folder) => !folder.flags.has("\\Noselect") && !folder.flags.has("\\NonExistent"))
-      .map((folder): Folder => ({
-        path: folder.path,
-        name: folder.name,
-        role: folderRole(folder),
-        delimiter: folder.delimiter ?? null,
-        total: folder.status?.messages ?? 0,
-        unread: folder.status?.unseen ?? 0,
-        uidNext: folder.status?.uidNext,
-      }));
-    const rank = (folder: Folder) => (folder.role ? ROLE_ORDER.indexOf(folder.role) : ROLE_ORDER.length);
-    return folders.sort((a, b) => rank(a) - rank(b) || a.path.localeCompare(b.path, "pl"));
-  });
-}
-
-export async function findFolder(client: ImapFlow, role: FolderRole): Promise<string | null> {
-  const list = await client.list();
-  return list.find((folder) => folderRole(folder) === role)?.path ?? null;
 }
 
 // ── Wiadomości ──────────────────────────────────────────────────────────────

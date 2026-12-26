@@ -1,49 +1,67 @@
 import type { Folder } from "@aven/client";
-import { canReadMail, folderLabel } from "@aven/client/display";
+import { canReadMail, flattenFolders, folderTree, unreadCount, type FolderNode } from "@aven/client/display";
 import {
   AppText,
   Badge,
   Card,
   EmptyState,
+  IconButton,
   ListItem,
   ScreenHeader,
   SectionHeader,
   Separator,
   useMobileTheme,
 } from "@monorise-team/mobile/ui";
+import { useNavigation } from "@react-navigation/native";
 import NoFolders from "lucide-react-native/icons/folder";
+import FolderPlus from "lucide-react-native/icons/folder-plus";
 import { useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { describeError, fullName } from "../api";
 import { useAppState } from "../app-state";
+import type { RootNavigation } from "../navigation";
 import { AccountSheet } from "../parts/AccountSheet";
 import { FolderIcon } from "../parts/FolderIcon";
+import { FolderSheet, hasFolderSheet } from "../parts/FolderSheet";
 import { ListBanner, ListSkeleton } from "../parts/ListStatus";
 import { RowAvatar } from "../parts/RowAvatar";
 import { useAccount, useFolders } from "../queries";
 
-/** Licznik jak w przeglądarce: tylko przy Odebranych, wersjach roboczych i własnych folderach. */
-const unreadCount = ({ role, unread }: Folder): number =>
-  role === null || role === "inbox" || role === "drafts" ? unread : 0;
+/** Wcięcie podfolderu. Głębsze poziomy zostają przy ostatnim, żeby nazwa zmieściła się w wierszu. */
+const INDENT = 20;
+const DEEPEST_INDENT = 4;
 
-function FolderRow({ folder, selected, onPress }: { folder: Folder; selected: boolean; onPress: () => void }) {
+const LONG_PRESS = [{ name: "longpress", label: "Działania na folderze" }];
+
+interface FolderRowProps {
+  node: FolderNode;
+  selected: boolean;
+  onPress: () => void;
+  /** Brak, gdy z folderem nie da się nic zrobić. */
+  onLongPress?: () => void;
+}
+
+function FolderRow({ node: { folder, label, depth }, selected, onPress, onLongPress }: FolderRowProps) {
   const { colors, radius } = useMobileTheme();
   const count = unreadCount(folder);
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      accessibilityLabel={count > 0 ? `${folderLabel(folder)}, nieprzeczytane: ${count}` : folderLabel(folder)}
+      accessibilityLabel={count > 0 ? `${label}, nieprzeczytane: ${count}` : label}
+      accessibilityActions={onLongPress ? LONG_PRESS : undefined}
+      onAccessibilityAction={onLongPress}
       onPress={onPress}
+      onLongPress={onLongPress}
       style={({ pressed }) => [
         styles.folder,
-        { borderRadius: radius.row },
+        { borderRadius: radius.row, paddingLeft: 12 + INDENT * Math.min(depth, DEEPEST_INDENT) },
         selected ? { backgroundColor: colors.selected } : pressed ? { backgroundColor: colors.pressed } : null,
       ]}
     >
       <FolderIcon role={folder.role} color={selected ? colors.accentText : colors.textSecondary} />
       <AppText numberOfLines={1} style={[styles.folderName, selected ? styles.selected : null]}>
-        {folderLabel(folder)}
+        {label}
       </AppText>
       {count > 0 ? (
         // Plakietka sama ustawia się przy górnej krawędzi wiersza
@@ -63,23 +81,41 @@ export function Folders({ onOpen }: { onOpen: () => void }) {
   const folders = useFolders(account?.id);
   const [choosing, setChoosing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const known = folders.data?.filter((folder) => folder.role) ?? [];
-  const own = folders.data?.filter((folder) => !folder.role) ?? [];
-  const row = (folder: Folder) => (
-    <FolderRow
-      key={folder.path}
-      folder={folder}
-      selected={folder.path === current}
-      onPress={() => {
-        openFolder(folder.path);
-        onOpen();
-      }}
-    />
-  );
+  /** Folder, którego dotyczy arkusz; `turn` zaczyna każdy arkusz od listy działań. */
+  const [sheet, setSheet] = useState<{ folder: Folder; open: boolean; turn: number } | null>(null);
+  const navigation = useNavigation<RootNavigation>();
+  const { system, own } = folderTree(folders.data ?? []);
+  const row = (node: FolderNode) => {
+    const { folder } = node;
+    return (
+      <FolderRow
+        key={folder.path}
+        node={node}
+        selected={folder.path === current}
+        onPress={() => {
+          openFolder(folder.path);
+          onOpen();
+        }}
+        onLongPress={
+          hasFolderSheet(folders.data ?? [], folder)
+            ? () => setSheet((last) => ({ folder, open: true, turn: (last?.turn ?? 0) + 1 }))
+            : undefined
+        }
+      />
+    );
+  };
   const accountName = account?.displayName ?? (me ? fullName(me) : account?.email);
   return (
     <>
-      <ScreenHeader title="Foldery" />
+      <ScreenHeader title="Foldery">
+        {account && folders.data ? (
+          <IconButton
+            icon={FolderPlus}
+            label="Nowy folder"
+            onPress={() => navigation.navigate("FolderName", { accountId: account.id, parent: null })}
+          />
+        ) : null}
+      </ScreenHeader>
       <Card fill>
         {account ? (
           <>
@@ -121,17 +157,26 @@ export function Folders({ onOpen }: { onOpen: () => void }) {
             }
           >
             {folders.error ? <ListBanner tone="danger" message={describeError(folders.error)} /> : null}
-            {known.map(row)}
+            {system.map(row)}
             {own.length > 0 ? (
               <View style={styles.section}>
                 <SectionHeader title="Foldery" />
               </View>
             ) : null}
-            {own.map(row)}
+            {flattenFolders(own).map(row)}
           </ScrollView>
         )}
       </Card>
       <AccountSheet open={choosing} onClose={() => setChoosing(false)} />
+      {account && sheet ? (
+        <FolderSheet
+          key={sheet.turn}
+          accountId={account.id}
+          folder={sheet.folder}
+          open={sheet.open}
+          onClose={() => setSheet({ ...sheet, open: false })}
+        />
+      ) : null}
     </>
   );
 }

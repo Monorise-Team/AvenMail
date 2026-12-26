@@ -11,20 +11,20 @@ export { composeMessage, type ComposableMessage } from "./compose.js";
 export { listContacts, rankContacts, type ContactObservation, type RankContactsOptions } from "./contacts.js";
 export { getMessageDetails, getMessageSource, parseAuthenticationResults } from "./details.js";
 export { MailError, toMailError } from "./errors.js";
+export { changeFolderMessages, createFolder, deleteFolder, listFolders, updateFolder } from "./folders.js";
 export { isPrivateAddress, resolveMailHost, type HostPolicy } from "./hosts.js";
 export {
   appendToSent,
   changeMessages,
   deleteDraft,
-  folderRole,
   getAttachments,
   getMessage,
-  listFolders,
   listMessages,
   saveDraft,
   searchMessages,
   withImap,
 } from "./imap.js";
+export { folderRoles } from "./roles.js";
 export { searchQuery } from "./search.js";
 export { buildThreadSearchQuery, getThread, parseMessageIds } from "./threads.js";
 export { sendMessage, verifySmtp } from "./smtp.js";

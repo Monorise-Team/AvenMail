@@ -214,6 +214,39 @@ export type Folder = z.infer<typeof Folder>;
 export const FoldersList = z.array(Folder);
 export type FoldersList = z.infer<typeof FoldersList>;
 
+const FolderPath = z.string().min(1).max(1000);
+
+export const MAX_FOLDER_NAME = 100;
+/** Znak, który na serwerze skrzynki rozdziela foldery (zwykle `/` albo `.`), odrzuca dopiero silnik poczty. */
+const FolderName = z
+  .string()
+  .trim()
+  .min(1, "Wpisz nazwę folderu")
+  .max(MAX_FOLDER_NAME, `Nazwa może mieć najwyżej ${MAX_FOLDER_NAME} znaków`)
+  .refine((name) => !/[\p{Cc}*%]/u.test(name), "Nazwa nie może zawierać znaków * i %");
+
+export const CreateFolderRequest = z.object({
+  name: FolderName,
+  /** Folder nadrzędny; `null` to najwyższy poziom. */
+  parent: FolderPath.nullable(),
+});
+export type CreateFolderRequest = z.infer<typeof CreateFolderRequest>;
+
+export const UpdateFolderRequest = z.object({
+  path: FolderPath,
+  name: FolderName,
+  /** Nowy folder nadrzędny, `null` to najwyższy poziom; bez tego pola folder zostaje na swoim miejscu. */
+  parent: FolderPath.nullable().optional(),
+});
+export type UpdateFolderRequest = z.infer<typeof UpdateFolderRequest>;
+
+export const FolderRef = z.object({ path: z.string() });
+export type FolderRef = z.infer<typeof FolderRef>;
+
+/** Jedno działanie na wszystkich wiadomościach folderu; `empty` działa tylko w Koszu i Spamie. */
+export const FolderMessagesRequest = z.object({ folder: FolderPath, action: z.enum(["read", "empty"]) });
+export type FolderMessagesRequest = z.infer<typeof FolderMessagesRequest>;
+
 export const Address = z.object({
   name: z.string().nullable(),
   address: z.string(),

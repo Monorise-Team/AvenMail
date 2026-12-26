@@ -41,7 +41,7 @@ const page = (number: number, uids: number[]): MessagePage => ({
 
 describe("działania na wiadomościach", () => {
   it("proponuje tylko foldery, do których da się przenieść", () => {
-    expect(moveTargets(folders, "INBOX").map(({ path }) => path)).toEqual(["Trash", "Faktury"]);
+    expect(moveTargets(folders, "INBOX").map(({ folder: { path } }) => path)).toEqual(["Trash", "Faktury"]);
   });
 
   it("wie, kiedy usunięcie jest na stałe", () => {

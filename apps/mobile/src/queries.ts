@@ -1,9 +1,11 @@
 import type { Folder, MailAccount, Message, MessagePage, ThreadMessage } from "@aven/client";
 import {
   canReadMail,
+  changeFolder,
   changePages,
   isStored,
   limitConcurrency,
+  type FolderChange,
   type MailFile,
   type Thread,
   type UnsubscribeStep,
@@ -329,6 +331,15 @@ export function useUnsubscribe(ref: MessageRef) {
       );
       if (step.type === "mail") void refreshLists(queryClient, ref.accountId);
     },
+  });
+}
+
+/** Zmiana folderu na serwerze poczty; potem foldery i listy pobierają się od nowa. */
+export function useChangeFolder(accountId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (change: FolderChange) => changeFolder(client.mail, accountId, change),
+    onSettled: () => refreshLists(queryClient, accountId),
   });
 }
 

@@ -131,6 +131,14 @@ await defineProductContractTests({
     { method: "POST", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1/unsubscribe?folder=INBOX` },
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1/thread?folder=INBOX` },
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/folders` },
+    { method: "POST", path: `/api/v1/accounts/${DUMMY_UUID_1}/folders`, body: { name: "Klienci", parent: null } },
+    { method: "PATCH", path: `/api/v1/accounts/${DUMMY_UUID_1}/folders`, body: { path: "Klienci", name: "Acme" } },
+    { method: "DELETE", path: `/api/v1/accounts/${DUMMY_UUID_1}/folders?folder=Klienci` },
+    {
+      method: "POST",
+      path: `/api/v1/accounts/${DUMMY_UUID_1}/folders/messages`,
+      body: { folder: "INBOX", action: "read" },
+    },
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages?folder=INBOX` },
     {
       method: "POST",

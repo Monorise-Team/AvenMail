@@ -36,6 +36,10 @@ const mailEngine = vi.hoisted(() => ({
   getThread: vi.fn(),
   saveDraft: vi.fn(),
   deleteDraft: vi.fn(),
+  createFolder: vi.fn(),
+  updateFolder: vi.fn(),
+  deleteFolder: vi.fn(),
+  changeFolderMessages: vi.fn(),
 }));
 vi.mock("@aven/mail-engine", async (original) => ({ ...(await original<typeof MailEngine>()), ...mailEngine }));
 

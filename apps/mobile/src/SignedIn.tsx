@@ -28,6 +28,7 @@ import { OutboxProvider } from "./outbox";
 import type { MailPreferences } from "./preferences";
 import { AddAccount } from "./screens/AddAccount";
 import { Compose } from "./screens/Compose";
+import { FolderName } from "./screens/FolderName";
 import { MessageView } from "./screens/MessageView";
 import { Search } from "./screens/Search";
 import { Tabs } from "./screens/Tabs";
@@ -110,7 +111,14 @@ function Mail({
     folder: INBOX,
   });
   const openAccount = useCallback((accountId: string) => setSelection({ accountId, folder: INBOX }), []);
-  const openFolder = useCallback((folder: string) => setSelection((current) => ({ ...current, folder })), []);
+  const openFolder = useCallback<AppState["openFolder"]>(
+    (folder) =>
+      setSelection((current) => ({
+        ...current,
+        folder: typeof folder === "function" ? folder(current.folder) : folder,
+      })),
+    [],
+  );
 
   const capabilities = access.data;
   const denial = capabilities ? resolveAccessDenialMessage(capabilities) : null;
@@ -167,6 +175,7 @@ function Mail({
               >
                 <Stack.Screen name="Compose" component={Compose} />
                 <Stack.Screen name="AddAccount" component={AddAccount} />
+                <Stack.Screen name="FolderName" component={FolderName} />
               </Stack.Group>
             </Stack.Navigator>
           </NavigationContainer>

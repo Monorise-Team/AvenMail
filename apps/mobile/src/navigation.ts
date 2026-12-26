@@ -19,13 +19,15 @@ export interface ComposeParams {
   problem?: string;
 }
 
-/** Ekrany na stosie: zakładki, a nad nimi otwarta wiadomość, pisanie i dodawanie skrzynki. */
+/** Ekrany na stosie: zakładki, a nad nimi otwarta wiadomość, pisanie, dodawanie skrzynki i nazwa folderu. */
 export type RootStackParams = {
   Tabs: undefined;
   Message: MessageRef;
   Search: { accountId: string; folder: string };
   Compose: ComposeParams;
   AddAccount: undefined;
+  /** Nazwa nowego folderu w `parent` albo zmienianego `folder`. */
+  FolderName: { accountId: string } & ({ parent: string | null } | { folder: string });
 };
 
 export type RootNavigation = NativeStackNavigationProp<RootStackParams>;
