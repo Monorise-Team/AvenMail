@@ -5,11 +5,14 @@ import {
   canManageMailboxes,
   canReadMail,
   canSendMail,
+  contactFromQuery,
+  contactSearchFolder,
   draftFromMailto,
   draftFromMessage,
   errorMessage,
   filteredSearch,
   folderLabel,
+  formatAddresses,
   groupList,
   groupThreads,
   isInside,
@@ -65,6 +68,7 @@ import { openHash, parseView, useHash, VIEW_HASHES } from "../lib/views.js";
 import { AccountDialog } from "./AccountDialog.js";
 import { useSettingsHotkeys } from "./AppSidebar.js";
 import { Composer } from "./Composer.js";
+import { ContactCardProvider } from "./ContactCard.js";
 import { FolderDialogs } from "./FolderDialogs.js";
 import { MailCommands } from "./MailCommands.js";
 import { MailPreferences } from "./MailPreferences.js";
@@ -775,97 +779,118 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     );
   } else {
     content = (
-      <div
-        className={cn(
-          "flex min-h-0 min-w-0 flex-1 gap-card",
-          preferences.readingPane === "bottom" ? "min-[901px]:flex-col" : "flex-row",
-        )}
-      >
-        <MessageList
-          folder={selection.folder}
-          folderName={folderName}
-          folders={folders.data ?? NO_FOLDERS}
-          allowRead={allowRead}
-          readingPane={preferences.readingPane}
-          filter={filter}
-          grouping={preferences.listGrouping}
-          groups={groups}
-          collapsed={collapsed}
-          activeSearch={activeSearch}
-          searchInput={searchInput}
-          searchRef={searchRef}
-          hidden={openUid !== null}
-          selectedUid={selectedRowUid}
-          checked={checked}
-          threads={rows}
-          total={activeFeed.data?.pages[0]?.total}
-          isPending={activeFeed.isPending}
-          isFetching={activeFeed.isFetching}
-          error={activeFeed.error}
-          hasNextPage={activeFeed.hasNextPage}
-          isFetchingNextPage={activeFeed.isFetchingNextPage}
-          onFilterChange={setFilter}
-          onGroupingChange={(listGrouping) => changePreferences({ listGrouping })}
-          onToggleGroup={toggleGroup}
-          onSearchInputChange={setSearchInput}
-          onSearchSubmit={submitSearch}
-          onSearchClear={clearSearch}
-          actions={menuActions}
-          write={write}
-          moving={moving && checkedRows.length > 0}
-          onMovingChange={setMoving}
-          onSelect={(uid) => {
-            openMessage(uid);
-            setChecked(NOTHING_CHECKED);
-          }}
-          onCheck={check}
-          onCheckAll={() => setChecked(visibleRows.flatMap((row) => row.messages.map(({ uid }) => uid)))}
-          onUncheckAll={() => setChecked(NOTHING_CHECKED)}
-          onRefresh={() => void refreshLists()}
-          onLoadMore={() => void activeFeed.fetchNextPage()}
-        />
-
-        <Reader
-          open={openUid !== null}
-          readingPane={preferences.readingPane}
-          defaultReply={preferences.defaultReply}
-          groupThreads={threading}
-          threadGroup={selectedRow}
-          accountId={activeId ?? ""}
-          folder={selection.folder}
-          folders={folders.data ?? NO_FOLDERS}
-          message={opened}
-          loading={Boolean(openUid) && message.isPending}
-          error={message.error && !messageNotFound ? errorMessage(message.error) : null}
-          remoteImages={openedRemoteImages}
-          onShowRemoteImages={() => setRemoteImagesKey(openedKey)}
-          write={
-            write
-              ? {
-                  onReply: (uid, folder) => write.onReply(uid, folder),
-                  onReplyAll: (uid, folder) => write.onReplyAll(uid, folder),
-                  onForward: (uid, folder) => write.onForward(uid, folder),
-                }
-              : undefined
+      <ContactCardProvider
+        accountId={account.id}
+        ownAddress={account.email}
+        folders={folders.data ?? NO_FOLDERS}
+        onCompose={allowSend ? (to) => startNew({ to: formatAddresses([to]) }) : undefined}
+        onOpenMessage={(folder, uid) => openFolder(folder, uid)}
+        onSearch={(address) => {
+          const query = contactFromQuery(address);
+          if (!query) return;
+          const targetFolder = contactSearchFolder(folders.data ?? NO_FOLDERS, selection.folder);
+          openHash(VIEW_HASHES.mail);
+          if (targetFolder !== selection.folder || preferences.readingPane === "hidden") {
+            setRemoteImagesKey(null);
+            setSelection({ folder: targetFolder, uid: null });
           }
-          actions={{
-            onBack: closeMessage,
-            onContinueDraft: write && (() => opened && write.onContinueDraft(opened.uid)),
-            onReply: () => opened && write?.onReply(opened.uid),
-            onReplyAll: () => opened && write?.onReplyAll(opened.uid),
-            onForward: () => opened && write?.onForward(opened.uid),
-            onToggleFlag: () => opened && actions.setFlags([opened.uid], { flagged: !opened.flagged }),
-            onToggleSeen: () => opened && setFlags([opened.uid], { seen: !opened.seen }),
-            onArchive: actions.archive && (() => opened && actions.archive?.(openedThreadUids)),
-            onMove: (to) => opened && actions.move(openedThreadUids, to),
-            moving: moving && checkedRows.length === 0,
-            onMovingChange: setMoving,
-            onDelete: () => opened && actions.remove(openedThreadUids),
-            onPrint: printOpened,
-            onMailto: allowSend ? (href) => startNew(draftFromMailto(href)) : undefined,
-          }}
-        />
-      </div>
+          setFilter("all");
+          setSearchInput(query);
+          setActiveSearch(query);
+        }}
+      >
+        <div
+          className={cn(
+            "flex min-h-0 min-w-0 flex-1 gap-card",
+            preferences.readingPane === "bottom" ? "min-[901px]:flex-col" : "flex-row",
+          )}
+        >
+          <MessageList
+            folder={selection.folder}
+            folderName={folderName}
+            folders={folders.data ?? NO_FOLDERS}
+            allowRead={allowRead}
+            readingPane={preferences.readingPane}
+            filter={filter}
+            grouping={preferences.listGrouping}
+            groups={groups}
+            collapsed={collapsed}
+            activeSearch={activeSearch}
+            searchInput={searchInput}
+            searchRef={searchRef}
+            hidden={openUid !== null}
+            selectedUid={selectedRowUid}
+            checked={checked}
+            threads={rows}
+            total={activeFeed.data?.pages[0]?.total}
+            isPending={activeFeed.isPending}
+            isFetching={activeFeed.isFetching}
+            error={activeFeed.error}
+            hasNextPage={activeFeed.hasNextPage}
+            isFetchingNextPage={activeFeed.isFetchingNextPage}
+            onFilterChange={setFilter}
+            onGroupingChange={(listGrouping) => changePreferences({ listGrouping })}
+            onToggleGroup={toggleGroup}
+            onSearchInputChange={setSearchInput}
+            onSearchSubmit={submitSearch}
+            onSearchClear={clearSearch}
+            actions={menuActions}
+            write={write}
+            moving={moving && checkedRows.length > 0}
+            onMovingChange={setMoving}
+            onSelect={(uid) => {
+              openMessage(uid);
+              setChecked(NOTHING_CHECKED);
+            }}
+            onCheck={check}
+            onCheckAll={() => setChecked(visibleRows.flatMap((row) => row.messages.map(({ uid }) => uid)))}
+            onUncheckAll={() => setChecked(NOTHING_CHECKED)}
+            onRefresh={() => void refreshLists()}
+            onLoadMore={() => void activeFeed.fetchNextPage()}
+          />
+
+          <Reader
+            open={openUid !== null}
+            readingPane={preferences.readingPane}
+            defaultReply={preferences.defaultReply}
+            groupThreads={threading}
+            threadGroup={selectedRow}
+            accountId={activeId ?? ""}
+            folder={selection.folder}
+            folders={folders.data ?? NO_FOLDERS}
+            message={opened}
+            loading={Boolean(openUid) && message.isPending}
+            error={message.error && !messageNotFound ? errorMessage(message.error) : null}
+            remoteImages={openedRemoteImages}
+            onShowRemoteImages={() => setRemoteImagesKey(openedKey)}
+            write={
+              write
+                ? {
+                    onReply: (uid, folder) => write.onReply(uid, folder),
+                    onReplyAll: (uid, folder) => write.onReplyAll(uid, folder),
+                    onForward: (uid, folder) => write.onForward(uid, folder),
+                  }
+                : undefined
+            }
+            actions={{
+              onBack: closeMessage,
+              onContinueDraft: write && (() => opened && write.onContinueDraft(opened.uid)),
+              onReply: () => opened && write?.onReply(opened.uid),
+              onReplyAll: () => opened && write?.onReplyAll(opened.uid),
+              onForward: () => opened && write?.onForward(opened.uid),
+              onToggleFlag: () => opened && actions.setFlags([opened.uid], { flagged: !opened.flagged }),
+              onToggleSeen: () => opened && setFlags([opened.uid], { seen: !opened.seen }),
+              onArchive: actions.archive && (() => opened && actions.archive?.(openedThreadUids)),
+              onMove: (to) => opened && actions.move(openedThreadUids, to),
+              moving: moving && checkedRows.length === 0,
+              onMovingChange: setMoving,
+              onDelete: () => opened && actions.remove(openedThreadUids),
+              onPrint: printOpened,
+              onMailto: allowSend ? (href) => startNew(draftFromMailto(href)) : undefined,
+            }}
+          />
+        </div>
+      </ContactCardProvider>
     );
   }
 
