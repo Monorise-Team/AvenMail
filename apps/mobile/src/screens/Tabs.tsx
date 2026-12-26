@@ -1,3 +1,4 @@
+import { type ListFilter } from "@aven/client/display";
 import { Screen, TabBar, useMobileTheme, type TabBarTab } from "@monorise-team/mobile/ui";
 import FolderIcon from "lucide-react-native/icons/folder";
 import Mail from "lucide-react-native/icons/mail";
@@ -20,7 +21,11 @@ export function Tabs() {
   const account = useAccount();
   const { folder } = useAppState();
   const { data: folders } = useFolders(account?.id);
-  const selection = useSelection(`${account?.id}:${folder}`);
+  const folderKey = `${account?.id}:${folder}`;
+  const [filterIn, setFilterIn] = useState<{ key: string; filter: ListFilter }>({ key: folderKey, filter: "all" });
+  const filter = filterIn.key === folderKey ? filterIn.filter : "all";
+  const setFilter = (next: ListFilter) => setFilterIn({ key: folderKey, filter: next });
+  const selection = useSelection(`${folderKey}:${filter}`);
   const [active, setActive] = useState<TabKey>("messages");
   const [opened, setOpened] = useState<readonly TabKey[]>(["messages"]);
   const unread = folders?.find(({ role }) => role === "inbox")?.unread ?? 0;
@@ -32,7 +37,7 @@ export function Tabs() {
   ];
   const showMessages = () => setActive("messages");
   const views: Record<TabKey, ReactNode> = {
-    messages: <Messages selection={selection} />,
+    messages: <Messages selection={selection} filter={filter} onFilterChange={setFilter} />,
     folders: <Folders onOpen={showMessages} />,
     settings: <Settings onOpenAccount={showMessages} />,
   };

@@ -1,5 +1,14 @@
 import type { Folder, MessageSummary } from "@aven/client";
-import { listDate, listPerson, searchCountLabel, threadSenders, type Thread } from "@aven/client/display";
+import {
+  groupList,
+  listDate,
+  listPerson,
+  searchCountLabel,
+  threadSenders,
+  type ListGrouping,
+  type Thread,
+  type ThreadGroup,
+} from "@aven/client/display";
 import {
   AppText,
   Badge,
@@ -11,7 +20,7 @@ import {
 } from "@monorise-team/mobile/ui";
 import { useNavigation } from "@react-navigation/native";
 import { useMemo, useState, type ReactElement } from "react";
-import { FlatList, Keyboard, RefreshControl, StyleSheet, View } from "react-native";
+import { Keyboard, RefreshControl, SectionList, StyleSheet, View } from "react-native";
 import { describeError } from "../api";
 import { useAppState } from "../app-state";
 import type { RootNavigation } from "../navigation";
@@ -81,6 +90,10 @@ export function MessageRow({ thread, role, selected, onPress, onLongPress }: Mes
   );
 }
 
+interface MessageSection extends ThreadGroup {
+  readonly data: Thread[];
+}
+
 export interface MessageListProps {
   accountId: string;
   folder: string;
@@ -95,11 +108,12 @@ export interface MessageListProps {
   emptyTitle: string;
   emptyDescription: string;
   header?: ReactElement;
+  grouping?: ListGrouping;
   selection: ListSelection;
   keyboardShouldPersistTaps?: "always" | "never" | "handled";
 }
 
-/** Lista wiadomości folderu albo wyników wyszukiwania z doczytywaniem starszych stron. */
+/** Lista wiadomości folderu albo wyników wyszukiwania z przyklejonymi nagłówkami grup i doczytywaniem starszych stron. */
 export function MessageList({
   accountId,
   folder,
@@ -114,6 +128,7 @@ export function MessageList({
   emptyTitle,
   emptyDescription,
   header,
+  grouping,
   selection,
   keyboardShouldPersistTaps,
 }: MessageListProps) {
@@ -126,6 +141,11 @@ export function MessageList({
     () => (messages === null ? [] : threadsForFolder(messages, preferences.groupThreads, role)),
     [messages, preferences.groupThreads, role],
   );
+  const activeGrouping = grouping ?? preferences.listGrouping;
+  const sections = useMemo<MessageSection[]>(
+    () => groupList(rows, activeGrouping, role).map((group) => ({ ...group, data: [...group.threads] })),
+    [rows, activeGrouping, role],
+  );
 
   if (messages === null && !isError) return <ListSkeleton label="Wczytywanie wiadomości" />;
   return (
@@ -133,9 +153,30 @@ export function MessageList({
       {isError ? (
         <ListBanner tone="danger" title="Nie udało się pobrać wiadomości" message={describeError(error)} />
       ) : null}
-      <FlatList
-        data={rows}
+      <SectionList
+        sections={sections}
         keyExtractor={(thread) => String(thread.latest.uid)}
+        stickySectionHeadersEnabled
+        renderSectionHeader={({ section }) =>
+          section.title ? (
+            <View
+              style={[styles.sectionHeader, { backgroundColor: colors.sheet, borderBottomColor: colors.separator }]}
+            >
+              <AppText variant="caption" accessibilityRole="header" numberOfLines={1} style={styles.sectionTitle}>
+                {section.title}
+              </AppText>
+              {section.unread > 0 ? (
+                <AppText
+                  variant="caption"
+                  aria-label={`nieprzeczytane: ${section.unread}`}
+                  style={styles.sectionUnread}
+                >
+                  {section.unread}
+                </AppText>
+              ) : null}
+            </View>
+          ) : null
+        }
         renderItem={({ item }) => (
           <MessageRow
             thread={item}
@@ -188,4 +229,15 @@ const styles = StyleSheet.create({
   subjectRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   subject: { flex: 1 },
   unread: { fontWeight: "600" },
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  sectionTitle: { flex: 1 },
+  sectionUnread: { fontVariant: ["tabular-nums"] },
 });

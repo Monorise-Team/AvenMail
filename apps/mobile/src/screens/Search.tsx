@@ -14,6 +14,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import SearchX from "lucide-react-native/icons/search-x";
 import { useRef, useState, type ComponentRef } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, View, type TextInput } from "react-native";
+import { useAppState } from "../app-state";
 import type { RootStackParams } from "../navigation";
 import { MessageList } from "../parts/MessageList";
 import { SelectionBar, SelectionHeader } from "../parts/SelectionControls";
@@ -24,6 +25,7 @@ import { useSelection } from "../use-selection";
 export function Search({ route, navigation }: NativeStackScreenProps<RootStackParams, "Search">) {
   const { accountId, folder: path } = route.params;
   const { colors, gap } = useMobileTheme();
+  const { preferences } = useAppState();
   const folder = useFolder(accountId, path);
   const folderName = folder ? folderLabel(folder) : path === "INBOX" ? "Odebrane" : path;
   const placeholder = searchPlaceholder(folderName);
@@ -112,6 +114,7 @@ export function Search({ route, navigation }: NativeStackScreenProps<RootStackPa
               emptyIcon={SearchX}
               emptyTitle={SEARCH_EMPTY_TITLE}
               emptyDescription={SEARCH_EMPTY_DESCRIPTION}
+              grouping={preferences.listGrouping === "date" ? "date" : "none"}
               selection={selection}
               keyboardShouldPersistTaps="handled"
               header={
