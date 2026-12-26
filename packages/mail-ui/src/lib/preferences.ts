@@ -29,6 +29,8 @@ export interface Preferences {
   defaultReply: DefaultReply;
   groupThreads: boolean;
   listGrouping: ListGrouping;
+  /** Ostatnio wybrana lista to „Wszystkie skrzynki”, więc od niej zaczyna się następnym razem. */
+  allMailboxes: boolean;
 }
 
 const STORAGE_KEY = "avenmail.preferences";
@@ -40,6 +42,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   defaultReply: "sender",
   groupThreads: true,
   listGrouping: DEFAULT_LIST_GROUPING,
+  allMailboxes: false,
 };
 
 function oneOf<T>(values: readonly T[], candidate: unknown, fallback: T): T {
@@ -60,6 +63,7 @@ function parse(raw: string | null): Preferences {
       defaultReply: oneOf(DEFAULT_REPLIES, stored.defaultReply, DEFAULT_PREFERENCES.defaultReply),
       groupThreads: typeof stored.groupThreads === "boolean" ? stored.groupThreads : DEFAULT_PREFERENCES.groupThreads,
       listGrouping: oneOf(LIST_GROUPINGS, stored.listGrouping, DEFAULT_PREFERENCES.listGrouping),
+      allMailboxes: stored.allMailboxes === true,
     };
   } catch {
     return DEFAULT_PREFERENCES;

@@ -2,9 +2,17 @@
 
 import { ApiError, type AvenClient } from "@aven/client";
 import { displayName } from "@aven/client/display";
+import type { MailboxesPage } from "@aven/client/display";
 import type { Folder, MailAccount, MessageSummary } from "@aven/contracts";
-import { queryOptions, useQueries, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useEffectEvent, useRef } from "react";
+import {
+  queryOptions,
+  useQueries,
+  useQueryClient,
+  type InfiniteData,
+  type UseQueryResult,
+} from "@tanstack/react-query";
+import { useCallback, useEffect, useEffectEvent, useRef } from "react";
+import { allMailboxesKey } from "./all-mailboxes.js";
 import { useMailClient, type Platform } from "./context.js";
 import { changesInProgress } from "./message-actions.js";
 import { readPreferences, usePreferences } from "./preferences.js";
@@ -38,6 +46,19 @@ export const foldersQuery = (client: AvenClient, accountId: string | null) =>
     },
     refetchIntervalInBackground: true,
   });
+
+/** Foldery kilku skrzynek naraz, dla listy „Wszystkie skrzynki”. */
+export function useFoldersOf(accountIds: readonly string[]): ReadonlyMap<string, readonly Folder[]> {
+  const { client } = useMailClient();
+  return useQueries({
+    queries: accountIds.map((id) => foldersQuery(client, id)),
+    combine: useCallback(
+      (results: UseQueryResult<Folder[]>[]) =>
+        new Map(results.flatMap(({ data }, index) => (data ? [[accountIds[index]!, data] as const] : []))),
+      [accountIds],
+    ),
+  });
+}
 
 /**
  * Powiadomienia przeglądarki: `null`, gdy ich tu nie ma. Chrome na Androidzie ma sam konstruktor, który nie działa,
@@ -74,12 +95,15 @@ export interface NewMailTarget {
 export function useNewMail({
   accounts,
   activeId,
+  allIds,
   folder,
   enabled,
   onOpen,
 }: {
   accounts: readonly MailAccount[];
   activeId: string | null;
+  /** Skrzynki ze wspólnej listy, gdy to ona jest otwarta. */
+  allIds: readonly string[] | null;
   folder: string;
   enabled: boolean;
   onOpen: (target: NewMailTarget) => void;
@@ -96,20 +120,32 @@ export function useNewMail({
       .map(({ id }) => foldersQuery(client, id)),
   });
 
+  const listKey = allIds ? allMailboxesKey(allIds, null) : ["messages", activeId, folder];
+  /** Pobiera listę od nowa; w trakcie działania na wiadomościach robi to samo działanie, gdy się skończy. */
+  const reloadList = () => {
+    const busy = changesInProgress(queryClient, allIds ? undefined : (activeId ?? undefined)) > 0;
+    void queryClient.invalidateQueries({ queryKey: listKey, exact: true, refetchType: busy ? "none" : "active" });
+  };
   const refreshList = (before: readonly Folder[], after: readonly Folder[]) => {
     const [was, is] = [before, after].map((folders) => folders.find(({ path }) => path === folder));
     if (!was || !is) return;
-    const queryKey = ["messages", activeId, folder];
     const arrived = (is.uidNext ?? 0) > (was.uidNext ?? 0);
     if (!arrived) {
       if (was.total === is.total && was.unread === is.unread) return;
       // To skutek działania osoby, po którym lista i tak odświeża się sama
-      const updatedAt = queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0;
-      if (queryClient.isFetching({ queryKey }) || Date.now() - updatedAt < FRESH_LIST_MS) return;
+      const updatedAt = queryClient.getQueryState(listKey)?.dataUpdatedAt ?? 0;
+      if (queryClient.isFetching({ queryKey: listKey }) || Date.now() - updatedAt < FRESH_LIST_MS) return;
     }
-    if (activeId && changesInProgress(queryClient, activeId)) return;
-    void queryClient.invalidateQueries({ queryKey, exact: true });
+    reloadList();
   };
+  /** Skrzynka, której brakowało na wspólnej liście, znowu odpowiada. */
+  const isBack = (accountId: string): boolean =>
+    allIds !== null &&
+    Boolean(
+      queryClient
+        .getQueryData<InfiniteData<MailboxesPage>>(listKey)
+        ?.pages.some(({ parts }) => parts.some((part) => part.accountId === accountId && part.error)),
+    );
 
   const notify = async (account: MailAccount, inbox: Folder, since: number) => {
     const page = await client.mail.messages(account.id, inbox.path, 1, 50);
@@ -132,8 +168,9 @@ export function useNewMail({
   const onFolders = useEffectEvent((accountId: string, after: readonly Folder[]) => {
     const before = known.current.get(accountId);
     known.current.set(accountId, after);
+    if (isBack(accountId)) reloadList();
+    else if (before && (allIds ? allIds.includes(accountId) : accountId === activeId)) refreshList(before, after);
     if (!before) return;
-    if (accountId === activeId) refreshList(before, after);
     const [was, is] = [inboxOf(before), inboxOf(after)];
     const account = accounts.find(({ id }) => id === accountId);
     if (!account || !was?.uidNext || !is?.uidNext || is.uidNext <= was.uidNext) return;
@@ -152,9 +189,10 @@ export function useNewMail({
   );
 }
 
+export const unreadInInbox = (folders: readonly Folder[] | undefined): number => inboxOf(folders)?.unread ?? 0;
+
 /** Liczba nieprzeczytanych w tytule karty przeglądarki, np. „(3) AvenMail”. */
-export function useUnreadTitle(folders: readonly Folder[] | undefined): void {
-  const unread = inboxOf(folders)?.unread ?? 0;
+export function useUnreadTitle(unread: number): void {
   useEffect(() => {
     document.title = unread ? `(${unread}) ${TITLE}` : TITLE;
     return () => {

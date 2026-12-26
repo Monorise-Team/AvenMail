@@ -31,18 +31,19 @@ export interface MessageEntry {
   onSelect: () => void;
 }
 
-/** Działania, które otwierają okno pisania; dla rozmowy dotyczą najnowszej wiadomości. */
+/** Działania z listy, które otwierają okno pisania; dla rozmowy dotyczą najnowszej wiadomości. */
 export interface WriteActions {
-  onReply: (uid: number, folder?: string) => void;
-  onReplyAll: (uid: number, folder?: string) => void;
-  onForward: (uid: number, folder?: string) => void;
-  onContinueDraft: (uid: number) => void;
+  onReply: (row: number) => void;
+  onReplyAll: (row: number) => void;
+  onForward: (row: number) => void;
+  onContinueDraft: (row: number) => void;
 }
 
 interface MessageEntriesProps {
   /** Wiersze listy (rozmowy albo pojedyncze wiadomości), których dotyczą działania. */
   threads: readonly Thread[];
   folder: string;
+  /** Foldery skrzynki tych wiadomości; puste, gdy są z kilku skrzynek. */
   folders: readonly Folder[];
   actions: MessageActions;
   /** Brak, gdy rola nie pozwala wysyłać wiadomości. */

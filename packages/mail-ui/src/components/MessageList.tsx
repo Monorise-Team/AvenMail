@@ -9,17 +9,17 @@ import {
   LIST_GROUPINGS,
   listDate,
   listPerson,
+  moveTargets,
   SEARCH_EMPTY_DESCRIPTION,
   SEARCH_EMPTY_TITLE,
   searchCountLabel,
-  searchPlaceholder,
   threadSenders,
   type ListFilter,
   type ListGrouping,
   type Thread,
   type ThreadGroup,
 } from "@aven/client/display";
-import type { Folder } from "@aven/contracts";
+import type { Folder, FolderRole } from "@aven/contracts";
 import {
   Avatar,
   Button,
@@ -60,6 +60,7 @@ import {
   ShieldAlert,
   Star,
   Trash2,
+  TriangleAlert,
   X,
 } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type RefObject, type SyntheticEvent } from "react";
@@ -72,7 +73,14 @@ import { SearchHints } from "./SearchHints.js";
 export interface MessageListProps {
   folder: string;
   folderName: string;
-  folders: readonly Folder[];
+  folderRole: FolderRole | null | undefined;
+  /** Foldery skrzynki tych wiadomości; puste, gdy są z kilku skrzynek. */
+  foldersOf: (threads: readonly Thread[]) => readonly Folder[];
+  /** Skrzynka wiersza; tylko na wspólnej liście kilku skrzynek. */
+  mailboxOf?: (row: number) => { name: string; email: string } | undefined;
+  /** Skrzynki, których wiadomości nie udało się pobrać. */
+  failed: readonly { email: string; error: string }[];
+  searchPlaceholder: string;
   allowRead: boolean;
   readingPane: ReadingPane;
   filter: ListFilter;
@@ -134,8 +142,8 @@ function CheckedBar({
   onUncheckAll,
 }: Pick<
   MessageListProps,
-  "threads" | "folder" | "folders" | "actions" | "write" | "moving" | "onMovingChange" | "onCheckAll" | "onUncheckAll"
-> & { checkedCount: number }) {
+  "threads" | "folder" | "actions" | "write" | "moving" | "onMovingChange" | "onCheckAll" | "onUncheckAll"
+> & { checkedCount: number; folders: readonly Folder[] }) {
   const uids = threads.flatMap((thread) => thread.messages.map(({ uid }) => uid));
   const { archive } = actions;
   return (
@@ -158,18 +166,25 @@ function CheckedBar({
             </Button>
           </Tooltip>
         ) : null}
-        <Menu open={moving} onOpenChange={onMovingChange}>
-          <Tooltip content="Przenieś do folderu" shortcut="V">
-            <MenuTrigger asChild>
-              <Button iconOnly variant="ghost" aria-label="Przenieś zaznaczone do folderu">
-                <FolderInput />
-              </Button>
-            </MenuTrigger>
-          </Tooltip>
-          <MenuContent align="end" className="max-h-80 overflow-y-auto">
-            <MoveMenuItems kind="dropdown" folder={folder} folders={folders} onMove={(to) => actions.move(uids, to)} />
-          </MenuContent>
-        </Menu>
+        {moveTargets(folders, folder).length ? (
+          <Menu open={moving} onOpenChange={onMovingChange}>
+            <Tooltip content="Przenieś do folderu" shortcut="V">
+              <MenuTrigger asChild>
+                <Button iconOnly variant="ghost" aria-label="Przenieś zaznaczone do folderu">
+                  <FolderInput />
+                </Button>
+              </MenuTrigger>
+            </Tooltip>
+            <MenuContent align="end" className="max-h-80 overflow-y-auto">
+              <MoveMenuItems
+                kind="dropdown"
+                folder={folder}
+                folders={folders}
+                onMove={(to) => actions.move(uids, to)}
+              />
+            </MenuContent>
+          </Menu>
+        ) : null}
         <Tooltip content="Usuń" shortcut="#">
           <Button iconOnly variant="ghost" aria-label="Usuń zaznaczone" onClick={() => actions.remove(uids)}>
             <Trash2 />
@@ -205,7 +220,11 @@ function CheckedBar({
 export function MessageList({
   folder,
   folderName,
-  folders,
+  folderRole,
+  foldersOf,
+  mailboxOf,
+  failed,
+  searchPlaceholder,
   allowRead,
   readingPane,
   filter,
@@ -242,7 +261,6 @@ export function MessageList({
   onRefresh,
   onLoadMore,
 }: MessageListProps) {
-  const folderRole = folders.find(({ path }) => path === folder)?.role;
   const checkedThreads = threads.filter((thread) => thread.messages.some(({ uid }) => checked.has(uid)));
   const checkedCount = threads.reduce(
     (sum, thread) => sum + thread.messages.filter(({ uid }) => checked.has(uid)).length,
@@ -258,7 +276,6 @@ export function MessageList({
         ? [menuTarget]
         : [];
   const pointAt = (event: SyntheticEvent) => setMenuUid(messageAt(event.target));
-  const placeholder = searchPlaceholder(folderName);
   const horizontal = useResizablePanel({
     defaultSize: 384,
     minSize: 260,
@@ -293,6 +310,7 @@ export function MessageList({
     const item = thread.latest;
     const count = thread.messages.length;
     const person = listPerson(item, folderRole);
+    const mailbox = mailboxOf?.(item.uid);
     const isChecked = thread.messages.every(({ uid }) => checked.has(uid));
     const anyCheckedInRow = thread.messages.some(({ uid }) => checked.has(uid));
     const hasUnread = thread.messages.some((entry) => !entry.seen);
@@ -307,7 +325,8 @@ export function MessageList({
         key={item.uid}
         data-uid={item.uid}
         className="group relative"
-        draggable
+        // Foldery, na które można upuścić wiadomość, widać tylko przy jednej skrzynce
+        draggable={!mailboxOf}
         onDragStart={(event) => startMessageDrag(event, { folder, uids: dragUids })}
       >
         <ListItem
@@ -335,7 +354,22 @@ export function MessageList({
               {listDate(item.date)}
             </span>
           }
-          subtitle={item.subject || "(bez tematu)"}
+          subtitle={
+            mailbox ? (
+              <span className="flex items-baseline gap-2">
+                <span className="min-w-0 flex-1 truncate">{item.subject || "(bez tematu)"}</span>
+                <span
+                  title={mailbox.email}
+                  className="max-w-2/5 shrink-0 truncate text-[11px] font-normal text-text-tertiary"
+                >
+                  <span className="sr-only">Skrzynka: </span>
+                  {mailbox.name}
+                </span>
+              </span>
+            ) : (
+              item.subject || "(bez tematu)"
+            )
+          }
           preview={item.preview}
           unread={hasUnread}
           selected={selectedUid === item.uid}
@@ -388,7 +422,7 @@ export function MessageList({
             threads={checkedThreads}
             checkedCount={checkedCount}
             folder={folder}
-            folders={folders}
+            folders={foldersOf(checkedThreads)}
             actions={actions}
             write={write}
             moving={moving}
@@ -446,7 +480,7 @@ export function MessageList({
             <SearchHints
               inputRef={searchRef}
               value={searchInput}
-              placeholder={placeholder}
+              placeholder={searchPlaceholder}
               onChange={(next) => {
                 onSearchInputChange(next);
                 if (next.trim() === "") onSearchClear();
@@ -456,6 +490,12 @@ export function MessageList({
             />
           </div>
         ) : null}
+        {failed.map(({ email, error: reason }) => (
+          <p key={email} role="status" className="flex items-start gap-2 px-4 pt-2 text-xs text-text-secondary">
+            <TriangleAlert aria-hidden className="mt-px size-3.5 shrink-0 text-warning" />
+            <span className="min-w-0">{`Bez wiadomości ze skrzynki ${email}. ${reason}`}</span>
+          </p>
+        ))}
         {!isPending && !error && (filter !== "all" || activeSearch) ? (
           filter !== "all" ? (
             <div className="flex items-center justify-between gap-2 px-4 pt-2 pb-1 text-xs text-text-secondary">
@@ -591,7 +631,7 @@ export function MessageList({
                 kind="context"
                 threads={menuThreads}
                 folder={folder}
-                folders={folders}
+                folders={foldersOf(menuThreads)}
                 actions={actions}
                 write={write}
               />
