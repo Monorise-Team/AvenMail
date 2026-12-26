@@ -122,6 +122,7 @@ await defineProductContractTests({
     { method: "GET", path: "/api/v1/accounts" },
     { method: "POST", path: "/api/v1/accounts", body: SAMPLE_ACCOUNT_INPUT },
     { method: "POST", path: "/api/v1/accounts/test", body: SAMPLE_ACCOUNT_INPUT },
+    { method: "PATCH", path: `/api/v1/accounts/${DUMMY_UUID_1}`, body: { signature: "<p>Anna</p>" } },
     { method: "DELETE", path: `/api/v1/accounts/${DUMMY_UUID_1}` },
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1/attachments/2?folder=INBOX` },
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/contacts` },

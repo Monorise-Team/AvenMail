@@ -42,6 +42,7 @@ export type MailAccountMinAggregateOutputType = {
   userId: string | null
   email: string | null
   displayName: string | null
+  signatureHtml: string | null
   username: string | null
   imapHost: string | null
   imapPort: number | null
@@ -60,6 +61,7 @@ export type MailAccountMaxAggregateOutputType = {
   userId: string | null
   email: string | null
   displayName: string | null
+  signatureHtml: string | null
   username: string | null
   imapHost: string | null
   imapPort: number | null
@@ -78,6 +80,7 @@ export type MailAccountCountAggregateOutputType = {
   userId: number
   email: number
   displayName: number
+  signatureHtml: number
   username: number
   imapHost: number
   imapPort: number
@@ -108,6 +111,7 @@ export type MailAccountMinAggregateInputType = {
   userId?: true
   email?: true
   displayName?: true
+  signatureHtml?: true
   username?: true
   imapHost?: true
   imapPort?: true
@@ -126,6 +130,7 @@ export type MailAccountMaxAggregateInputType = {
   userId?: true
   email?: true
   displayName?: true
+  signatureHtml?: true
   username?: true
   imapHost?: true
   imapPort?: true
@@ -144,6 +149,7 @@ export type MailAccountCountAggregateInputType = {
   userId?: true
   email?: true
   displayName?: true
+  signatureHtml?: true
   username?: true
   imapHost?: true
   imapPort?: true
@@ -249,6 +255,7 @@ export type MailAccountGroupByOutputType = {
   userId: string
   email: string
   displayName: string | null
+  signatureHtml: string | null
   username: string | null
   imapHost: string
   imapPort: number
@@ -290,6 +297,7 @@ export type MailAccountWhereInput = {
   userId?: Prisma.UuidFilter<"MailAccount"> | string
   email?: Prisma.StringFilter<"MailAccount"> | string
   displayName?: Prisma.StringNullableFilter<"MailAccount"> | string | null
+  signatureHtml?: Prisma.StringNullableFilter<"MailAccount"> | string | null
   username?: Prisma.StringNullableFilter<"MailAccount"> | string | null
   imapHost?: Prisma.StringFilter<"MailAccount"> | string
   imapPort?: Prisma.IntFilter<"MailAccount"> | number
@@ -308,6 +316,7 @@ export type MailAccountOrderByWithRelationInput = {
   userId?: Prisma.SortOrder
   email?: Prisma.SortOrder
   displayName?: Prisma.SortOrderInput | Prisma.SortOrder
+  signatureHtml?: Prisma.SortOrderInput | Prisma.SortOrder
   username?: Prisma.SortOrderInput | Prisma.SortOrder
   imapHost?: Prisma.SortOrder
   imapPort?: Prisma.SortOrder
@@ -330,6 +339,7 @@ export type MailAccountWhereUniqueInput = Prisma.AtLeast<{
   userId?: Prisma.UuidFilter<"MailAccount"> | string
   email?: Prisma.StringFilter<"MailAccount"> | string
   displayName?: Prisma.StringNullableFilter<"MailAccount"> | string | null
+  signatureHtml?: Prisma.StringNullableFilter<"MailAccount"> | string | null
   username?: Prisma.StringNullableFilter<"MailAccount"> | string | null
   imapHost?: Prisma.StringFilter<"MailAccount"> | string
   imapPort?: Prisma.IntFilter<"MailAccount"> | number
@@ -348,6 +358,7 @@ export type MailAccountOrderByWithAggregationInput = {
   userId?: Prisma.SortOrder
   email?: Prisma.SortOrder
   displayName?: Prisma.SortOrderInput | Prisma.SortOrder
+  signatureHtml?: Prisma.SortOrderInput | Prisma.SortOrder
   username?: Prisma.SortOrderInput | Prisma.SortOrder
   imapHost?: Prisma.SortOrder
   imapPort?: Prisma.SortOrder
@@ -374,6 +385,7 @@ export type MailAccountScalarWhereWithAggregatesInput = {
   userId?: Prisma.UuidWithAggregatesFilter<"MailAccount"> | string
   email?: Prisma.StringWithAggregatesFilter<"MailAccount"> | string
   displayName?: Prisma.StringNullableWithAggregatesFilter<"MailAccount"> | string | null
+  signatureHtml?: Prisma.StringNullableWithAggregatesFilter<"MailAccount"> | string | null
   username?: Prisma.StringNullableWithAggregatesFilter<"MailAccount"> | string | null
   imapHost?: Prisma.StringWithAggregatesFilter<"MailAccount"> | string
   imapPort?: Prisma.IntWithAggregatesFilter<"MailAccount"> | number
@@ -392,6 +404,7 @@ export type MailAccountCreateInput = {
   userId: string
   email: string
   displayName?: string | null
+  signatureHtml?: string | null
   username?: string | null
   imapHost: string
   imapPort: number
@@ -410,6 +423,7 @@ export type MailAccountUncheckedCreateInput = {
   userId: string
   email: string
   displayName?: string | null
+  signatureHtml?: string | null
   username?: string | null
   imapHost: string
   imapPort: number
@@ -428,6 +442,7 @@ export type MailAccountUpdateInput = {
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.StringFieldUpdateOperationsInput | string
   displayName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  signatureHtml?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   username?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   imapHost?: Prisma.StringFieldUpdateOperationsInput | string
   imapPort?: Prisma.IntFieldUpdateOperationsInput | number
@@ -446,6 +461,7 @@ export type MailAccountUncheckedUpdateInput = {
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.StringFieldUpdateOperationsInput | string
   displayName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  signatureHtml?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   username?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   imapHost?: Prisma.StringFieldUpdateOperationsInput | string
   imapPort?: Prisma.IntFieldUpdateOperationsInput | number
@@ -464,6 +480,7 @@ export type MailAccountCreateManyInput = {
   userId: string
   email: string
   displayName?: string | null
+  signatureHtml?: string | null
   username?: string | null
   imapHost: string
   imapPort: number
@@ -482,6 +499,7 @@ export type MailAccountUpdateManyMutationInput = {
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.StringFieldUpdateOperationsInput | string
   displayName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  signatureHtml?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   username?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   imapHost?: Prisma.StringFieldUpdateOperationsInput | string
   imapPort?: Prisma.IntFieldUpdateOperationsInput | number
@@ -500,6 +518,7 @@ export type MailAccountUncheckedUpdateManyInput = {
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   email?: Prisma.StringFieldUpdateOperationsInput | string
   displayName?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  signatureHtml?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   username?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   imapHost?: Prisma.StringFieldUpdateOperationsInput | string
   imapPort?: Prisma.IntFieldUpdateOperationsInput | number
@@ -523,6 +542,7 @@ export type MailAccountCountOrderByAggregateInput = {
   userId?: Prisma.SortOrder
   email?: Prisma.SortOrder
   displayName?: Prisma.SortOrder
+  signatureHtml?: Prisma.SortOrder
   username?: Prisma.SortOrder
   imapHost?: Prisma.SortOrder
   imapPort?: Prisma.SortOrder
@@ -546,6 +566,7 @@ export type MailAccountMaxOrderByAggregateInput = {
   userId?: Prisma.SortOrder
   email?: Prisma.SortOrder
   displayName?: Prisma.SortOrder
+  signatureHtml?: Prisma.SortOrder
   username?: Prisma.SortOrder
   imapHost?: Prisma.SortOrder
   imapPort?: Prisma.SortOrder
@@ -564,6 +585,7 @@ export type MailAccountMinOrderByAggregateInput = {
   userId?: Prisma.SortOrder
   email?: Prisma.SortOrder
   displayName?: Prisma.SortOrder
+  signatureHtml?: Prisma.SortOrder
   username?: Prisma.SortOrder
   imapHost?: Prisma.SortOrder
   imapPort?: Prisma.SortOrder
@@ -605,6 +627,7 @@ export type MailAccountSelect<ExtArgs extends runtime.Types.Extensions.InternalA
   userId?: boolean
   email?: boolean
   displayName?: boolean
+  signatureHtml?: boolean
   username?: boolean
   imapHost?: boolean
   imapPort?: boolean
@@ -623,6 +646,7 @@ export type MailAccountSelectCreateManyAndReturn<ExtArgs extends runtime.Types.E
   userId?: boolean
   email?: boolean
   displayName?: boolean
+  signatureHtml?: boolean
   username?: boolean
   imapHost?: boolean
   imapPort?: boolean
@@ -641,6 +665,7 @@ export type MailAccountSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.E
   userId?: boolean
   email?: boolean
   displayName?: boolean
+  signatureHtml?: boolean
   username?: boolean
   imapHost?: boolean
   imapPort?: boolean
@@ -659,6 +684,7 @@ export type MailAccountSelectScalar = {
   userId?: boolean
   email?: boolean
   displayName?: boolean
+  signatureHtml?: boolean
   username?: boolean
   imapHost?: boolean
   imapPort?: boolean
@@ -671,7 +697,7 @@ export type MailAccountSelectScalar = {
   updatedAt?: boolean
 }
 
-export type MailAccountOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "userId" | "email" | "displayName" | "username" | "imapHost" | "imapPort" | "imapSecurity" | "smtpHost" | "smtpPort" | "smtpSecurity" | "passwordCiphertext" | "createdAt" | "updatedAt", ExtArgs["result"]["mailAccount"]>
+export type MailAccountOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "organizationId" | "userId" | "email" | "displayName" | "signatureHtml" | "username" | "imapHost" | "imapPort" | "imapSecurity" | "smtpHost" | "smtpPort" | "smtpSecurity" | "passwordCiphertext" | "createdAt" | "updatedAt", ExtArgs["result"]["mailAccount"]>
 
 export type $MailAccountPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "MailAccount"
@@ -685,6 +711,10 @@ export type $MailAccountPayload<ExtArgs extends runtime.Types.Extensions.Interna
     userId: string
     email: string
     displayName: string | null
+    /**
+     * Podpis pod wiadomościami (HTML z edytora, bez obrazów).
+     */
+    signatureHtml: string | null
     username: string | null
     imapHost: string
     imapPort: number
@@ -1126,6 +1156,7 @@ export interface MailAccountFieldRefs {
   readonly userId: Prisma.FieldRef<"MailAccount", 'String'>
   readonly email: Prisma.FieldRef<"MailAccount", 'String'>
   readonly displayName: Prisma.FieldRef<"MailAccount", 'String'>
+  readonly signatureHtml: Prisma.FieldRef<"MailAccount", 'String'>
   readonly username: Prisma.FieldRef<"MailAccount", 'String'>
   readonly imapHost: Prisma.FieldRef<"MailAccount", 'String'>
   readonly imapPort: Prisma.FieldRef<"MailAccount", 'Int'>

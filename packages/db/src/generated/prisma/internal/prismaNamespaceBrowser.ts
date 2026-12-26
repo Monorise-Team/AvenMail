@@ -94,6 +94,7 @@ export const MailAccountScalarFieldEnum = {
   userId: 'userId',
   email: 'email',
   displayName: 'displayName',
+  signatureHtml: 'signatureHtml',
   username: 'username',
   imapHost: 'imapHost',
   imapPort: 'imapPort',

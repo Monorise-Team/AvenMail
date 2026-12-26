@@ -1,5 +1,5 @@
 import "server-only";
-import type { MailAccount, MailAccountInput } from "@aven/contracts";
+import type { MailAccount, MailAccountInput, MailAccountUpdate } from "@aven/contracts";
 import { isActorRemoved, uuidv7, withUser, type Actor, type MailAccountModel as MailAccountRow } from "@aven/db";
 import { MailError, verifyMailbox, type HostPolicy, type MailboxConfig } from "@aven/mail-engine";
 import { ApiFailure } from "./api";
@@ -25,7 +25,10 @@ function assertMailboxId(mailboxId: string): void {
   if (!UUID.test(mailboxId)) throw new ApiFailure(404, "NOT_FOUND", "Nie ma takiej skrzynki");
 }
 
-export function toAccount(row: Omit<MailAccountRow, "passwordCiphertext">): MailAccount {
+type Row = Omit<MailAccountRow, "passwordCiphertext">;
+
+/** Ustawienia skrzynki, które może zobaczyć także operator w trybie wsparcia: bez podpisu osoby. */
+export function toMailboxSettings(row: Row): Omit<MailAccount, "signature"> {
   return {
     id: row.id,
     email: row.email,
@@ -36,6 +39,8 @@ export function toAccount(row: Omit<MailAccountRow, "passwordCiphertext">): Mail
     createdAt: row.createdAt.toISOString(),
   };
 }
+
+const toAccount = (row: Row): MailAccount => ({ ...toMailboxSettings(row), signature: row.signatureHtml });
 
 /** Skrzynki osoby. RLS w bazie i tak nie pokaże cudzych (ADR-0037). */
 export async function listAccounts(actor: Actor): Promise<MailAccount[]> {
@@ -90,6 +95,27 @@ export async function createAccount(actor: Actor, input: MailAccountInput): Prom
   return toAccount(row);
 }
 
+/** Zmienia nazwę nadawcy i podpis; hasło i serwery zostają, więc nie łączymy się z serwerem poczty. */
+export async function updateAccount(
+  actor: Actor,
+  mailboxId: string,
+  { displayName, signature }: MailAccountUpdate,
+): Promise<MailAccount> {
+  assertMailboxId(mailboxId);
+  const [row] = await withUser(getDb(), actor, (tx) =>
+    tx.mailAccount.updateManyAndReturn({
+      where: { id: mailboxId },
+      data: {
+        ...(displayName !== undefined && { displayName: displayName || null }),
+        ...(signature !== undefined && { signatureHtml: signature || null }),
+      },
+      omit: { passwordCiphertext: true },
+    }),
+  );
+  if (!row) throw new ApiFailure(404, "NOT_FOUND", "Nie ma takiej skrzynki");
+  return toAccount(row);
+}
+
 export async function deleteAccount(actor: Actor, mailboxId: string): Promise<void> {
   assertMailboxId(mailboxId);
   const deleted = await withUser(getDb(), actor, (tx) => tx.mailAccount.deleteMany({ where: { id: mailboxId } }));
@@ -101,7 +127,7 @@ export async function mailboxConfig(actor: Actor, mailboxId: string): Promise<Ma
   assertMailboxId(mailboxId);
   const row = await withUser(getDb(), actor, (tx) => tx.mailAccount.findFirst({ where: { id: mailboxId } }));
   if (!row) throw new ApiFailure(404, "NOT_FOUND", "Nie ma takiej skrzynki");
-  const account = toAccount(row);
+  const account = toMailboxSettings(row);
   return {
     email: account.email,
     displayName: account.displayName,

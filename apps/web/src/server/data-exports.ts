@@ -53,6 +53,7 @@ export async function collectCompanyData(
     { key: "accountId", label: "Identyfikator konta", value: (row) => row.userId },
     { key: "email", label: "Adres e-mail", value: (row) => row.email },
     { key: "displayName", label: "Nazwa nadawcy", value: (row) => row.displayName },
+    { key: "signature", label: "Podpis (HTML)", value: (row) => row.signatureHtml },
     { key: "username", label: "Login do serwera", value: (row) => row.username },
     { key: "imapHost", label: "Serwer IMAP", value: (row) => row.imapHost },
     { key: "imapPort", label: "Port IMAP", value: (row) => row.imapPort },

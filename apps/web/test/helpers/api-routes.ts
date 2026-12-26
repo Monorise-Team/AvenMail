@@ -57,6 +57,7 @@ export const ROUTE_HANDLERS: Readonly<Record<string, AnyNextRouteHandler>> = {
   "GET /api/v1/accounts": adapt(accounts.GET),
   "POST /api/v1/accounts": adapt(accounts.POST),
   "POST /api/v1/accounts/test": adapt(accountsTest.POST),
+  "PATCH /api/v1/accounts/{id}": adapt(accountById.PATCH),
   "DELETE /api/v1/accounts/{id}": adapt(accountById.DELETE),
   "GET /api/v1/accounts/{id}/contacts": adapt(accountContacts.GET),
   "GET /api/v1/accounts/{id}/folders": adapt(accountFolders.GET),
