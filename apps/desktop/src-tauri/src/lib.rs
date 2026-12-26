@@ -3,7 +3,8 @@
 //!
 //! Logowanie kontem Monorise (ADR-0022, RFC 8252): aplikacja otwiera ekran logowania MonoriseCore
 //! w przeglądarce systemowej, a przeglądarka wraca na `http://127.0.0.1:<port>/oauth/callback`, gdzie
-//! aplikacja nasłuchuje tylko na czas jednego logowania. Tokeny trzyma w systemowym sejfie.
+//! aplikacja nasłuchuje tylko na czas jednego logowania. W systemowym sejfie trzyma token odświeżania,
+//! a krótkie tokeny dostępu tylko w pamięci okna.
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -32,9 +33,10 @@ fn oauth_listen(pending: tauri::State<'_, PendingSignIn>) -> Result<u16, String>
     Ok(port)
 }
 
-/// Czeka na powrót z Core (najwyżej 5 minut) i zwraca ścieżkę z parametrami: kod, stan i wystawcę.
+/// Czeka na powrót z Core i zwraca ścieżkę z parametrami (kod, stan i wystawcę) albo nic, gdy przez 5 minut
+/// nikt nie dokończył logowania.
 #[tauri::command]
-async fn oauth_wait(pending: tauri::State<'_, PendingSignIn>) -> Result<String, String> {
+async fn oauth_wait(pending: tauri::State<'_, PendingSignIn>) -> Result<Option<String>, String> {
     let listener = pending
         .0
         .lock()
@@ -46,19 +48,19 @@ async fn oauth_wait(pending: tauri::State<'_, PendingSignIn>) -> Result<String, 
         .map_err(|e| e.to_string())?
 }
 
-fn wait_for_callback(listener: TcpListener, timeout: Duration) -> Result<String, String> {
+fn wait_for_callback(listener: TcpListener, timeout: Duration) -> Result<Option<String>, String> {
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let deadline = Instant::now() + timeout;
     loop {
         match listener.accept() {
             Ok((stream, _)) => {
                 if let Some(target) = answer(stream) {
-                    return Ok(target);
+                    return Ok(Some(target));
                 }
             }
             Err(e) if e.kind() == ErrorKind::WouldBlock => {
                 if Instant::now() >= deadline {
-                    return Err("Logowanie trwało zbyt długo. Spróbuj jeszcze raz.".to_string());
+                    return Ok(None);
                 }
                 std::thread::sleep(Duration::from_millis(100));
             }
@@ -109,7 +111,7 @@ fn keychain_entry() -> Result<keyring::Entry, String> {
     keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT).map_err(|e| e.to_string())
 }
 
-/// Tokeny z Core zapisane w systemowym sejfie (JSON) albo nic.
+/// Token odświeżania z Core zapisany w systemowym sejfie albo nic.
 #[tauri::command]
 fn tokens_get() -> Result<Option<String>, String> {
     match keychain_entry()?.get_password() {
@@ -179,12 +181,12 @@ mod tests {
         });
         let target = wait_for_callback(listener, Duration::from_secs(10)).unwrap();
         browser.join().unwrap();
-        assert_eq!(target, "/oauth/callback?code=k&state=s");
+        assert_eq!(target.as_deref(), Some("/oauth/callback?code=k&state=s"));
     }
 
     #[test]
     fn konczy_czekanie_po_czasie() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        assert!(wait_for_callback(listener, Duration::from_millis(200)).is_err());
+        assert_eq!(wait_for_callback(listener, Duration::from_millis(200)), Ok(None));
     }
 }

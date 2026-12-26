@@ -74,6 +74,13 @@ AvenMail jest klientem poczty Monorise (ADR-0095) działającym w przeglądarce,
 - **„Ustawienia” (`SettingsView.tsx`, `g o`):** widok wybiera fragment adresu (`lib/views.ts`). „Wygląd” to `#ustawienia/wyglad` (`g w`), a „Skrzynki” to `#ustawienia/skrzynki`: lista skrzynek osoby, dodawanie i odłączanie z uprawnieniem `avenmail.mailboxes.manage`. Nowe ustawienie dodawaj jako sekcję tutaj, a sekcje całej firmy na końcu i tylko z uprawnieniem.
 - Skróty poczty (`j`, `k`, `#` i inne) w „Ustawieniach” nie działają, żeby nie zmienić niewidocznej wiadomości.
 
+## Aplikacja na komputer (`apps/desktop`)
+
+- **Sesja (`src/session.ts`):** `createAppSession` i `createAppSignIn` z `@monorise-team/auth/app`, te same co na telefonie. Ekran logowania Core otwiera się w przeglądarce systemowej i wraca na `http://127.0.0.1:<port>/oauth/callback`, gdzie powłoka Tauri czeka najwyżej 5 minut. Logowanie zawsze pokazuje wybór konta (ADR-0116), bo przeglądarka pamięta poprzednią osobę.
+- **Tokeny:** osobne dla API AvenMail i Core API, tylko w pamięci okna. W systemowym sejfie leży sam token odświeżania.
+- **Profil (`src/client.ts`):** osoba i firma z `GET /core/v1/me` w Core API, a możliwości z `GET /api/v1/me/capabilities`. Trasa `GET /api/v1/me` odpowiada aplikacjom 403, więc `client.session.me` jest tu podmienione.
+- **Uprawnienia okna (`src-tauri/capabilities/default.json`):** zapytania przez Tauri mogą iść tylko do serwera logowania Core i pod `/core/v1/me`. Nowe zapytanie do Core API wymaga dopisania adresu tutaj, a bez niego okno go nie wyśle.
+
 ## Polecenia robocze
 
 ```bash

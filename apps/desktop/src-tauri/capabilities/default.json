@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Główne okno AvenMail: podstawowe uprawnienia okna, a do logowania otwieranie ekranu logowania MonoriseCore w przeglądarce systemowej i zapytania do Core. Bez dostępu do plików i powłoki.",
+  "description": "Główne okno AvenMail: podstawowe uprawnienia okna, a do logowania otwieranie ekranu logowania MonoriseCore w przeglądarce systemowej, zapytania do niego i odczyt profilu osoby z Core API. Bez dostępu do plików i powłoki.",
   "windows": ["main"],
   "permissions": [
     "core:default",
@@ -11,7 +11,12 @@
     },
     {
       "identifier": "http:default",
-      "allow": [{ "url": "http://localhost:3100/*" }, { "url": "https://auth.monorise.studio/*" }]
+      "allow": [
+        { "url": "http://localhost:3100/*" },
+        { "url": "https://auth.monorise.studio/*" },
+        { "url": "http://localhost:3200/core/v1/me" },
+        { "url": "https://api.monorise.studio/core/v1/me" }
+      ]
     }
   ]
 }

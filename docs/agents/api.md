@@ -29,7 +29,7 @@ Każda chroniona trasa poza `GET /api/v1/me` i `GET /api/v1/me/capabilities` wym
 | ----------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /api/v1/health`          | Publiczna                   | Zwraca `{ status: "ok", version }` bez odpytywania bazy, skrzynek i MonoriseCore.                                                                                                                          |
 | `GET /api/v1/me`              | Sesja BFF (`sessionCookie`) | Pobiera profil osoby i firmy z Core (`GET /core/v1/me`) oraz `capabilities` (`hasProductAccess`, `readMail`, `sendMail`, `manageMailboxes`). Wywołania z tokenem `Bearer` dostają `403 PERMISSION_DENIED`. |
-| `GET /api/v1/me/capabilities` | `user`                      | Te same `capabilities` dla aplikacji na telefon, która profil osoby i firmy czyta bezpośrednio z Core API. Osoba bez produktu dostaje `hasProductAccess: false`.                                           |
+| `GET /api/v1/me/capabilities` | `user`                      | Te same `capabilities` dla aplikacji na komputer i telefon, które profil osoby i firmy czytają bezpośrednio z Core API. Osoba bez produktu dostaje `hasProductAccess: false`.                              |
 
 `GET /api/v1/me` zwraca też:
 
@@ -75,16 +75,17 @@ Trasy logowania BFF (poza `/api/v1`, bez koperty JSON): `GET /api/auth/sign-in`,
 ## Kontrakty i klient
 
 - `packages/contracts`: wspólne schematy Zod, `ERROR_CODES`, `ApiErrorResponse`, `apiSuccessSchema`, `apiErrorSchema`, `Health`, `Capabilities`, `Me`, schematy skrzynek i wiadomości, dostawcy poczty (`MAIL_PROVIDERS`) oraz `permissions.ts` (`AVENMAIL_PERMISSIONS`, `AVENMAIL_PERMISSION_MANIFEST`, `AVENMAIL_ROLE_TEMPLATES`).
-- `packages/client`: `createClient({ baseUrl, getToken, mobileVersion, fetch })` z `health()` i modułami `session`, `support`, `accounts` i `mail`, helper `createAppSession` do pojedynczego odświeżania tokenu w aplikacji na komputer, `ApiError` oraz `@aven/client/display` (teksty, daty, szkice odpowiedzi i strona wiadomości wspólne dla przeglądarki, komputera i telefonu).
+- `packages/client`: `createClient({ baseUrl, getToken, mobileVersion, fetch })` z `health()` i modułami `session`, `support`, `accounts` i `mail`, `profileFromCore` (profil z odpowiedzi Core, wspólny dla serwera i aplikacji na komputer), `ApiError` oraz `@aven/client/display` (teksty, daty, szkice odpowiedzi i strona wiadomości wspólne dla przeglądarki, komputera i telefonu).
 
 ## Zestawy testów
 
 Testy bez bazy danych i bez serwera poczty (działają z atrapą `createFakeCore` z `@monorise-team/testing`, bez gniazd TCP):
 
 - `packages/contracts/test/contracts.test.ts`: manifest uprawnień, gotowe role, schematy kopert, skrzynek i wiadomości.
-- `packages/client/test/client.test.ts`: klient HTTP, nagłówki, ciasteczka, `createAppSession` i mapowanie `ApiError`.
+- `packages/client/test/client.test.ts`: klient HTTP, nagłówki, ciasteczka i mapowanie `ApiError`.
+- `apps/desktop/test/desktop.test.ts`: logowanie, profil z Core, ponowne uruchomienie, wylogowanie i brak internetu w aplikacji na komputer, ze sztuczną powłoką Tauri.
 - `packages/mail-engine/test/hosts.test.ts`: ochrona przed SSRF (`resolveMailHost`).
-- `packages/mail-ui/test/access.test.ts`, `html.test.ts`, `support.test.tsx`: reguły dostępu w interfejsie, bezpieczny dokument HTML i ekran trybu wsparcia.
+- `packages/mail-ui/test/access.test.ts`, `html.test.ts`, `support.test.tsx`, `sidebar.test.tsx`, `sign-in.test.tsx`: reguły dostępu w interfejsie, bezpieczny dokument HTML, ekran trybu wsparcia, pasek boczny z „Ustawieniami” i logowanie na komputerze.
 - `apps/web/test/contract.test.ts`: kontrakt produktu Monorise (`defineProductContractTests` dla wszystkich tras `/api/v1/*`, spójność OpenAPI 3.1).
 - `apps/web/test/api.test.ts`: `/health`, `/me`, `/me/capabilities`, blokada za starej aplikacji na telefon, błędy Core, PKCE `/api/auth/sign-in`, ochrona CSRF, blokada `PRODUCT_ACCESS_REQUIRED` i `PERMISSION_DENIED` oraz odświeżanie po `authz_rev`.
 - `apps/web/test/permissions.test.ts`: role (`Użytkownik AvenMail`, `Administrator AvenMail`, `Owner`), brak produktu (`403 PRODUCT_ACCESS_REQUIRED`), pamięć podręczna, `authz_rev` i fail-closed `503`.

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ApiError, createClient } from "../src/index.js";
 
 function fakeFetch(status: number, body: unknown, seen: { url?: string; init?: RequestInit } = {}) {
@@ -60,6 +60,13 @@ describe("klient API", () => {
     const error = await client.accounts.list().catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({ code: "MAIL_AUTH_FAILED", status: 422 });
+  });
+
+  it("nieudane odświeżenie tokenu w aplikacji to brak połączenia, bez wysyłania żądania", async () => {
+    const send = vi.fn<typeof fetch>();
+    const client = createClient({ getToken: () => Promise.reject(new Error("offline")), fetch: send });
+    await expect(client.accounts.list()).rejects.toMatchObject({ name: "ApiError", status: 0 });
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("zwraca INTERNAL_ERROR przy błędzie sieci lub nie-JSON z serwera", async () => {

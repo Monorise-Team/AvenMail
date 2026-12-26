@@ -54,11 +54,12 @@ export function createClient({ baseUrl = "", getToken, mobileVersion, fetch: fet
   async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
     const headers: Record<string, string> = { Accept: "application/json" };
     if (body !== undefined) headers["Content-Type"] = "application/json";
-    const token = getToken ? await getToken() : null;
-    if (token) headers.Authorization = `Bearer ${token}`;
     if (mobileVersion) headers[CLIENT_VERSION_HEADER] = `${MOBILE_CLIENT_ID}/${mobileVersion}`;
     let response: Response;
     try {
+      // Aplikacja mogła właśnie odświeżać token, a nieudane odświeżenie to dla osoby też brak połączenia
+      const token = getToken ? await getToken() : null;
+      if (token) headers.Authorization = `Bearer ${token}`;
       response = await fetchImpl(`${baseUrl}${API_PREFIX}${path}`, {
         method,
         headers,
@@ -86,8 +87,9 @@ export function createClient({ baseUrl = "", getToken, mobileVersion, fetch: fet
     /** Stan serwera; za stara aplikacja na telefon dostaje tu `CLIENT_VERSION_UNSUPPORTED` jeszcze przed logowaniem. */
     health: () => request<Health>("GET", "/health"),
     session: {
+      /** Profil w przeglądarce; aplikacje z tokenem dostają tu 403. */
       me: () => request<Me>("GET", "/me"),
-      /** Możliwości osoby dla aplikacji na telefon; profil osoby i firmy telefon czyta z Core API. */
+      /** Możliwości osoby dla aplikacji na komputer i telefon; profil osoby i firmy czytają one z Core API. */
       capabilities: () => request<Capabilities>("GET", "/me/capabilities"),
       /**
        * Wylogowanie w przeglądarce (BFF): serwer kończy sesję i unieważnia token w Core. Odpowiedź to
@@ -142,11 +144,4 @@ export type {
   SupportMailbox,
 } from "@aven/contracts";
 
-export {
-  createAppSession,
-  SessionExpiredError,
-  type AppSession,
-  type AppTokens,
-  type SignInProvider,
-  type TokenStore,
-} from "./session.js";
+export { profileFromCore, type CoreProfile } from "./profile.js";
