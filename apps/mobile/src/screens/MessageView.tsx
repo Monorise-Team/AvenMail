@@ -1,6 +1,5 @@
-import { ApiError, type Attachment, type Message } from "@aven/client";
+import type { Message } from "@aven/client";
 import {
-  attachmentName,
   canSendMail,
   displayName,
   draftFromMessage,
@@ -8,7 +7,7 @@ import {
   folderLabel,
   formatAddresses,
   forwardDraft,
-  listedAttachments,
+  messageFiles,
   readerDate,
   replyDraft,
   splitLinks,
@@ -37,15 +36,13 @@ import Reply from "lucide-react-native/icons/reply";
 import ReplyAll from "lucide-react-native/icons/reply-all";
 import Star from "lucide-react-native/icons/star";
 import Trash2 from "lucide-react-native/icons/trash-2";
-import { useMutation } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Linking, ScrollView, StyleSheet, View } from "react-native";
 import { describeError } from "../api";
 import { useAppState } from "../app-state";
-import { openAttachment } from "../files";
 import type { MessageRef, RootStackParams } from "../navigation";
 import { ActionBar, type Action } from "../parts/ActionBar";
-import { AttachmentChip, AttachmentRow } from "../parts/AttachmentChip";
+import { Attachments } from "../parts/Attachments";
 import { FolderIcon } from "../parts/FolderIcon";
 import { HtmlMessage } from "../parts/HtmlMessage";
 import { ListBanner, ListSkeleton } from "../parts/ListStatus";
@@ -93,37 +90,6 @@ function MessageHead({ message }: { message: Message }) {
   );
 }
 
-/** Załączniki; dotknięcie pobiera plik i pokazuje go w podglądzie telefonu. */
-function Attachments({ message, messageRef }: { message: Message; messageRef: MessageRef }) {
-  const { mutate, isPending, variables } = useMutation({
-    mutationFn: (attachment: Attachment) => openAttachment(messageRef, attachment),
-    onSuccess: (result) => {
-      if (result === "no-app") Alert.alert("Nie ma czym otworzyć pliku", "Zainstaluj aplikację, która go obsługuje.");
-    },
-    onError: (error) =>
-      Alert.alert(
-        "Nie udało się otworzyć załącznika",
-        error instanceof ApiError ? describeError(error) : "Sprawdź, czy w telefonie jest wolne miejsce.",
-      ),
-  });
-  const attachments = listedAttachments(message);
-  if (attachments.length === 0) return null;
-  return (
-    <AttachmentRow inset={8}>
-      {attachments.map((attachment) => (
-        <AttachmentChip
-          key={attachment.id}
-          name={attachmentName(attachment)}
-          size={attachment.size}
-          busy={isPending && variables.id === attachment.id}
-          disabled={isPending}
-          onOpen={() => mutate(attachment)}
-        />
-      ))}
-    </AttachmentRow>
-  );
-}
-
 function TextMessage({ text }: { text: string }) {
   const { colors } = useMobileTheme();
   return (
@@ -155,6 +121,7 @@ interface MessageContentProps {
 }
 
 function MessageContent({ message, messageRef, originalColors, onWriteTo }: MessageContentProps) {
+  const files = useMemo(() => messageFiles(message, messageRef.folder), [message, messageRef.folder]);
   if (message.html) {
     // Strona z treścią przewija się sama, więc długi temat i lista odbiorców nie mogą zabrać jej całego ekranu
     return (
@@ -163,7 +130,7 @@ function MessageContent({ message, messageRef, originalColors, onWriteTo }: Mess
           <MessageHead message={message} />
         </ScrollView>
         <HtmlMessage html={message.html} originalColors={originalColors} onWriteTo={onWriteTo} />
-        <Attachments message={message} messageRef={messageRef} />
+        <Attachments accountId={messageRef.accountId} files={files} inset={16} />
       </>
     );
   }
@@ -179,7 +146,7 @@ function MessageContent({ message, messageRef, originalColors, onWriteTo }: Mess
           </AppText>
         )}
       </ScrollView>
-      <Attachments message={message} messageRef={messageRef} />
+      <Attachments accountId={messageRef.accountId} files={files} inset={16} />
     </>
   );
 }

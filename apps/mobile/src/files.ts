@@ -1,5 +1,4 @@
-import type { Attachment } from "@aven/client";
-import { attachmentName, formatSize, type DraftAttachment } from "@aven/client/display";
+import { formatSize, previewType, type DraftAttachment, type MailFile } from "@aven/client/display";
 import { MAX_ATTACHMENTS_BYTES } from "@aven/contracts";
 import { getDocumentAsync } from "expo-document-picker";
 import { Directory, File, Paths } from "expo-file-system";
@@ -11,8 +10,6 @@ import {
   type ImagePickerAsset,
   type ImagePickerOptions,
 } from "expo-image-picker";
-import { client } from "./api";
-import type { MessageRef } from "./navigation";
 
 /*
  * Pliki z poczty na telefonie (ADR-0124). Na dysku leży tylko kopia otwartego załącznika, bo systemowy podgląd czyta
@@ -49,20 +46,30 @@ const UNSAFE_CHARACTERS = /[\p{Cc}\p{Cf}/\\:*?"<>|#%]/gu;
 /** Nazwa kopii na dysku; z długiej zostaje koniec, bo ma rozszerzenie, po którym telefon dobiera podgląd. */
 const fileName = (name: string): string => [...name.replace(UNSAFE_CHARACTERS, "_")].slice(-80).join("");
 
-/** Pobiera załącznik i pokazuje go w podglądzie telefonu (iPhone) albo w wybranej aplikacji (Android). */
-export async function openAttachment(ref: MessageRef, attachment: Attachment): Promise<"opened" | "no-app"> {
-  const content = await client.mail.attachment(ref.accountId, ref.folder, ref.uid, attachment.id);
+/** Pokazuje plik w podglądzie telefonu (iPhone) albo w wybranej aplikacji (Android). */
+export async function openFile({ name, contentType }: MailFile, content: ArrayBuffer): Promise<"opened" | "no-app"> {
   removeFolder(OPENED);
   const folder = new Directory(Paths.cache, OPENED);
   folder.create();
-  const file = new File(folder, fileName(attachmentName(attachment)));
+  const file = new File(folder, fileName(name));
   file.create();
   file.write(new Uint8Array(content));
   // Rozszerzenie jest pewniejsze niż typ od nadawcy, bo wiele programów wysyła PDF jako `application/octet-stream`
-  const options = { mimeType: file.type || attachment.contentType };
+  const options = { mimeType: file.type || contentType || "application/octet-stream" };
   if (!(await file.canPreview(options))) return "no-app";
   await file.preview(options);
   return "opened";
+}
+
+/** Zdjęcie jako adres `data:`, bo miniatura nie może zostawiać kopii na dysku telefonu. */
+export function pictureUri(file: MailFile, content: ArrayBuffer): string {
+  let binary = "";
+  // Po kawałku, bo `fromCharCode` nie przyjmie naraz milionów znaków. `apply` jest w Hermes 10 razy szybsze niż `...`
+  for (let start = 0; start < content.byteLength; start += 8192) {
+    const part = new Uint8Array(content, start, Math.min(8192, content.byteLength - start));
+    binary += String.fromCharCode.apply(null, part as unknown as number[]);
+  }
+  return `data:${previewType(file)};base64,${btoa(binary)}`;
 }
 
 /** Nowe pliki do wiadomości i te, których nie da się wysłać, bo same przekraczają limit. */
