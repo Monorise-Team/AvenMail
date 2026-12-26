@@ -464,6 +464,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
       <>
         <MessageList
           folderName={folderName}
+          folderRole={currentFolder?.role ?? null}
           allowRead={allowRead}
           activeSearch={activeSearch}
           searchInput={searchInput}

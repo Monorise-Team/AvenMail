@@ -1,22 +1,23 @@
 "use client";
 
 import {
-  displayName,
   errorMessage,
   listDate,
+  listPerson,
   SEARCH_EMPTY_DESCRIPTION,
   SEARCH_EMPTY_TITLE,
   SEARCH_MAX_LENGTH,
   searchCountLabel,
   searchPlaceholder,
 } from "@aven/client/display";
-import type { MessageSummary } from "@aven/contracts";
+import type { FolderRole, MessageSummary } from "@aven/contracts";
 import { Button, Card, CardHeader, cn, EmptyState, ListItem, SearchField, Skeleton, Avatar } from "@monorise-team/ui";
 import { Inbox, RefreshCw, SearchX, ShieldAlert } from "lucide-react";
 import type { RefObject } from "react";
 
 export interface MessageListProps {
   folderName: string;
+  folderRole: FolderRole | null;
   allowRead: boolean;
   activeSearch: string | null;
   searchInput: string;
@@ -41,6 +42,7 @@ export interface MessageListProps {
 /** Lista wiadomości folderu albo wyników wyszukiwania w jednej karcie. */
 export function MessageList({
   folderName,
+  folderRole,
   allowRead,
   activeSearch,
   searchInput,
@@ -141,20 +143,23 @@ export function MessageList({
           )
         ) : (
           <>
-            {messages.map((item) => (
-              <div role="listitem" key={item.uid}>
-                <ListItem
-                  leading={<Avatar name={displayName(item.from)} seed={item.from?.address ?? "?"} />}
-                  title={displayName(item.from)}
-                  meta={listDate(item.date)}
-                  subtitle={item.subject || "(bez tematu)"}
-                  preview={item.preview}
-                  unread={!item.seen}
-                  selected={selectedUid === item.uid}
-                  onClick={() => onSelect(item.uid)}
-                />
-              </div>
-            ))}
+            {messages.map((item) => {
+              const person = listPerson(item, folderRole);
+              return (
+                <div role="listitem" key={item.uid}>
+                  <ListItem
+                    leading={<Avatar name={person.name} seed={person.address} />}
+                    title={person.title}
+                    meta={listDate(item.date)}
+                    subtitle={item.subject || "(bez tematu)"}
+                    preview={item.preview}
+                    unread={!item.seen}
+                    selected={selectedUid === item.uid}
+                    onClick={() => onSelect(item.uid)}
+                  />
+                </div>
+              );
+            })}
             {hasNextPage ? (
               <Button variant="ghost" className="mx-auto my-2" onClick={onLoadMore} disabled={isFetchingNextPage}>
                 {isFetchingNextPage ? "Ładowanie…" : "Pokaż starsze"}

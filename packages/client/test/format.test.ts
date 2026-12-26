@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   folderLabel,
+  formatAddresses,
   formatSize,
   listDate,
+  listPerson,
   parseAddresses,
   prefixSubject,
   quoteForReply,
@@ -11,6 +13,12 @@ import {
 
 describe("adresy i tematy", () => {
   it("czyta listę adresów z nazwami i wskazuje błędne", () => {
+    const withComma = [{ name: "Nowak, Anna", address: "anna@acme.com" }];
+    expect(formatAddresses(withComma)).toBe('"Nowak, Anna" <anna@acme.com>');
+    expect(parseAddresses(`${formatAddresses(withComma)}, marek@nowak.pl`).addresses).toEqual([
+      ...withComma,
+      { name: null, address: "marek@nowak.pl" },
+    ]);
     expect(parseAddresses("Anna Kowalska <anna@acme.com>, marek@nowak.pl; zly-adres")).toEqual({
       addresses: [
         { name: "Anna Kowalska", address: "anna@acme.com" },
@@ -46,6 +54,23 @@ describe("adresy i tematy", () => {
     expect(folderLabel({ name: "Junk", role: "junk" })).toBe("Spam");
     expect(folderLabel({ name: "Faktury", role: null })).toBe("Faktury");
     expect(formatSize(116_736)).toBe("114 KB");
+  });
+
+  it("w wysłanych i wersjach roboczych pokazuje odbiorców zamiast nadawcy", () => {
+    const message = {
+      from: { name: "Jan", address: "jan@acme.test" },
+      to: [
+        { name: "Anna", address: "anna@acme.test" },
+        { name: null, address: "ewa@acme.test" },
+      ],
+    };
+    expect(listPerson(message, "inbox")).toEqual({ title: "Jan", name: "Jan", address: "jan@acme.test" });
+    expect(listPerson(message, "sent")).toEqual({
+      title: "Do: Anna, ewa@acme.test",
+      name: "Anna",
+      address: "anna@acme.test",
+    });
+    expect(listPerson({ ...message, to: [] }, "drafts").title).toBe("(bez odbiorcy)");
   });
 
   it("opisuje serwer poczty w jednym wierszu", () => {
