@@ -1,8 +1,10 @@
-import type { Folder, MessageSummary } from "@aven/client";
+import type { Folder, MailAccount } from "@aven/client";
 import {
   groupList,
   listDate,
   listPerson,
+  mailboxNames,
+  rowSource,
   searchCountLabel,
   threadSenders,
   type ListGrouping,
@@ -28,7 +30,6 @@ import { useAppState } from "../app-state";
 import type { RootNavigation } from "../navigation";
 import { useFolder } from "../queries";
 import { isSelected } from "../selection";
-import { threadsForFolder } from "../threads";
 import type { ListSelection } from "../use-selection";
 import { ListBanner, ListSkeleton, LoadingMore } from "./ListStatus";
 import { RowAvatar } from "./RowAvatar";
@@ -36,13 +37,15 @@ import { RowAvatar } from "./RowAvatar";
 export interface MessageRowProps {
   thread: Thread;
   role: Folder["role"];
+  /** Nazwa skrzynki na wspólnej liście kilku skrzynek. */
+  mailbox?: { name: string; email: string };
   /** Podane w trakcie zaznaczania. */
   selected?: boolean;
   onPress: () => void;
   onLongPress?: () => void;
 }
 
-export function MessageRow({ thread, role, selected, onPress, onLongPress }: MessageRowProps) {
+export function MessageRow({ thread, role, mailbox, selected, onPress, onLongPress }: MessageRowProps) {
   const { colors } = useMobileTheme();
   const message = thread.latest;
   const count = thread.messages.length;
@@ -79,6 +82,16 @@ export function MessageRow({ thread, role, selected, onPress, onLongPress }: Mes
         >
           {message.subject || "(bez tematu)"}
         </AppText>
+        {mailbox ? (
+          <AppText
+            variant="muted"
+            numberOfLines={1}
+            accessibilityLabel={`Skrzynka ${mailbox.email}`}
+            style={styles.mailbox}
+          >
+            {mailbox.name}
+          </AppText>
+        ) : null}
         {hasFiles ? (
           <View accessible aria-label="Ma załączniki">
             <Paperclip size={16} color={colors.textMuted} />
@@ -109,9 +122,14 @@ interface MessageSection extends ThreadGroup {
 }
 
 export interface MessageListProps {
-  accountId: string;
+  /** Skrzynki na liście, w kolejności użytej w numerach wierszy (`rowNumber`). */
+  accountIds: readonly string[];
   folder: string;
-  messages: MessageSummary[] | null;
+  threads: Thread[] | null;
+  /** Skrzynki do wyświetlenia nazwy przy temacie na wspólnej liście. */
+  mailboxes?: readonly Pick<MailAccount, "id" | "email">[];
+  /** Skrzynki, których wiadomości nie udało się pobrać na wspólnej liście. */
+  failed?: readonly { accountId: string; error: string }[];
   error: unknown;
   isError: boolean;
   hasNextPage: boolean;
@@ -127,11 +145,13 @@ export interface MessageListProps {
   keyboardShouldPersistTaps?: "always" | "never" | "handled";
 }
 
-/** Lista wiadomości folderu albo wyników wyszukiwania z nagłówkami grup i doczytywaniem starszych stron. */
+/** Lista wiadomości folderu, wspólnej listy albo wyników wyszukiwania z nagłówkami grup i doczytywaniem starszych stron. */
 export function MessageList({
-  accountId,
+  accountIds,
   folder,
-  messages,
+  threads,
+  mailboxes,
+  failed,
   error,
   isError,
   hasNextPage,
@@ -149,24 +169,40 @@ export function MessageList({
   const { colors } = useMobileTheme();
   const { preferences } = useAppState();
   const navigation = useNavigation<RootNavigation>();
-  const role = useFolder(accountId, folder)?.role ?? null;
+  const singleFolder = useFolder(accountIds.length === 1 ? accountIds[0] : undefined, folder);
+  const role: Folder["role"] = accountIds.length > 1 ? "inbox" : (singleFolder?.role ?? null);
   const [refreshing, setRefreshing] = useState(false);
-  const rows = useMemo(
-    () => (messages === null ? [] : threadsForFolder(messages, preferences.groupThreads, role)),
-    [messages, preferences.groupThreads, role],
+  const names = useMemo(() => (mailboxes ? mailboxNames(mailboxes) : null), [mailboxes]);
+  const emails = useMemo(
+    () => (mailboxes ? new Map(mailboxes.map((item) => [item.id, item.email])) : null),
+    [mailboxes],
   );
   const activeGrouping = grouping ?? preferences.listGrouping;
   const sections = useMemo<MessageSection[]>(
-    () => groupList(rows, activeGrouping, role).map((group) => ({ ...group, data: [...group.threads] })),
-    [rows, activeGrouping, role],
+    () =>
+      threads === null
+        ? []
+        : groupList(threads, activeGrouping, role).map((group) => ({ ...group, data: [...group.threads] })),
+    [threads, activeGrouping, role],
   );
 
-  if (messages === null && !isError) return <ListSkeleton label="Wczytywanie wiadomości" />;
+  if (threads === null && !isError) return <ListSkeleton label="Wczytywanie wiadomości" />;
   return (
     <>
       {isError ? (
         <ListBanner tone="danger" title="Nie udało się pobrać wiadomości" message={describeError(error)} />
       ) : null}
+      {failed?.map(({ accountId, error: reason }) => {
+        const email = emails?.get(accountId) ?? accountId;
+        return (
+          <ListBanner
+            key={accountId}
+            tone="warning"
+            title={`Nie udało się pobrać wiadomości ze skrzynki ${email}`}
+            message={reason}
+          />
+        );
+      })}
       <SectionList
         sections={sections}
         keyExtractor={(thread) => String(thread.latest.uid)}
@@ -190,26 +226,35 @@ export function MessageList({
             </View>
           ) : null
         }
-        renderItem={({ item }) => (
-          <MessageRow
-            thread={item}
-            role={role}
-            selected={selection.active ? isSelected(selection.uids, item) : undefined}
-            onPress={() => {
-              if (selection.active) selection.toggle(item);
-              else navigation.navigate("Message", { accountId, folder, uid: item.latest.uid });
-            }}
-            onLongPress={() => {
-              // Działania stają na dole ekranu, więc klawiatura z wyszukiwania nie może ich zasłonić
-              Keyboard.dismiss();
-              selection.toggle(item);
-            }}
-          />
-        )}
+        renderItem={({ item }) => {
+          const source = rowSource(item.latest.uid);
+          const sourceAccountId = accountIds[source.mailbox];
+          const mailboxName = sourceAccountId ? names?.get(sourceAccountId) : undefined;
+          const mailboxEmail = sourceAccountId ? emails?.get(sourceAccountId) : undefined;
+          return (
+            <MessageRow
+              thread={item}
+              role={role}
+              mailbox={mailboxName && mailboxEmail ? { name: mailboxName, email: mailboxEmail } : undefined}
+              selected={selection.active ? isSelected(selection.uids, item) : undefined}
+              onPress={() => {
+                if (selection.active) selection.toggle(item);
+                else if (sourceAccountId) {
+                  navigation.navigate("Message", { accountId: sourceAccountId, folder, uid: source.uid });
+                }
+              }}
+              onLongPress={() => {
+                // Działania stają na dole ekranu, więc klawiatura z wyszukiwania nie może ich zasłonić
+                Keyboard.dismiss();
+                selection.toggle(item);
+              }}
+            />
+          );
+        }}
         ItemSeparatorComponent={Separator}
         ListHeaderComponent={header}
         ListEmptyComponent={
-          messages === null ? undefined : (
+          threads === null ? undefined : (
             <EmptyState icon={emptyIcon} title={emptyTitle} description={emptyDescription} />
           )
         }
@@ -241,6 +286,7 @@ const styles = StyleSheet.create({
   dot: { position: "absolute", top: -2, right: -2, width: 12, height: 12, borderRadius: 6, borderWidth: 2 },
   subjectRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   subject: { flex: 1 },
+  mailbox: { maxWidth: "40%", flexShrink: 1, fontSize: 11 },
   unread: { fontWeight: "600" },
   sectionHeader: {
     flexDirection: "row",

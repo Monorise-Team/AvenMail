@@ -15,6 +15,8 @@ export interface AppState {
   readonly folder: string;
   /** Otwiera skrzynkę od Odebranych; `null` wybiera pierwszą z listy. */
   readonly openAccount: (accountId: string | null) => void;
+  /** Otwiera wspólną listę Odebranych wszystkich skrzynek. */
+  readonly openAllMailboxes: () => void;
   readonly openFolder: (folder: string | ((open: string) => string)) => void;
   readonly appearance: MobileAppearance;
   readonly changeAppearance: (appearance: MobileAppearance) => void;

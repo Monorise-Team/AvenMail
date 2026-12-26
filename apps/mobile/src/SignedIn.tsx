@@ -112,14 +112,26 @@ function Mail({
     accountId: null,
     folder: INBOX,
   });
-  const openAccount = useCallback((accountId: string | null) => setSelection({ accountId, folder: INBOX }), []);
+  const openAccount = useCallback(
+    (accountId: string | null) => {
+      setSelection({ accountId, folder: INBOX });
+      onPreferencesChange({ allMailboxes: false });
+    },
+    [onPreferencesChange],
+  );
+  const openAllMailboxes = useCallback(() => {
+    setSelection((current) => ({ ...current, folder: INBOX }));
+    onPreferencesChange({ allMailboxes: true });
+  }, [onPreferencesChange]);
   const openFolder = useCallback<AppState["openFolder"]>(
-    (folder) =>
+    (folder) => {
+      if (typeof folder === "string") onPreferencesChange({ allMailboxes: false });
       setSelection((current) => ({
         ...current,
         folder: typeof folder === "function" ? folder(current.folder) : folder,
-      })),
-    [],
+      }));
+    },
+    [onPreferencesChange],
   );
 
   const capabilities = access.data;
@@ -132,6 +144,7 @@ function Mail({
             capabilities,
             ...selection,
             openAccount,
+            openAllMailboxes,
             openFolder,
             appearance,
             changeAppearance: onAppearanceChange,
@@ -146,6 +159,7 @@ function Mail({
       denial,
       selection,
       openAccount,
+      openAllMailboxes,
       openFolder,
       appearance,
       onAppearanceChange,

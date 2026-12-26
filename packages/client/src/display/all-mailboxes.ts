@@ -1,6 +1,7 @@
 /** „Wszystkie skrzynki”: Odebrane kilku skrzynek na jednej liście, od najnowszej wiadomości. */
 import type { BatchAction, MailAccount, MessagePage } from "@aven/contracts";
 import { changePages } from "./actions.js";
+import { errorMessage } from "./errors.js";
 import { groupThreads, type Thread } from "./threads.js";
 
 export const ALL_MAILBOXES_LABEL = "Wszystkie skrzynki";
@@ -69,6 +70,30 @@ export function nextMailboxesPage({ parts }: MailboxesPage): MailboxesPageParam 
   return left.length
     ? { page: left[0]!.page!.page + 1, accountIds: left.map(({ accountId }) => accountId) }
     : undefined;
+}
+
+/**
+ * Pobiera jedną stronę ze wszystkich skrzynek naraz. Błąd pojedynczej skrzynki trafia do jej części,
+ * a wyjątek leci dopiero wtedy, gdy nie odpowiedziała żadna.
+ */
+export async function loadMailboxesPage(
+  param: MailboxesPageParam,
+  load: (accountId: string, page: number) => Promise<MessagePage>,
+  describe: (error: unknown) => string = errorMessage,
+): Promise<MailboxesPage> {
+  const errors: unknown[] = [];
+  const parts = await Promise.all(
+    param.accountIds.map(async (accountId): Promise<MailboxPart> => {
+      try {
+        return { accountId, page: await load(accountId, param.page), error: null };
+      } catch (error) {
+        errors.push(error);
+        return { accountId, page: null, error: describe(error) };
+      }
+    }),
+  );
+  if (errors.length > 0 && errors.length === parts.length) throw errors[0];
+  return { parts };
 }
 
 const timeOf = (date: string): number => Date.parse(date) || 0;

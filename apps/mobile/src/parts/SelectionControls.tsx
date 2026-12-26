@@ -10,25 +10,25 @@ import Trash2 from "lucide-react-native/icons/trash-2";
 import { useState } from "react";
 import { useMessageActions } from "../message-actions";
 import { useFolders, useLoadedThreads } from "../queries";
-import { flagChoices, type FlagChoice } from "../selection";
+import { flagChoices, selectionMailbox, type FlagChoice } from "../selection";
 import type { ListSelection } from "../use-selection";
 import { ActionBar } from "./ActionBar";
 import { FolderOptions } from "./FolderOptions";
 
 export interface SelectionProps {
-  accountId: string;
+  accountIds: readonly string[];
   folder: string;
   selection: ListSelection;
 }
 
 /** Nagłówek w trakcie zaznaczania: liczba wierszy i zaznaczenie całej wczytanej listy. */
 export function SelectionHeader({
-  accountId,
+  accountIds,
   folder,
   selection,
   query = null,
 }: SelectionProps & { query?: string | null }) {
-  const loadedThreads = useLoadedThreads(accountId, folder, query);
+  const loadedThreads = useLoadedThreads(accountIds, folder, query);
   return (
     <ScreenHeader title={`Zaznaczone: ${selection.threads.length}`} onBack={selection.clear}>
       <Button
@@ -49,14 +49,15 @@ const FLAG_ICONS: Record<FlagChoice["key"], IconComponent> = {
 };
 
 /** Działania na zaznaczonych, na miejscu dolnego paska. Każde kończy zaznaczanie. */
-export function SelectionBar({ accountId, folder, selection }: SelectionProps) {
+export function SelectionBar({ accountIds, folder, selection }: SelectionProps) {
   const { colors } = useMobileTheme();
-  const { data: folders = [] } = useFolders(accountId);
-  const actions = useMessageActions(accountId, folder, selection.clear);
+  const singleAccountId = selectionMailbox(selection.threads, accountIds);
+  const { data: folders = [] } = useFolders(singleAccountId ?? undefined);
+  const actions = useMessageActions(accountIds, folder, selection.clear);
   // Treść zostaje po zamknięciu, żeby arkusz nie znikał pusty
   const [sheet, setSheet] = useState<{ kind: "move" | "flags"; open: boolean }>({ kind: "move", open: false });
   const closeSheet = () => setSheet(({ kind }) => ({ kind, open: false }));
-  const targets = moveTargets(folders, folder);
+  const targets = singleAccountId ? moveTargets(folders, folder) : [];
   const uids = [...selection.uids];
   const { archive } = actions;
   return (

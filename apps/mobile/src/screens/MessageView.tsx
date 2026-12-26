@@ -219,7 +219,7 @@ export function MessageView({ route, navigation }: NativeStackScreenProps<RootSt
   usePreloadNeighbours(ref.accountId, position, message !== undefined);
 
   const back = () => navigation.goBack();
-  const { archive, move, remove, setFlags } = useMessageActions(ref.accountId, ref.folder, back);
+  const { archive, move, remove, setFlags } = useMessageActions([ref.accountId], ref.folder, back);
   const [originalColorsKey, setOriginalColorsKey] = useState<string | null>(null);
   // Treść zostaje po zamknięciu, żeby arkusz nie znikał pusty
   const [sheet, setSheet] = useState<{ kind: ActiveSheet; open: boolean }>({ kind: "more", open: false });
@@ -252,7 +252,8 @@ export function MessageView({ route, navigation }: NativeStackScreenProps<RootSt
     folderRole,
     group,
   });
-  const write = (draft: Draft) => navigation.navigate("Compose", { accountId: ref.accountId, draft });
+  const write = (draft: Draft, reply?: boolean) =>
+    navigation.navigate("Compose", { accountId: ref.accountId, draft, reply });
   const stepTo = (target: ThreadMessage) => {
     closeSheet();
     if (target.folder === ref.folder && target.uid === ref.uid) return;
@@ -277,18 +278,18 @@ export function MessageView({ route, navigation }: NativeStackScreenProps<RootSt
                 },
               ]
             : [
-                { icon: Reply, label: "Odpowiedz", onPress: () => write(replyDraft(message, account, false)) },
+                { icon: Reply, label: "Odpowiedz", onPress: () => write(replyDraft(message, account, false), true) },
                 {
                   icon: ReplyAll,
                   label: "Wszystkim",
                   description: "Odpowiedz wszystkim",
-                  onPress: () => write(replyDraft(message, account, true)),
+                  onPress: () => write(replyDraft(message, account, true), true),
                 },
                 {
                   icon: Forward,
                   label: "Przekaż",
                   description: "Przekaż dalej",
-                  onPress: () => write(forwardDraft(message, ref.folder, account)),
+                  onPress: () => write(forwardDraft(message, ref.folder, account), true),
                 },
               ]
           : []),

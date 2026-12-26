@@ -78,14 +78,17 @@ export interface PickedFiles {
   tooLarge: string[];
 }
 
+/** Buduje obiekt pliku w pamięci w kształcie oczekiwanym przez formularz Expo (`Blob` z React Native nie powstanie z bajtów). */
+export function memoryFile(content: Uint8Array, name: string, type: string): Blob {
+  return { name, type, size: content.length, bytes: () => Promise.resolve(content) } as unknown as Blob;
+}
+
 /** Czyta wybrany plik do pamięci i usuwa jego kopię. */
 async function takeFile(uri: string, name: string, type: string): Promise<DraftAttachment> {
   const file = new File(uri);
   try {
     const content = await file.bytes();
-    // Formularz Expo bierze z pliku tylko te cztery pola; `Blob` z React Native nie powstanie z bajtów
-    const blob = { name, type, size: content.length, bytes: () => Promise.resolve(content) } as unknown as Blob;
-    return { name, size: content.length, file: blob };
+    return { name, size: content.length, file: memoryFile(content, name, type) };
   } finally {
     if (file.exists) file.delete();
   }

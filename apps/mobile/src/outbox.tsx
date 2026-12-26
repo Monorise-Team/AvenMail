@@ -22,6 +22,8 @@ interface OutgoingMessage {
   draft: Draft;
   /** Ta treść jest już w wersjach roboczych na serwerze poczty. */
   saved: boolean;
+  /** Odpowiedź albo przekazanie dalej zawsze wraca z zablokowanym polem „Od”. */
+  reply?: boolean;
 }
 
 interface PreparedDraft {
@@ -97,7 +99,7 @@ export function OutboxProvider({
   };
 
   const send = (message: OutgoingMessage) => {
-    const { accountId, draft } = message;
+    const { accountId, draft, reply } = message;
     const id = `send-${++lastId}`;
     const description = draft.subject || undefined;
     const prepared = prepare(message);
@@ -107,7 +109,7 @@ export function OutboxProvider({
     };
     const giveBack = (result: PreparedDraft, reason: { undone: true } | { problem: string }) => {
       dismiss(id);
-      returned.current.push({ accountId, ...result, ...reason });
+      returned.current.push({ accountId, reply, ...result, ...reason });
       openReturned();
     };
 

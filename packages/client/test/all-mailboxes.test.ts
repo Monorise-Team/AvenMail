@@ -2,6 +2,7 @@ import type { MessagePage, MessageSummary } from "@aven/contracts";
 import { describe, expect, it } from "vitest";
 import {
   changeMailboxes,
+  loadMailboxesPage,
   mailboxNames,
   mergeMailboxes,
   nextMailboxesPage,
@@ -125,4 +126,53 @@ it("krótka nazwa skrzynki zmienia się w adres, gdy pasuje do dwóch", () => {
     { id: "3", email: "anna@poczta.test" },
   ]);
   expect([...names.values()]).toEqual(["Anna@acme.test", "biuro", "anna@poczta.test"]);
+});
+
+describe("pobieranie strony ze skrzynek", () => {
+  const inboxPage = (messages: MessageSummary[]): MessagePage => ({
+    folder: "INBOX",
+    messages,
+    total: messages.length,
+    page: 1,
+    pageSize: 50,
+  });
+
+  it("zwraca wyniki i opis błędu, gdy zawiedzie jedna ze skrzynek", async () => {
+    const okPage = inboxPage([message(1, 10)]);
+    const result = await loadMailboxesPage(
+      { page: 2, accountIds: ["anna", "biuro"] },
+      async (accountId, pageNumber) => {
+        expect(pageNumber).toBe(2);
+        if (accountId === "biuro") throw new Error("odmowa");
+        return okPage;
+      },
+      (error) => `Błąd: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    expect(result.parts).toEqual([
+      { accountId: "anna", page: okPage, error: null },
+      { accountId: "biuro", page: null, error: "Błąd: odmowa" },
+    ]);
+  });
+
+  it("rzuca pierwszy błąd, gdy zawiodą wszystkie skrzynki", async () => {
+    const first = new Error("pierwsza");
+    const second = new Error("druga");
+    await expect(
+      loadMailboxesPage({ page: 1, accountIds: ["anna", "biuro"] }, async (accountId) => {
+        throw accountId === "anna" ? first : second;
+      }),
+    ).rejects.toBe(first);
+  });
+
+  it("zwraca wszystkie strony, gdy żadna skrzynka nie zgłosi błędu", async () => {
+    const first = inboxPage([message(1, 10)]);
+    const second = inboxPage([message(2, 12)]);
+    const result = await loadMailboxesPage({ page: 1, accountIds: ["anna", "biuro"] }, async (accountId) =>
+      accountId === "anna" ? first : second,
+    );
+    expect(result.parts).toEqual([
+      { accountId: "anna", page: first, error: null },
+      { accountId: "biuro", page: second, error: null },
+    ]);
+  });
 });
