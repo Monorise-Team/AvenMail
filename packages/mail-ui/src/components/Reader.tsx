@@ -112,6 +112,7 @@ export function Reader({
       <ArrowLeft />
     </Button>
   );
+  if (readingPane === "hidden" && !open) return null;
   if (loading) {
     return (
       <Card surface="reading" className={cn(card, "gap-4 p-6")} aria-busy>
@@ -128,7 +129,6 @@ export function Reader({
     );
   }
   if (error || !message) {
-    if (readingPane === "hidden" && !open) return null;
     return (
       <Card surface="reading" className={cn(card, "items-center justify-center", !open && "max-[900px]:hidden")}>
         <EmptyState

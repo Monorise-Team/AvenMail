@@ -13,6 +13,7 @@ import {
   normalizeSearch,
   permanentRemovalQuestion,
   resolveAccessDenialMessage,
+  SEARCH_MAX_LENGTH,
   type Draft,
 } from "@aven/client/display";
 import type { Folder, MailAccount, Me, Message, MessageRef, MessageSummary } from "@aven/contracts";
@@ -47,7 +48,7 @@ import { downloadInBrowser } from "../lib/files.js";
 import { useMessageActions } from "../lib/message-actions.js";
 import { foldersQuery, useNewMail, useUnreadTitle, type NewMailTarget } from "../lib/new-mail.js";
 import { useOutbox, type ReturnedMessage } from "../lib/outbox.js";
-import { usePreferences } from "../lib/preferences.js";
+import { readPreferences, usePreferences } from "../lib/preferences.js";
 import { richDraft, richForward, richReply } from "../lib/rich-drafts.js";
 import { SHORTCUTS } from "../lib/shortcuts.js";
 import { openHash, parseView, useHash, VIEW_HASHES } from "../lib/views.js";
@@ -233,7 +234,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
 
   const effectiveSearch = unreadOnly
     ? activeSearch
-      ? `jest:nieprzeczytane ${activeSearch}`
+      ? `jest:nieprzeczytane ${activeSearch}`.slice(0, SEARCH_MAX_LENGTH).trimEnd()
       : "jest:nieprzeczytane"
     : activeSearch;
 
@@ -347,7 +348,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
       const { uid } = opened;
       pendingReadTimer.current = setTimeout(() => {
         pendingReadTimer.current = null;
-        actions.setFlags([uid], { seen: true });
+        if (readPreferences().markRead === "delayed") actions.setFlags([uid], { seen: true });
       }, MARK_READ_DELAY_MS);
     }
   });

@@ -75,7 +75,11 @@ export function readPreferences(): Preferences {
 }
 
 export function changePreferences(change: Partial<Preferences>): void {
-  const value = { ...readPreferences(), ...change };
+  const next: Partial<Preferences> = {};
+  for (const [key, value] of Object.entries(change) as [keyof Preferences, unknown][]) {
+    if (value !== undefined) Object.assign(next, { [key]: value });
+  }
+  const value = { ...readPreferences(), ...next };
   const raw = JSON.stringify(value);
   cached = { raw, value };
   try {

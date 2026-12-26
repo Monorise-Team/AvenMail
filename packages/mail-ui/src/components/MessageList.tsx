@@ -476,6 +476,7 @@ export function MessageList({
       </Card>
       {panel ? (
         <ResizeHandle
+          key={readingPane}
           {...panel.handleProps}
           label={readingPane === "bottom" ? "Wysokość listy wiadomości" : "Szerokość listy wiadomości"}
           className="max-[900px]:hidden"
