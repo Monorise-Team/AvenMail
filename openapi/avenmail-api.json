@@ -2899,6 +2899,10 @@
             "type": "string",
             "maxLength": 1000000
           },
+          "html": {
+            "type": "string",
+            "maxLength": 4000000
+          },
           "inReplyTo": {
             "type": "string",
             "maxLength": 998
@@ -3818,6 +3822,10 @@
           "text": {
             "type": "string",
             "maxLength": 1000000
+          },
+          "html": {
+            "type": "string",
+            "maxLength": 4000000
           },
           "inReplyTo": {
             "type": "string",

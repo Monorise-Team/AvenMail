@@ -78,6 +78,12 @@ Trasy logowania BFF (poza `/api/v1`, bez koperty JSON): `GET /api/auth/sign-in`,
 - `moved.uids` to numery wiadomości w nowym folderze, potrzebne do „Cofnij”. Lista jest pusta, gdy serwer poczty ich nie podaje (bez `UIDPLUS`), i wtedy nie pokazujemy „Cofnij”.
 - Serwer poczty układa folder według dodania. Każdą stronę listy sortujemy więc według daty, żeby cofnięta wiadomość wróciła na swoje miejsce. Uszkodzoną datę nadawcy zastępuje data przyjęcia przez serwer.
 
+### Treść z formatowaniem
+
+- `POST /send` i `POST /drafts` przyjmują obok `text` opcjonalne `html` (najwyżej 4 000 000 znaków) z całą treścią i cytatem. `text` podaj zawsze: czytają go programy bez HTML.
+- Obrazy w `html` mają adres `data:image/…;base64,…`. Serwer wysyła je jako części wiadomości, a `GET …/messages/{uid}` oddaje je znowu jako `data:`.
+- HTML czyści aplikacja: przy pisaniu `quotedMessage`, przy czytaniu `messageDocument` albo `cleanMessageHtml`. Serwer nie zmienia go poza obrazami i nigdy nie pokazuje sam.
+
 ### Wersje robocze
 
 - Zapisujemy je wyłącznie w folderze wersji roboczych na serwerze poczty (IMAP, flagi `\Draft` i `\Seen`; gdy folderu nie ma, serwer tworzy `Drafts`), nigdy w bazie AvenMail.
@@ -119,7 +125,7 @@ Testy bez bazy danych i bez serwera poczty (działają z atrapą `createFakeCore
 - `packages/mail-engine/test/hosts.test.ts`: ochrona przed SSRF (`resolveMailHost`).
 - `packages/mail-engine/test/search.test.ts`: budowa zapytania `searchQuery` (słowa, duplikaty, limit 8 słów).
 - `packages/mail-engine/test/text.test.ts`: kodowanie polskich znaków i tekst podglądu, bez serwera poczty.
-- `packages/mail-ui/test/access.test.ts`, `attachments.test.tsx`, `drafts.test.tsx`, `html.test.ts`, `message-actions.test.tsx`, `new-mail.test.tsx`, `search.test.tsx`, `sending.test.tsx`, `support.test.tsx`, `sidebar.test.tsx`, `sign-in.test.tsx`: reguły dostępu w interfejsie, pobieranie i dodawanie plików, automatyczne zapisywanie wersji roboczych, bezpieczny dokument HTML, działania na wielu wiadomościach, wysyłanie z „Cofnij”, nowa poczta i powiadomienia, paleta poleceń, wyszukiwanie w folderze, ekran trybu wsparcia, pasek boczny z „Ustawieniami” i logowanie na komputerze.
+- `packages/mail-ui/test/access.test.ts`, `attachments.test.tsx`, `composer.test.tsx`, `drafts.test.tsx`, `html.test.ts`, `message-actions.test.tsx`, `new-mail.test.tsx`, `search.test.tsx`, `sending.test.tsx`, `support.test.tsx`, `sidebar.test.tsx`, `sign-in.test.tsx`: reguły dostępu w interfejsie, pobieranie i dodawanie plików, automatyczne zapisywanie wersji roboczych, bezpieczny dokument HTML, działania na wielu wiadomościach, wysyłanie z „Cofnij”, nowa poczta i powiadomienia, paleta poleceń, wyszukiwanie w folderze, ekran trybu wsparcia, pasek boczny z „Ustawieniami” i logowanie na komputerze.
 - `apps/web/test/contract.test.ts`: kontrakt produktu Monorise (`defineProductContractTests` dla wszystkich tras `/api/v1/*`, spójność OpenAPI 3.1).
 - `apps/web/test/api.test.ts`: `/health`, `/me`, `/me/capabilities`, blokada za starej aplikacji na telefon, błędy Core, PKCE `/api/auth/sign-in`, ochrona CSRF, blokada `PRODUCT_ACCESS_REQUIRED` i `PERMISSION_DENIED` oraz odświeżanie po `authz_rev`.
 - `apps/web/test/permissions.test.ts`: role (`Użytkownik AvenMail`, `Administrator AvenMail`, `Owner`), brak produktu (`403 PRODUCT_ACCESS_REQUIRED`), pamięć podręczna, `authz_rev` i fail-closed `503`.

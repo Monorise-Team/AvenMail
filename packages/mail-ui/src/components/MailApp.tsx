@@ -10,10 +10,8 @@ import {
   emptyDraft,
   errorMessage,
   folderLabel,
-  forwardDraft,
   normalizeSearch,
   permanentRemovalQuestion,
-  replyDraft,
   resolveAccessDenialMessage,
   type Draft,
 } from "@aven/client/display";
@@ -48,6 +46,7 @@ import { downloadInBrowser } from "../lib/files.js";
 import { useMessageActions } from "../lib/message-actions.js";
 import { foldersQuery, useNewMail, useUnreadTitle, type NewMailTarget } from "../lib/new-mail.js";
 import { useOutbox, type ReturnedMessage } from "../lib/outbox.js";
+import { richDraft, richForward, richReply } from "../lib/rich-drafts.js";
 import { SHORTCUTS } from "../lib/shortcuts.js";
 import { openHash, parseView, useHash, VIEW_HASHES } from "../lib/views.js";
 import { AccountDialog } from "./AccountDialog.js";
@@ -337,7 +336,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
 
   const openWriting = (message: Omit<Writing, "id">) => {
     const id = nextWritingId();
-    setWriting((current) => [...current, { ...message, id }]);
+    setWriting((current) => [...current, { ...message, draft: richDraft(message.draft), id }]);
   };
   const startWriting = (draft: Draft) => {
     if (activeId) openWriting({ accountId: activeId, draft });
@@ -362,9 +361,9 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   const write: WriteActions | undefined =
     allowSend && account
       ? {
-          onReply: (uid) => void writeFrom(uid, (source) => replyDraft(source, account, false)),
-          onReplyAll: (uid) => void writeFrom(uid, (source) => replyDraft(source, account, true)),
-          onForward: (uid) => void writeFrom(uid, (source) => forwardDraft(source, selection.folder)),
+          onReply: (uid) => void writeFrom(uid, (source) => richReply(source, account, false)),
+          onReplyAll: (uid) => void writeFrom(uid, (source) => richReply(source, account, true)),
+          onForward: (uid) => void writeFrom(uid, (source) => richForward(source, selection.folder)),
           onContinueDraft: (uid) => void writeFrom(uid, (source) => draftFromMessage(source, selection.folder)),
         }
       : undefined;

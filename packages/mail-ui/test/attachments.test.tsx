@@ -6,6 +6,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MailApp } from "../src/index.js";
 import { changePreferences } from "../src/lib/preferences.js";
+import { clipboard, editorOf } from "./editor.js";
 
 const me: Me = {
   account: { id: "acc", email: "jan@acme.test" },
@@ -159,16 +160,21 @@ describe("załączniki", () => {
     expect(files).toEqual([added]);
   });
 
-  it("ze schowka bierze zdjęcie, ale przy tekście zostaje przy tekście", async () => {
+  it("zdjęcie ze schowka trafia do treści, inne pliki do załączników, a przy tekście zostaje sam tekst", async () => {
+    vi.stubGlobal("createImageBitmap", async () => ({ width: 1200, height: 800, close: vi.fn() }));
     renderApp();
     fireEvent.click(await screen.findByRole("button", { name: /Napisz|Nowa wiadomość/ }));
     const dialog = await screen.findByRole("dialog");
     const text = within(dialog).getByLabelText("Treść");
     const image = new File(["png"], "image.png", { type: "image/png" });
-    fireEvent.paste(text, { clipboardData: { ...filesData(image), types: ["text/plain", "Files"] } });
+    fireEvent.paste(text, { clipboardData: clipboard([image], { "text/plain": "Komórka z Excela" }) });
+    expect(text).toHaveTextContent("Komórka z Excela");
+    fireEvent.paste(text, { clipboardData: clipboard([image]) });
+    await waitFor(() => expect(within(text).getByRole("img", { name: "Obraz" })).toHaveAttribute("width", "600"));
+    expect(editorOf(text).getHTML()).toContain(`src="data:image/png;base64,${btoa("png")}"`);
     expect(within(dialog).queryByRole("list", { name: "Załączniki" })).toBeNull();
-    fireEvent.paste(text, { clipboardData: filesData(image) });
-    expect(within(dialog).getByText("image.png")).toBeInTheDocument();
+    fireEvent.paste(text, { clipboardData: clipboard([new File(["pdf"], "umowa.pdf", { type: "application/pdf" })]) });
+    expect(within(dialog).getByText("umowa.pdf")).toBeInTheDocument();
 
     const heavy = new File([], "film.mov");
     Object.defineProperty(heavy, "size", { value: 26 * 1024 * 1024 });

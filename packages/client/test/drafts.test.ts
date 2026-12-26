@@ -1,4 +1,4 @@
-import type { Message } from "@aven/contracts";
+import { MAX_HTML_LENGTH, type Message } from "@aven/contracts";
 import { describe, expect, it } from "vitest";
 import {
   afterSave,
@@ -9,6 +9,7 @@ import {
   emptyDraft,
   forwardDraft,
   isEmptyDraft,
+  linkAddress,
   replyDraft,
   sameDraft,
   splitLinks,
@@ -230,6 +231,25 @@ describe("szkic odpowiedzi", () => {
     expect(sameDraft(reply, { ...reply, bcc: "a@b.test" })).toBe(false);
     expect(isEmptyDraft({ ...reply, bcc: "a@b.test" }, reply)).toBe(false);
   });
+
+  it("treść z formatowaniem idzie razem ze zwykłym tekstem, który z niej powstaje", () => {
+    const html = '<div><p style="margin:0">Biorę <b>dwie</b></p></div>';
+    const draft = { ...emptyDraft, to: "anna@acme.test", text: "nieaktualny", html };
+    expect(draftToSend(draft)).toMatchObject({ input: { html, text: "Biorę dwie" } });
+    expect(draftToSave(draft)).toMatchObject({ input: { html, text: "Biorę dwie" } });
+    expect(sameDraft(draft, { ...draft, text: "inny" })).toBe(true);
+    expect(sameDraft(draft, { ...draft, html: html.replace("dwie", "trzy") })).toBe(false);
+    expect(draftFromMessage({ ...message, html }, "Drafts").html).toBe(html);
+  });
+
+  it("sam obraz w treści to już wiadomość, a za duże obrazy zatrzymują zapis i wysyłkę", () => {
+    expect(isEmptyDraft({ ...emptyDraft, html: "<div><p><br></p></div>" })).toBe(true);
+    expect(isEmptyDraft({ ...emptyDraft, html: '<p><img src="data:image/png;base64,AA=="></p>' })).toBe(false);
+    const heavy = { ...emptyDraft, to: "anna@acme.test", html: "a".repeat(MAX_HTML_LENGTH + 1) };
+    const problem = "Obrazy w treści są razem za duże. Dodaj je jako pliki.";
+    expect(draftToSave(heavy)).toEqual({ problem });
+    expect(draftToSend(heavy)).toEqual({ problem });
+  });
 });
 
 describe("treść wiadomości", () => {
@@ -242,5 +262,25 @@ describe("treść wiadomości", () => {
       { text: ")." },
     ]);
     expect(splitLinks("javascript:alert(1)")).toEqual([{ text: "javascript:alert(1)" }]);
+  });
+
+  it("uzupełnia wpisany adres linku i odrzuca to, co nim nie jest", () => {
+    const addresses = [" acme.com/oferta ", "http://acme.test", "anna@acme.test", "tel:+48600100200"];
+    expect(addresses.map(linkAddress)).toEqual([
+      "https://acme.com/oferta",
+      "http://acme.test",
+      "mailto:anna@acme.test",
+      "tel:+48600100200",
+    ]);
+    for (const wrong of [
+      "",
+      "acme",
+      "dwa słowa.pl",
+      "javascript:alert(1)",
+      "data:text/html,x",
+      "https://a:b@zle.test",
+    ]) {
+      expect(linkAddress(wrong)).toBeNull();
+    }
   });
 });

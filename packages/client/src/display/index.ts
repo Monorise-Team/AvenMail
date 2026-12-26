@@ -13,4 +13,5 @@ export * from "./mailto.js";
 export * from "./message-clean.js";
 export * from "./message-colors.js";
 export * from "./message-page.js";
+export * from "./rich.js";
 export * from "./search.js";

@@ -31,6 +31,18 @@ Telefon nie uruchamia w wiadomości skryptów, więc nie da się policzyć gotow
 - Klawisze naciśnięte w ramce i kliknięte linki `mailto:` przekazuje aplikacji `MessageFrame`: skróty działają tak, jakby ramki nie było, a link otwiera okno pisania (`draftFromMailto`). Safari i aplikacja na Maca nie wysyłają zdarzeń z ramki bez skryptów, więc tam `mailto:` otwiera program pocztowy z systemu.
 - `color-scheme` ramki i strony w środku musi być taki sam, bo inaczej przeglądarka zamalowuje ramkę na biało.
 
+## Pisanie z formatowaniem
+
+Przeglądarka i komputer piszą w edytorze TipTap (`components/RichText.tsx`), a telefon zwykłym tekstem. Wspólna część to same napisy, bez DOM, w `packages/client/src/display/rich.ts`.
+
+- **`Draft.html`** to cała treść gotowa do wysłania: to, co napisała osoba, i pod spodem cytat. `emailHtml` dopisuje style do każdego znacznika, bo program odbiorcy nie zna naszych. Gdy `html` jest, `Draft.text` nie ma znaczenia: zwykły tekst powstaje przy zapisie i wysyłce (`htmlToText`).
+- **Cytat nigdy nie wchodzi do edytora**, bo ten uprościłby tabele i kolory. Leży w bloku z klasą `aven-quote`, po której `splitContent` rozdziela otwartą wersję roboczą. Do edytora trafia dopiero po „Wstaw do treści”.
+- **Cudza treść w cytacie przechodzi przez `quotedMessage`:** bez skryptów, pikseli śledzących, klas, identyfikatorów i arkusza stylów nadawcy. HTML do napisu zamienia `serialize` w osobnym dokumencie, bo wstawiony w stronę aplikacji od razu pobrałby obrazy z internetu.
+- **Obrazy w treści** są w aplikacji adresem `data:`. Serwer robi z nich części wiadomości (`cid:`, `attachEmbeddedImages` w `compose.ts`), a przy odczycie zamienia z powrotem. Edytor przyjmuje tylko `data:image/`, a `embeddedImage` zmniejsza duże zdjęcia. Cała treść ma limit `MAX_HTML_LENGTH`.
+- **Obrazów z treści nie ma na liście plików**: ani w odpowiedzi zapisu wersji roboczej, ani jako spinacza na liście wiadomości.
+- Okna otwierane z edytora (np. link) są w drzewie Reacta wewnątrz formularza wiadomości, więc zatrzymują zdarzenia. Bez tego Enter w oknie linku wysłałby wiadomość.
+- Testy piszą w edytorze przez `writeContent` z `test/editor.ts`, bo jsdom nie obsługuje pisania w `contenteditable`.
+
 ## Polskie znaki (`packages/mail-engine/src/text.ts`)
 
 - `parseMessage` czyta wiadomość z kodowaniem podanym przez nadawcę. Gdy w treści widać ślady złego kodowania (np. „Å¼” zamiast „ż”), próbuje kodowania ze strony HTML, UTF-8 i windows-1250 i bierze najlepsze.

@@ -327,6 +327,53 @@ describe.skipIf(!host)("silnik na serwerze GreenMail", () => {
     },
   );
 
+  it("wersja robocza z obrazem w treści wraca taka sama, a na liście plików są tylko pliki", async () => {
+    const image = `data:image/png;base64,${Buffer.from("obraz").toString("base64")}`;
+    const saved = await saveDraft(
+      config,
+      policy,
+      {
+        to: [],
+        cc: [],
+        bcc: [],
+        subject: "Zażółć plan",
+        text: "Zażółć [Plan]",
+        html: `<div><p>Zażółć <b>gęślą</b></p><img alt="Plan" src="${image}"></div>`,
+      },
+      [{ filename: "umowa.pdf", contentType: "application/pdf", content: Buffer.from("pdf") }],
+    );
+    expect(saved.attachments.map(({ filename }) => filename)).toEqual(["umowa.pdf"]);
+    const opened = await getMessage(config, policy, { folder: saved.folder, uid: saved.uid });
+    expect(opened.html).toContain("Zażółć <b>gęślą</b>");
+    expect(opened.hasAttachments).toBe(true);
+    expect(opened.html).toContain(`src="${image}"`);
+    const file = await getAttachments(config, policy, {
+      folder: saved.folder,
+      uid: saved.uid,
+      ids: [saved.attachments[0]!.id],
+    });
+    expect(file[0]!.content.toString()).toBe("pdf");
+
+    // Sam obraz w treści to nie załącznik, więc lista nie pokazuje spinacza
+    const withoutFile = await saveDraft(
+      config,
+      policy,
+      {
+        to: [],
+        cc: [],
+        bcc: [],
+        subject: "Sam obraz",
+        text: "[Plan]",
+        html: `<img src="${image}">`,
+        replaces: { folder: saved.folder, uid: saved.uid },
+      },
+      [],
+    );
+    const { messages } = await listMessages(config, policy, { folder: saved.folder, page: 1, pageSize: 20 });
+    expect(messages.find(({ uid }) => uid === withoutFile.uid)?.hasAttachments).toBe(false);
+    await deleteDraft(config, policy, { folder: withoutFile.folder, uid: withoutFile.uid });
+  });
+
   it("zapisuje, zastępuje i bezpiecznie usuwa wersje robocze z Bcc i załącznikiem", { timeout: 60_000 }, async () => {
     const fileContent = Buffer.from("Oferta PDF");
     const first = await saveDraft(

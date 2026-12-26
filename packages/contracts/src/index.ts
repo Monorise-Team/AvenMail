@@ -238,6 +238,11 @@ export type MessagePage = z.infer<typeof MessagePage>;
 export const MAX_ATTACHMENTS_BYTES = 25 * 1024 * 1024;
 const MAX_ATTACHMENTS = 100;
 
+/** Treść z formatowaniem razem z obrazami wklejonymi w tekst (około 3 MB obrazów). */
+export const MAX_HTML_LENGTH = 4_000_000;
+/** Ta sama treść z formatowaniem; `text` zostaje dla programów, które nie pokazują HTML. */
+const MessageHtml = z.string().max(MAX_HTML_LENGTH).optional();
+
 /** Numer części wiadomości z plikiem, taki jak w IMAP: `2` albo `2.1`. */
 export const AttachmentId = z
   .string()
@@ -350,6 +355,7 @@ export const SendRequest = z.object({
   bcc: z.array(Address).max(100).default([]),
   subject: z.string().max(998).default(""),
   text: z.string().max(1_000_000),
+  html: MessageHtml,
   inReplyTo: z.string().max(998).optional(),
   references: z.array(z.string().max(998)).max(100).optional(),
   /** Załączniki z innych wiadomości skrzynki, np. przy przekazaniu dalej; serwer bierze je sam. */
@@ -378,6 +384,7 @@ export const DraftRequest = z.object({
   bcc: z.array(Address).max(100).default([]),
   subject: z.string().max(998).default(""),
   text: z.string().max(1_000_000).default(""),
+  html: MessageHtml,
   inReplyTo: z.string().max(998).optional(),
   references: z.array(z.string().max(998)).max(100).optional(),
   attachments: z.array(AttachmentRef).max(MAX_ATTACHMENTS).default([]),

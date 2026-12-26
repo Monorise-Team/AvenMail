@@ -50,4 +50,41 @@ describe("składanie wiadomości", () => {
     expect(parsed.bcc).toMatchObject({ value: [{ name: "Ewa", address: "ewa@acme.test" }] });
     expect(parsed.attachments.map((attachment) => attachment.filename)).toEqual(["pierwszy.txt", "drugi.txt"]);
   });
+
+  it("obrazy z treści wychodzą jako części wiadomości, każdy raz i przed plikami", async () => {
+    const png = Buffer.from("obraz").toString("base64");
+    const jpg = Buffer.from("zdjęcie").toString("base64");
+    const { raw } = await composeMessage(
+      sender,
+      {
+        to: [{ name: null, address: "jan@acme.test" }],
+        cc: [],
+        bcc: [],
+        subject: "Plan",
+        text: "Plan w treści",
+        html:
+          `<p>data:image/png;base64,${png}</p><img alt="a > b" src="data:image/png;base64,${png}">` +
+          `<img src="data:image/jpeg;base64,${jpg}"><img src='data:image/png;base64,${png}'><img src="https://acme.test/a.png">`,
+      },
+      [{ filename: "umowa.pdf", contentType: "application/pdf", content: Buffer.from("pdf") }],
+    );
+    const parsed = await simpleParser(raw, { keepCidLinks: true });
+    expect(parsed.text?.trim()).toBe("Plan w treści");
+    expect(parsed.attachments.map(({ filename, contentDisposition }) => [filename, contentDisposition])).toEqual([
+      ["obraz-1.png", "inline"],
+      ["obraz-2.jpg", "inline"],
+      ["umowa.pdf", "attachment"],
+    ]);
+    const [first, second] = parsed.attachments;
+    expect(first!.content.toString()).toBe("obraz");
+    const html = parsed.html as string;
+    expect([...html.matchAll(/src=["']([^"']+)/g)].map((match) => match[1])).toEqual([
+      `cid:${first!.cid}`,
+      `cid:${second!.cid}`,
+      `cid:${first!.cid}`,
+      "https://acme.test/a.png",
+    ]);
+    // Napis w treści to nie obraz
+    expect(html).toContain(`<p>data:image/png;base64,${png}</p>`);
+  });
 });

@@ -42,7 +42,7 @@ export function invalidateDraftQueries(
 }
 
 function autoSaveDelay(draft: Draft): number {
-  const totalSize = draft.attachments.reduce((sum, attachment) => sum + attachment.size, 0);
+  const totalSize = draft.attachments.reduce((sum, attachment) => sum + attachment.size, draft.html?.length ?? 0);
   return totalSize > LARGE_ATTACHMENTS_BYTES ? LARGE_AUTO_SAVE_MS : AUTO_SAVE_MS;
 }
 
