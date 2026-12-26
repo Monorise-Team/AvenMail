@@ -1,19 +1,7 @@
 "use client";
 
-import { folderLabel, moveTargets, type Thread } from "@aven/client/display";
+import { moveTargets, type Thread } from "@aven/client/display";
 import type { Folder } from "@aven/contracts";
-import {
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuSub,
-  ContextMenuSubContent,
-  ContextMenuSubTrigger,
-  MenuItem,
-  MenuSeparator,
-  MenuSub,
-  MenuSubContent,
-  MenuSubTrigger,
-} from "@monorise-team/ui";
 import {
   Archive,
   FolderInput,
@@ -32,24 +20,7 @@ import {
 import { Fragment, type ReactNode } from "react";
 import type { MessageActions } from "../lib/message-actions.js";
 import { FOLDER_ICONS } from "./FolderIcon.js";
-
-/** Te same działania w menu pod prawym przyciskiem i w menu rozwijanym. */
-const KITS = {
-  context: {
-    Item: ContextMenuItem,
-    Separator: ContextMenuSeparator,
-    Sub: ContextMenuSub,
-    SubTrigger: ContextMenuSubTrigger,
-    SubContent: ContextMenuSubContent,
-  },
-  dropdown: {
-    Item: MenuItem,
-    Separator: MenuSeparator,
-    Sub: MenuSub,
-    SubTrigger: MenuSubTrigger,
-    SubContent: MenuSubContent,
-  },
-};
+import { MENU_KITS, type MenuKind } from "./menu-kits.js";
 
 /** Jedno działanie: pozycja menu albo polecenie w palecie. */
 export interface MessageEntry {
@@ -79,7 +50,7 @@ interface MessageEntriesProps {
 }
 
 export interface MessageMenuItemsProps extends MessageEntriesProps {
-  kind: "context" | "dropdown";
+  kind: MenuKind;
 }
 
 /** Foldery, do których można przenieść wiadomości, jako pozycje menu. */
@@ -89,10 +60,10 @@ export function MoveMenuItems({
   folders,
   onMove,
 }: Pick<MessageMenuItemsProps, "kind" | "folder" | "folders"> & { onMove: (to: string) => void }) {
-  const { Item } = KITS[kind];
-  return moveTargets(folders, folder).map((target) => (
-    <Item key={target.path} icon={FOLDER_ICONS[target.role ?? "own"]} onSelect={() => onMove(target.path)}>
-      {folderLabel(target)}
+  const { Item } = MENU_KITS[kind];
+  return moveTargets(folders, folder).map(({ folder: { path, role }, pathLabel }) => (
+    <Item key={path} icon={FOLDER_ICONS[role ?? "own"]} onSelect={() => onMove(path)}>
+      {pathLabel}
     </Item>
   ));
 }
@@ -182,7 +153,7 @@ export function messageEntries({ threads, folder, folders, actions, write }: Mes
 }
 
 export function MessageMenuItems({ kind, ...props }: MessageMenuItemsProps) {
-  const { Item, Separator, Sub, SubTrigger, SubContent } = KITS[kind];
+  const { Item, Separator, Sub, SubTrigger, SubContent } = MENU_KITS[kind];
   const { threads, folder, folders, actions } = props;
   const uids = threads.flatMap((thread) => thread.messages.map(({ uid }) => uid));
   const { writing, marking, taking, removing } = messageEntries(props);

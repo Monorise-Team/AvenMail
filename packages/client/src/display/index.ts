@@ -9,6 +9,7 @@ export * from "./details.js";
 export * from "./drafts.js";
 export * from "./errors.js";
 export * from "./files.js";
+export * from "./folders.js";
 export * from "./format.js";
 export { canonicalLinkUrl } from "./link-address.js";
 export * from "./link-check.js";

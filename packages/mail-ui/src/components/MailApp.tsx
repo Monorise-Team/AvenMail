@@ -10,8 +10,10 @@ import {
   errorMessage,
   folderLabel,
   groupThreads,
+  isInside,
   mayHaveThread,
   normalizeSearch,
+  pathAfterMove,
   permanentRemovalQuestion,
   resolveAccessDenialMessage,
   SEARCH_MAX_LENGTH,
@@ -47,6 +49,7 @@ import { readAccountParam } from "../lib/access.js";
 import { useAccounts } from "../lib/accounts.js";
 import { MailContext, useMailClient, type MailContextValue, type Platform } from "../lib/context.js";
 import { downloadInBrowser } from "../lib/files.js";
+import { useFolderActions } from "../lib/folder-actions.js";
 import { useMessageActions } from "../lib/message-actions.js";
 import { foldersQuery, useNewMail, useUnreadTitle, type NewMailTarget } from "../lib/new-mail.js";
 import { useOutbox, type ArchiveSource, type ReturnedMessage } from "../lib/outbox.js";
@@ -59,6 +62,7 @@ import { openHash, parseView, useHash, VIEW_HASHES } from "../lib/views.js";
 import { AccountDialog } from "./AccountDialog.js";
 import { useSettingsHotkeys } from "./AppSidebar.js";
 import { Composer } from "./Composer.js";
+import { FolderDialogs } from "./FolderDialogs.js";
 import { MailCommands } from "./MailCommands.js";
 import { MailPreferences } from "./MailPreferences.js";
 import { MailSidebar } from "./MailSidebar.js";
@@ -521,6 +525,16 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     clearSearch();
     openHash(VIEW_HASHES.mail);
   };
+  const folderActions = useFolderActions(activeId, {
+    onMoved: (account, folder, path) => {
+      if (account !== activeIdRef.current) return;
+      setSelection((current) => ({ ...current, folder: pathAfterMove(current.folder, folder, path) }));
+    },
+    onRemoved: (account, folder) => {
+      if (account !== activeIdRef.current) return;
+      setSelection((current) => (isInside(folder, current.folder) ? INBOX : current));
+    },
+  });
   useNewMail({
     accounts: accounts.data ?? NO_ACCOUNTS,
     activeId,
@@ -618,7 +632,8 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     }
   };
 
-  const windowOpen = writingNow || accountDialog || actions.asked || moving || palette.open || helpOpen;
+  const windowOpen =
+    writingNow || accountDialog || actions.asked || folderActions.asking || moving || palette.open || helpOpen;
   // Skróty klawiszowe jak w desktopowym Aven; w „Ustawieniach” nie zmieniają niewidocznej poczty
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     const target = event.target as HTMLElement | null;
@@ -846,6 +861,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
           openHash(VIEW_HASHES.mail);
         }}
         onOpenFolder={(path) => openFolder(path)}
+        folderActions={folderActions}
         onDropMessages={({ folder, uids }, to) => {
           if (folder === selection.folder) actions.move(uids, to);
         }}
@@ -908,6 +924,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
           else setTimeout(focusSearch, 50);
         }}
         onRefresh={() => void refreshLists()}
+        onNewFolder={() => folderActions.ask({ kind: "create", parent: null })}
         onOpenFolder={(path) => openFolder(path)}
         onOpenAccount={(id) => {
           openAccount(id);
@@ -915,6 +932,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
         }}
         onShowShortcuts={() => setHelpOpen(true)}
       />
+      <FolderDialogs folders={folders.data ?? NO_FOLDERS} actions={folderActions} />
       <ShortcutsHelp open={helpOpen} onOpenChange={setHelpOpen} categories={shortcuts} bindShortcut />
       <ConfirmDialog
         open={actions.asked !== null}

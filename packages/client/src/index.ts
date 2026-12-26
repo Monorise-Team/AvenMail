@@ -12,11 +12,14 @@ import {
   type BatchResult,
   type Capabilities,
   type Contact,
+  type CreateFolderRequest,
   type DraftRequest,
   type DraftResult,
   type ErrorCode,
   type FlagsRequest,
   type Folder,
+  type FolderMessagesRequest,
+  type FolderRef,
   type Health,
   type MailAccount,
   type MailAccountInput,
@@ -31,6 +34,7 @@ import {
   type SendResult,
   type SupportMailbox,
   type ThreadMessage,
+  type UpdateFolderRequest,
 } from "@aven/contracts";
 
 export class ApiError extends Error {
@@ -145,6 +149,17 @@ export function createClient({ baseUrl = "", getToken, mobileVersion, fetch: fet
     },
     mail: {
       folders: (id: string) => request<Folder[]>("GET", `${account(id)}/folders`),
+      createFolder: (id: string, input: CreateFolderRequest) =>
+        request<FolderRef>("POST", `${account(id)}/folders`, input),
+      /** Zmienia nazwę folderu albo przenosi go razem z podfolderami; zwraca nową ścieżkę. */
+      updateFolder: (id: string, input: UpdateFolderRequest) =>
+        request<FolderRef>("PATCH", `${account(id)}/folders`, input),
+      /** Usuwa folder z podfolderami; wiadomości trafiają do Kosza, jeśli skrzynka go ma. */
+      deleteFolder: (id: string, folder: string) =>
+        request<null>("DELETE", `${account(id)}/folders?folder=${encodeURIComponent(folder)}`),
+      /** Oznacza wszystkie wiadomości folderu jako przeczytane albo opróżnia Kosz lub Spam. */
+      changeFolderMessages: (id: string, input: FolderMessagesRequest) =>
+        request<null>("POST", `${account(id)}/folders/messages`, input),
       messages: (id: string, folder: string, page = 1, pageSize = 50) =>
         request<MessagePage>(
           "GET",

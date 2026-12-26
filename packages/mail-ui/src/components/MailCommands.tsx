@@ -1,10 +1,11 @@
 "use client";
 
-import { folderLabel, moveTargets, normalizeSearch, type Thread } from "@aven/client/display";
+import { folderLabel, folderNodes, moveTargets, normalizeSearch, type Thread } from "@aven/client/display";
 import type { Folder, MailAccount } from "@aven/contracts";
 import { CommandPalette, type CommandPaletteGroup, type CommandPaletteItem } from "@monorise-team/ui";
 import {
   FolderInput,
+  FolderPlus,
   Inbox,
   Keyboard,
   Palette,
@@ -38,6 +39,7 @@ export interface MailCommandsProps {
   onCompose?: () => void;
   onSearch: (query?: string) => void;
   onRefresh: () => void;
+  onNewFolder: () => void;
   onOpenFolder: (path: string) => void;
   onOpenAccount: (id: string) => void;
   onShowShortcuts: () => void;
@@ -103,6 +105,7 @@ function commandGroups({
   onCompose,
   onSearch,
   onRefresh,
+  onNewFolder,
   onOpenFolder,
   onOpenAccount,
   onShowShortcuts,
@@ -169,6 +172,13 @@ function commandGroups({
         keywords: ["odśwież"],
         onSelect: onRefresh,
       },
+      {
+        id: "new-folder",
+        label: "Nowy folder",
+        icon: <FolderPlus aria-hidden />,
+        keywords: ["utwórz", "dodaj"],
+        onSelect: onNewFolder,
+      },
     );
   }
   add("mail", "Poczta", mail);
@@ -176,11 +186,11 @@ function commandGroups({
   add(
     "folders",
     "Przejdź do folderu",
-    folders.map((target) => ({
-      id: `folder-${target.path}`,
-      label: folderLabel(target),
-      icon: FOLDER_ICONS[target.role ?? "own"],
-      onSelect: () => onOpenFolder(target.path),
+    folderNodes(folders).map(({ folder: { path, role }, pathLabel }) => ({
+      id: `folder-${path}`,
+      label: pathLabel,
+      icon: FOLDER_ICONS[role ?? "own"],
+      onSelect: () => onOpenFolder(path),
     })),
   );
   if (messages.length) {
@@ -188,11 +198,11 @@ function commandGroups({
     add(
       "move",
       "Przenieś do folderu",
-      moveTargets(folders, folder).map((target) => ({
-        id: `move-${target.path}`,
-        label: `Przenieś do: ${folderLabel(target)}`,
+      moveTargets(folders, folder).map(({ folder: { path }, pathLabel }) => ({
+        id: `move-${path}`,
+        label: `Przenieś do: ${pathLabel}`,
         icon: <FolderInput aria-hidden />,
-        onSelect: () => actions.move(uids, target.path),
+        onSelect: () => actions.move(uids, path),
       })),
     );
   }

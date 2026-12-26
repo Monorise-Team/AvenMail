@@ -1,8 +1,9 @@
-import { MAX_THREAD_MESSAGES, type FolderRole, type MessageSummary, type ThreadMessage } from "@aven/contracts";
+import { MAX_THREAD_MESSAGES, type MessageSummary, type ThreadMessage } from "@aven/contracts";
 import type { ImapFlow, ListResponse, SearchObject } from "imapflow";
 import { MailError } from "./errors.js";
 import type { HostPolicy } from "./hosts.js";
-import { fetchSummaries, folderRole, withImap } from "./imap.js";
+import { fetchSummaries, withImap } from "./imap.js";
+import { folderRoles } from "./roles.js";
 import type { MailboxConfig } from "./types.js";
 
 /** RFC 5322 ogranicza długość pojedynczej linii nagłówka i identyfikatora do 998 znaków. */
@@ -14,8 +15,6 @@ const MAX_THREAD_SEARCH_IDS = 20;
 const BRACKETED_ID = /^[^\s\p{Cc}<>]+$/u;
 const BARE_ID = /^[^\s\p{Cc}<>()@,;:"[\]]+@[^\s\p{Cc}<>()@,;:"[\]]+$/u;
 const TOKEN_PATTERN = /<([^<>]*)>|([^\s<>]+)/g;
-
-const EXCLUDED_ROLES: ReadonlySet<FolderRole> = new Set(["drafts", "trash", "junk"]);
 
 /**
  * Wyciąga identyfikatory wiadomości z nagłówków `Message-ID`, `In-Reply-To` albo `References`:
@@ -100,32 +99,9 @@ function isLinked(message: MessageSummary, idSet: ReadonlySet<string>): boolean 
 }
 
 function selectExtraFolders(list: readonly ListResponse[], openedFolder: string): string[] {
-  const selectable = list.filter((item) => !item.flags.has("\\Noselect") && !item.flags.has("\\NonExistent"));
-  const roleByPath = new Map<string, FolderRole | null>();
-  const firstByRole = new Map<FolderRole, string>();
-
-  for (const item of selectable) {
-    const role = folderRole(item);
-    roleByPath.set(item.path, role);
-    if (role && !firstByRole.has(role)) firstByRole.set(role, item.path);
-  }
-
-  const candidates = [
-    firstByRole.get("inbox"),
-    firstByRole.get("sent"),
-    firstByRole.get("archive") ?? firstByRole.get("all"),
-  ];
-
-  const folders: string[] = [];
-  const seen = new Set<string>([openedFolder]);
-  for (const path of candidates) {
-    if (!path || seen.has(path)) continue;
-    const role = roleByPath.get(path);
-    if (role && EXCLUDED_ROLES.has(role)) continue;
-    seen.add(path);
-    folders.push(path);
-  }
-  return folders;
+  const byRole = new Map([...folderRoles(list)].map(([path, role]) => [role, path]));
+  const candidates = [byRole.get("inbox"), byRole.get("sent"), byRole.get("archive") ?? byRole.get("all")];
+  return [...new Set(candidates)].filter((path): path is string => path !== undefined && path !== openedFolder);
 }
 
 async function searchFolder(

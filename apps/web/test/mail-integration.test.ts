@@ -11,6 +11,7 @@ import { NextRequest } from "next/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as drafts from "@/app/api/v1/accounts/[id]/drafts/route";
 import * as draftByUid from "@/app/api/v1/accounts/[id]/drafts/[uid]/route";
+import * as folderMessages from "@/app/api/v1/accounts/[id]/folders/messages/route";
 import * as folders from "@/app/api/v1/accounts/[id]/folders/route";
 import * as messages from "@/app/api/v1/accounts/[id]/messages/route";
 import * as batch from "@/app/api/v1/accounts/[id]/messages/batch/route";
@@ -414,6 +415,54 @@ describe.skipIf(!host)("API z prawdziwym serwerem poczty (GreenMail)", () => {
     heavy.append("message", JSON.stringify({ to, subject: "Za duże", text: "" }));
     heavy.append("files", new File([new Uint8Array(26 * 1024 * 1024)], "film.mov"));
     expect(await sendMail(heavy)).toMatchObject({ status: 413, body: { error: { code: "PAYLOAD_TOO_LARGE" } } });
+  });
+
+  it("zakłada, zmienia, opróżnia i usuwa foldery", { timeout: 60_000 }, async () => {
+    const { token } = await signInAsAdmin();
+    const created = await call(accounts.POST, "/accounts", {
+      method: "POST",
+      token,
+      body: {
+        email: `foldery-${randomUUID().slice(0, 6)}@acme.test`,
+        password: "dowolne",
+        imap: { host, port: 3143, security: "none" },
+        smtp: { host, port: 3025, security: "none" },
+      },
+    });
+    const id = created.body.data.id as string;
+    const path = `/accounts/${id}/folders`;
+    const change = (method: "POST" | "PATCH", body: unknown) =>
+      call(folders[method], path, { method, token, body }, { id });
+    const names = async () =>
+      ((await call(folders.GET, path, { token }, { id })).body.data as { path: string }[]).map((item) => item.path);
+
+    expect(await change("POST", { name: "Klienci", parent: null })).toMatchObject({
+      status: 201,
+      body: { data: { path: "Klienci" } },
+    });
+    const nested = (await change("POST", { name: "Żółty Dom", parent: "Klienci" })).body.data.path as string;
+    expect(await names()).toEqual(expect.arrayContaining(["Klienci", nested]));
+
+    const taken = await change("POST", { name: "Klienci", parent: null });
+    expect(taken).toMatchObject({ status: 409, body: { error: { code: "CONFLICT" } } });
+    expect(JSON.stringify(taken.body)).not.toContain("Klienci");
+    expect((await change("POST", { name: "a".repeat(101), parent: null })).status).toBe(422);
+
+    const renamed = (await change("PATCH", { path: nested, name: "Dom" })).body.data.path as string;
+    expect(await names()).toEqual(expect.arrayContaining(["Klienci", renamed]));
+    expect(await change("PATCH", { path: "INBOX", name: "Skrzynka" })).toMatchObject({ status: 422 });
+
+    const all = (body: unknown) =>
+      call(folderMessages.POST, `${path}/messages`, { method: "POST", token, body }, { id });
+    expect((await all({ folder: "INBOX", action: "read" })).status).toBe(200);
+    expect((await all({ folder: "INBOX", action: "empty" })).status).toBe(422);
+
+    const remove = (folder: string) =>
+      call(folders.DELETE, `${path}?folder=${encodeURIComponent(folder)}`, { method: "DELETE", token }, { id });
+    expect((await remove("INBOX")).status).toBe(422);
+    expect((await remove("Klienci")).status).toBe(200);
+    expect(await names()).not.toContain("Klienci");
+    expect((await remove("Klienci")).status).toBe(404);
   });
 
   it("skrzynki Anny nie widzi ani nie usunie Bartek z jej firmy ani nikt z innej firmy", async () => {
