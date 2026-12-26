@@ -129,6 +129,10 @@ export async function getCurrentProfile(caller: Caller): Promise<Omit<Me, "capab
       id: me.organization.id,
       name: me.organization.name,
     },
+    apps: {
+      products: me.apps.products,
+      portal: me.apps.portal,
+    },
     support: null,
   };
 }
@@ -152,6 +156,7 @@ async function getSupportProfile(caller: Caller, support: SupportAccess): Promis
       jobTitle: null,
     },
     organization: { id: organization.id, name: organization.name },
+    apps: { products: [], portal: false },
     support: { expiresAt: support.expiresAt.toISOString() },
   };
 }

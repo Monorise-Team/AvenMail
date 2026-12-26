@@ -25,6 +25,18 @@ export function sanitizeReturnTo(pathname: string, search = ""): string {
   return query ? `${normalized}?${query}` : normalized;
 }
 
+/**
+ * Adres przełączenia konta w Core (ADR-0116): kończy sesję AvenMail i otwiera wybór konta. Zachowuje bieżącą ścieżkę
+ * i fragment widoku, ale nie skrzynkę z `?account=`, bo należy do osoby, która się przełącza.
+ */
+export function switchAccountHref(pathname: string, search = "", hash = ""): string {
+  const params = new URLSearchParams(search);
+  params.delete("account");
+  const path = sanitizeReturnTo(pathname, params.toString());
+  const returnTo = hash.startsWith("#") ? `${path}${hash}` : path;
+  return `/api/auth/sign-in?prompt=select_account&returnTo=${encodeURIComponent(returnTo)}`;
+}
+
 /** Odczytuje identyfikator skrzynki z parametru `?account=` (np. z linku w powiadomieniu o alercie). */
 export function readAccountParam(search: string): string | null {
   const value = new URLSearchParams(search).get("account")?.trim();

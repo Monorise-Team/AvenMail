@@ -1,92 +1,75 @@
 "use client";
 
-import { ApiError, type SupportMailbox } from "@aven/client";
-import { errorMessage, readerDate, serverLabel } from "@aven/client/display";
+import { ApiError } from "@aven/client";
+import { errorMessage, readerDate } from "@aven/client/display";
 import type { Me } from "@aven/contracts";
 import {
   AppShell,
-  Avatar,
-  Badge,
   Button,
   Card,
   EmptyState,
   SearchField,
-  SidebarCollapseButton,
-  SidebarItem,
+  SidebarLink,
   SidebarNav,
   SidebarShell,
   Skeleton,
   SupportBanner,
-  ThemedProductIcon,
-  cn,
-  useSidebar,
 } from "@monorise-team/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Inbox, LogOut, RefreshCw, SearchX, ShieldAlert } from "lucide-react";
+import { Inbox, RefreshCw, SearchX, ShieldAlert } from "lucide-react";
 import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
 import { useMailClient } from "../lib/context.js";
 import { matchesMailbox } from "../lib/support.js";
+import { parseView, useHash } from "../lib/views.js";
+import { AppSidebarFooter, AppSidebarHeader, useSettingsHotkeys } from "./AppSidebar.js";
+import { MailboxCard, MailboxDetail } from "./MailboxCard.js";
+import { SettingsView } from "./SettingsView.js";
 
 /**
  * AvenMail dla operatora Monorise w trybie wsparcia (ADR-0119): lista skrzynek firmy z ustawieniami połączeń. Bez
- * folderów, wiadomości i haseł, bo serwer ich tu nie poda. Pasek z terminem jest zawsze widoczny.
+ * folderów, wiadomości i haseł, bo serwer ich tu nie poda. Pasek z terminem jest zawsze widoczny, a w „Ustawieniach”
+ * jest tylko „Wygląd”.
  */
 export function SupportView({
-  organizationName,
+  me,
   support,
   busy,
   onSignOut,
 }: {
-  organizationName: string;
+  me: Me;
   support: NonNullable<Me["support"]>;
   busy: boolean;
   onSignOut: () => void;
 }) {
+  const hash = useHash();
+  const view = parseView(hash);
+  useSettingsHotkeys();
   return (
     <AppShell titleBar={<SupportBanner expiresAt={support.expiresAt} />}>
-      <SidebarShell aria-label="Nawigacja AvenMail" footer={<SupportFooter busy={busy} onSignOut={onSignOut} />}>
-        <SupportHeader organizationName={organizationName} />
+      <SidebarShell
+        aria-label="Nawigacja AvenMail"
+        footer={<AppSidebarFooter me={me} view={view} busy={busy} onSignOut={onSignOut} />}
+      >
+        <AppSidebarHeader me={me} />
         <SidebarNav>
-          <SidebarItem icon={<Inbox aria-hidden />} label="Podłączone skrzynki" active />
+          <SidebarLink
+            href="#skrzynki"
+            icon={<Inbox aria-hidden />}
+            label="Podłączone skrzynki"
+            active={view === "mail"}
+          />
         </SidebarNav>
       </SidebarShell>
-      <Card surface="reading" className="min-w-0 flex-1 overflow-y-auto">
-        <main className="mx-auto flex max-w-4xl flex-col gap-6 p-6">
-          <CompanyMailboxes organizationName={organizationName} />
-        </main>
-      </Card>
+      {view === "settings" ? (
+        <SettingsView hash={hash} />
+      ) : (
+        <Card surface="reading" className="min-w-0 flex-1 overflow-y-auto">
+          <main className="mx-auto flex max-w-4xl flex-col gap-6 p-6">
+            <CompanyMailboxes organizationName={me.organization.name} />
+          </main>
+        </Card>
+      )}
     </AppShell>
-  );
-}
-
-function SupportHeader({ organizationName }: { organizationName: string }) {
-  const { collapsed } = useSidebar();
-  if (collapsed) {
-    return (
-      <div className="flex justify-center pt-3 pb-2" title={`AvenMail · ${organizationName}`}>
-        <ThemedProductIcon product="avenmail" size={32} alt="" />
-      </div>
-    );
-  }
-  return (
-    <div className="flex items-start gap-2.5 px-3 pt-3 pb-2">
-      <ThemedProductIcon product="avenmail" size={32} alt="" className="mt-0.5" />
-      <div className="min-w-0 flex-1">
-        <p className="text-xs font-medium tracking-wide text-text-tertiary uppercase">AvenMail</p>
-        <p className="truncate text-sm font-semibold text-text-primary">{organizationName}</p>
-        <p className="truncate text-xs text-text-secondary">Zespół Monorise</p>
-      </div>
-    </div>
-  );
-}
-
-function SupportFooter({ busy, onSignOut }: { busy: boolean; onSignOut: () => void }) {
-  const { collapsed } = useSidebar();
-  return (
-    <div className={cn("flex w-full flex-col gap-1", collapsed && "items-center")}>
-      <SidebarItem icon={<LogOut aria-hidden />} label="Wyloguj" onClick={onSignOut} disabled={busy} />
-      <SidebarCollapseButton />
-    </div>
   );
 }
 
@@ -145,7 +128,19 @@ function CompanyMailboxes({ organizationName }: { organizationName: string }) {
     content = (
       <ul className="flex flex-col gap-3" aria-label="Skrzynki">
         {found.map((mailbox) => (
-          <MailboxItem key={mailbox.id} mailbox={mailbox} />
+          <MailboxCard
+            key={mailbox.id}
+            email={mailbox.email}
+            personName={mailbox.ownerName}
+            subtitle={mailbox.ownerName ?? "Osoba, której nie ma już w katalogu firmy"}
+            imap={mailbox.imap}
+            smtp={mailbox.smtp}
+          >
+            <MailboxDetail label="Login">{mailbox.username ?? "Taki jak adres"}</MailboxDetail>
+            <MailboxDetail label="Nazwa nadawcy">{mailbox.displayName ?? "Nie podano"}</MailboxDetail>
+            <MailboxDetail label="Podłączona">{readerDate(mailbox.createdAt)}</MailboxDetail>
+            <MailboxDetail label="Ostatnia zmiana">{readerDate(mailbox.updatedAt)}</MailboxDetail>
+          </MailboxCard>
         ))}
       </ul>
     );
@@ -179,40 +174,5 @@ function CompanyMailboxes({ organizationName }: { organizationName: string }) {
       ) : null}
       {content}
     </>
-  );
-}
-
-function MailboxItem({ mailbox }: { mailbox: SupportMailbox }) {
-  const unencrypted = mailbox.imap.security === "none" || mailbox.smtp.security === "none";
-  return (
-    <li className="flex flex-col gap-4 rounded-card border border-border-secondary p-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <Avatar name={mailbox.ownerName ?? mailbox.email} seed={mailbox.email} />
-        <div className="min-w-0 flex-1 basis-48">
-          <h2 className="text-sm font-semibold wrap-anywhere text-text-primary">{mailbox.email}</h2>
-          <p className="text-xs wrap-anywhere text-text-secondary">
-            {mailbox.ownerName ?? "Osoba, której nie ma już w katalogu firmy"}
-          </p>
-        </div>
-        {unencrypted ? <Badge tone="warning">Bez szyfrowania</Badge> : null}
-      </div>
-      <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
-        <Detail label="Odbieranie (IMAP)">{serverLabel(mailbox.imap)}</Detail>
-        <Detail label="Wysyłanie (SMTP)">{serverLabel(mailbox.smtp)}</Detail>
-        <Detail label="Login">{mailbox.username ?? "Taki jak adres"}</Detail>
-        <Detail label="Nazwa nadawcy">{mailbox.displayName ?? "Nie podano"}</Detail>
-        <Detail label="Podłączona">{readerDate(mailbox.createdAt)}</Detail>
-        <Detail label="Ostatnia zmiana">{readerDate(mailbox.updatedAt)}</Detail>
-      </dl>
-    </li>
-  );
-}
-
-function Detail({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-xs text-text-tertiary">{label}</dt>
-      <dd className="wrap-anywhere text-text-primary">{children}</dd>
-    </div>
   );
 }

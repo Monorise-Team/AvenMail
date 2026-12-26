@@ -89,7 +89,9 @@ export function AccountDialog({
       await queryClient.invalidateQueries({ queryKey: ["accounts"] });
       onCreated(account.id);
       onOpenChange(false);
-      setPassword("");
+      // Okno zostaje w pamięci, a następna skrzynka ma mieć puste pola
+      for (const clear of [setEmail, setPassword, setDisplayName, setUsername]) clear("");
+      setNote(null);
     },
   });
 

@@ -53,6 +53,10 @@ pnpm dev:mobile         # aplikacja na telefon (Expo), łączy się z http://127
 
 Logowanie w aplikacjach: przycisk „Zaloguj się kontem Monorise” otwiera ekran logowania Core w przeglądarce systemowej. Aplikacja na komputer odbiera powrót na `http://127.0.0.1:<port>/oauth/callback` (RFC 8252), aplikacja na telefon przez `avenmail://` (w Expo Go przez `exp://127.0.0.1:8081`, dlatego Metro startuje z `--localhost`). Tokeny trzymają w systemowym sejfie: Pęk kluczy macOS, Credential Manager, Secret Service, Keychain i Keystore na telefonie. Adresy powrotu rejestruje w lokalnym Core `pnpm oauth:seed`.
 
+### AvenMail w przeglądarce i na komputerze
+
+Pasek boczny jest taki jak w pozostałych aplikacjach Monorise: firma i osoba, wybór skrzynki, „Napisz” i foldery, a na dole „Ustawienia”, „Przełącz konto” i „Wyloguj”. „Ustawienia” (skrót `g o`) mają sekcje „Wygląd” i „Skrzynki”, w której dodajesz i odłączasz skrzynki. Przełącznik aplikacji i „Przełącz konto” są tylko w przeglądarce. Zasady opisuje [`docs/agents/architecture.md`](docs/agents/architecture.md).
+
 ### AvenMail na telefonie
 
 Aplikacja na iPhone'a i Androida wygląda i działa jak poczta w przeglądarce: lista folderu, foldery z licznikami, czytanie z ukrytymi obrazami z internetu, odpowiedź, przekazanie, gwiazdka, przeniesienie, usunięcie, pisanie, kilka skrzynek i wybór motywu. Poczta zostaje tylko w pamięci aplikacji i znika po wylogowaniu. Budowanie na symulatorze i emulatorze oraz zasady opisuje [`docs/agents/mobile.md`](docs/agents/mobile.md).

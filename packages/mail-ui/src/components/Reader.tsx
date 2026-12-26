@@ -2,12 +2,35 @@
 
 import { displayName, formatAddresses, formatSize, readerDate, splitLinks } from "@aven/client/display";
 import type { Message } from "@aven/contracts";
-import { Avatar, Button, Card, CardHeader, EmptyState, Separator, Skeleton, Toolbar, Tooltip } from "@monorise-team/ui";
-import { Forward, Image as ImageIcon, MailOpen, Paperclip, Reply, ReplyAll, Star, Trash2 } from "lucide-react";
+import {
+  Avatar,
+  Button,
+  Card,
+  CardHeader,
+  cn,
+  EmptyState,
+  Separator,
+  Skeleton,
+  Toolbar,
+  Tooltip,
+} from "@monorise-team/ui";
+import {
+  ArrowLeft,
+  Forward,
+  Image as ImageIcon,
+  MailOpen,
+  Paperclip,
+  Reply,
+  ReplyAll,
+  Star,
+  Trash2,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import { hasRemoteImages, messageDocument } from "../lib/html.js";
 
 export interface ReaderActions {
+  /** Zamyka wiadomość; w wąskim oknie to powrót do listy. */
+  onBack: () => void;
   onReply: () => void;
   onReplyAll: () => void;
   onForward: () => void;
@@ -40,20 +63,35 @@ function HtmlBody({ html }: { html: string }) {
   );
 }
 
+/** Karta wiadomości. W wąskim oknie zajmuje miejsce listy, więc bez otwartej wiadomości (`open`) znika. */
 export function Reader({
+  open,
   message,
   loading,
   error,
   actions,
 }: {
+  open: boolean;
   message: Message | undefined;
   loading: boolean;
   error: string | null;
   actions: ReaderActions;
 }) {
+  const back = (
+    <Button
+      iconOnly
+      variant="ghost"
+      aria-label="Wróć do listy"
+      className="self-start min-[901px]:hidden"
+      onClick={actions.onBack}
+    >
+      <ArrowLeft />
+    </Button>
+  );
   if (loading) {
     return (
       <Card surface="reading" className="flex min-w-0 flex-1 flex-col gap-4 p-6" aria-busy>
+        {back}
         <Skeleton className="h-6 w-2/3" />
         <div className="flex items-center gap-3">
           <Skeleton className="size-10 rounded-full" />
@@ -67,11 +105,21 @@ export function Reader({
   }
   if (error || !message) {
     return (
-      <Card surface="reading" className="flex min-w-0 flex-1 items-center justify-center">
+      <Card
+        surface="reading"
+        className={cn("flex min-w-0 flex-1 flex-col items-center justify-center", !open && "max-[900px]:hidden")}
+      >
         <EmptyState
           icon={<MailOpen />}
           title={error ? "Nie udało się otworzyć wiadomości" : "Wybierz wiadomość"}
           description={error ?? "Kliknij wiadomość na liście albo użyj klawiszy J i K."}
+          action={
+            open ? (
+              <Button variant="secondary" icon={<ArrowLeft />} className="min-[901px]:hidden" onClick={actions.onBack}>
+                Wróć do listy
+              </Button>
+            ) : null
+          }
         />
       </Card>
     );
@@ -82,6 +130,7 @@ export function Reader({
     <Card surface="reading" className="flex min-w-0 flex-1 flex-col">
       <CardHeader className="justify-between">
         <Toolbar aria-label="Działania na wiadomości">
+          {back}
           <Tooltip content="Odpowiedz" shortcut="R">
             <Button iconOnly variant="ghost" aria-label="Odpowiedz" onClick={actions.onReply}>
               <Reply />
@@ -123,9 +172,9 @@ export function Reader({
       </CardHeader>
       <article className="mr-enter flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6" key={message.uid}>
         <h1 className="font-display text-xl font-semibold break-words">{message.subject || "(bez tematu)"}</h1>
-        <div className="flex items-start gap-3">
+        <div className="flex flex-wrap items-start gap-3">
           <Avatar name={displayName(message.from)} seed={message.from?.address ?? "?"} size="lg" />
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 basis-40">
             <p className="truncate text-sm font-semibold">{displayName(message.from)}</p>
             <p className="truncate text-xs text-text-tertiary">
               {message.from?.address} · do: {formatAddresses(message.to) || "—"}

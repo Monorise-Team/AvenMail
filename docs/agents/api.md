@@ -31,7 +31,10 @@ Każda chroniona trasa poza `GET /api/v1/me` i `GET /api/v1/me/capabilities` wym
 | `GET /api/v1/me`              | Sesja BFF (`sessionCookie`) | Pobiera profil osoby i firmy z Core (`GET /core/v1/me`) oraz `capabilities` (`hasProductAccess`, `readMail`, `sendMail`, `manageMailboxes`). Wywołania z tokenem `Bearer` dostają `403 PERMISSION_DENIED`. |
 | `GET /api/v1/me/capabilities` | `user`                      | Te same `capabilities` dla aplikacji na telefon, która profil osoby i firmy czyta bezpośrednio z Core API. Osoba bez produktu dostaje `hasProductAccess: false`.                                           |
 
-`GET /api/v1/me` zwraca też `support`: koniec dostępu operatora Monorise albo `null` u zwykłej osoby.
+`GET /api/v1/me` zwraca też:
+
+- `apps` (`products`, `portal`): aplikacje osoby z Core do przełącznika (ADR-0118), puste w trybie wsparcia,
+- `support`: koniec dostępu operatora Monorise albo `null` u zwykłej osoby.
 
 ### Tryb wsparcia
 

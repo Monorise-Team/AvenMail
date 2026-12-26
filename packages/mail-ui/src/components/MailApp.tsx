@@ -15,30 +15,19 @@ import {
   resolveAccessDenialMessage,
   type Draft,
 } from "@aven/client/display";
-import type { Folder, FolderRole, MailAccount, Me, Message, MessageSummary } from "@aven/contracts";
+import type { MailAccount, Me, Message, MessageSummary } from "@aven/contracts";
 import {
-  AppearanceControls,
   AppShell,
   Avatar,
   Button,
   Card,
   CardHeader,
-  Dialog,
+  cn,
   EmptyState,
   ListItem,
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuLabel,
-  MenuSeparator,
-  MenuTrigger,
-  SidebarItem,
-  SidebarNav,
-  SidebarSection,
   Skeleton,
   TitleBar,
   TooltipProvider,
-  useTheme,
 } from "@monorise-team/ui";
 import {
   QueryClient,
@@ -48,43 +37,20 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import {
-  Archive,
-  ChevronDown,
-  FileText,
-  Folder as FolderIcon,
-  Inbox,
-  LogOut,
-  Moon,
-  Palette,
-  PenSquare,
-  Plus,
-  RefreshCw,
-  Send,
-  ShieldAlert,
-  Star,
-  Sun,
-  Trash2,
-} from "lucide-react";
+import { Inbox, Plus, RefreshCw, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { readAccountParam } from "../lib/access.js";
+import { useAccounts } from "../lib/accounts.js";
 import { MailContext, useMailClient, type Platform } from "../lib/context.js";
+import { openHash, parseView, useHash, VIEW_HASHES } from "../lib/views.js";
 import { AccountDialog } from "./AccountDialog.js";
+import { useSettingsHotkeys } from "./AppSidebar.js";
 import { Composer } from "./Composer.js";
+import { MailSidebar } from "./MailSidebar.js";
 import { Reader } from "./Reader.js";
+import { MailboxSettings, SettingsView } from "./SettingsView.js";
 import { LoadErrorView, LoadingView, NoAccessView, SignIn, SupportEndedView } from "./SignIn.js";
 import { SupportView } from "./SupportView.js";
-
-const ROLE_ICONS: Record<FolderRole, ReactNode> = {
-  inbox: <Inbox />,
-  flagged: <Star />,
-  drafts: <FileText />,
-  sent: <Send />,
-  archive: <Archive />,
-  junk: <ShieldAlert />,
-  trash: <Trash2 />,
-  all: <FolderIcon />,
-};
 
 const PAGE_SIZE = 50;
 
@@ -165,14 +131,7 @@ function Session() {
   }
 
   if (me.data.support) {
-    return (
-      <SupportView
-        organizationName={me.data.organization.name}
-        support={me.data.support}
-        busy={busy}
-        onSignOut={() => void handleSignOut()}
-      />
-    );
+    return <SupportView me={me.data} support={me.data.support} busy={busy} onSignOut={() => void handleSignOut()} />;
   }
 
   const accessDenialMessage = resolveAccessDenialMessage(me.data.capabilities);
@@ -188,7 +147,7 @@ function Session() {
     );
   }
 
-  return <Mailbox me={me.data} onSignOut={handleSignOut} />;
+  return <Mailbox me={me.data} busy={busy} onSignOut={() => void handleSignOut()} />;
 }
 
 interface Selection {
@@ -196,22 +155,24 @@ interface Selection {
   uid: number | null;
 }
 
-function Mailbox({ me, onSignOut }: { me: Me; onSignOut: () => Promise<void> }) {
+const INBOX: Selection = { folder: "INBOX", uid: null };
+
+function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: () => void }) {
   const { client, platform } = useMailClient();
   const queryClient = useQueryClient();
-  const { resolvedMode, setAppearance } = useTheme();
+  const hash = useHash();
+  const view = parseView(hash);
   const userName = me.employee.fullName || me.account.email || "Konto Monorise";
   const allowRead = canReadMail(me.capabilities);
   const allowSend = canSendMail(me.capabilities);
   const allowManageMailboxes = canManageMailboxes(me.capabilities);
 
-  const accounts = useQuery({ queryKey: ["accounts"], queryFn: () => client.accounts.list() });
+  const accounts = useAccounts();
   const [accountId, setAccountId] = useState<string | null>(() =>
     typeof window === "undefined" ? null : readAccountParam(window.location.search),
   );
-  const [selection, setSelection] = useState<Selection>({ folder: "INBOX", uid: null });
+  const [selection, setSelection] = useState<Selection>(INBOX);
   const [accountDialog, setAccountDialog] = useState(false);
-  const [appearanceDialog, setAppearanceDialog] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
 
   const account: MailAccount | undefined = accounts.data?.find((a) => a.id === accountId) ?? accounts.data?.[0];
@@ -230,6 +191,7 @@ function Mailbox({ me, onSignOut }: { me: Me; onSignOut: () => Promise<void> }) 
     getNextPageParam: (last) => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
     enabled: Boolean(activeId && allowRead),
   });
+  const currentFolder = folders.data?.find((folder) => folder.path === selection.folder);
   const list: MessageSummary[] = useMemo(
     () => messages.data?.pages.flatMap((page) => page.messages) ?? [],
     [messages.data],
@@ -285,11 +247,20 @@ function Mailbox({ me, onSignOut }: { me: Me; onSignOut: () => Promise<void> }) 
     setDraft(forwardDraft(opened));
   }, [allowSend, opened]);
 
-  // Skróty klawiszowe jak w desktopowym Aven
+  const openAccount = useCallback((id: string) => {
+    setAccountId(id);
+    setSelection(INBOX);
+  }, []);
+
+  const closeMessage = useCallback(() => setSelection((current) => ({ ...current, uid: null })), []);
+
+  useSettingsHotkeys();
+
+  // Skróty klawiszowe jak w desktopowym Aven; w „Ustawieniach” nie zmieniają niewidocznej poczty
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null;
-      if (event.metaKey || event.ctrlKey || event.altKey || draft || accountDialog || appearanceDialog) return;
+      if (event.metaKey || event.ctrlKey || event.altKey || draft || accountDialog || view !== "mail") return;
       if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
       const index = list.findIndex((m) => m.uid === selection.uid);
       const go = (next: number) => {
@@ -335,7 +306,7 @@ function Mailbox({ me, onSignOut }: { me: Me; onSignOut: () => Promise<void> }) 
           else return;
           break;
         case "Escape":
-          setSelection((current) => ({ ...current, uid: null }));
+          closeMessage();
           break;
         default:
           return;
@@ -348,7 +319,7 @@ function Mailbox({ me, onSignOut }: { me: Me; onSignOut: () => Promise<void> }) 
     accountDialog,
     allowRead,
     allowSend,
-    appearanceDialog,
+    closeMessage,
     draft,
     forward,
     list,
@@ -357,6 +328,7 @@ function Mailbox({ me, onSignOut }: { me: Me; onSignOut: () => Promise<void> }) 
     reply,
     selection.uid,
     setFlags,
+    view,
   ]);
 
   const titleBar =
@@ -372,292 +344,198 @@ function Mailbox({ me, onSignOut }: { me: Me; onSignOut: () => Promise<void> }) 
       </TitleBar>
     ) : undefined;
 
-  if (accounts.isPending) {
-    return (
-      <AppShell titleBar={titleBar}>
-        <Card surface="side" className="w-64 p-3">
-          <Skeleton className="h-9 w-full" />
-        </Card>
+  let content: ReactNode;
+  if (view === "settings") {
+    content = (
+      <SettingsView
+        hash={hash}
+        mailboxes={
+          <MailboxSettings
+            userName={userName}
+            canManage={allowManageMailboxes}
+            onAdd={() => setAccountDialog(true)}
+            onRemoved={(id) => {
+              if (id !== activeId) return;
+              setAccountId(null);
+              setSelection(INBOX);
+            }}
+          />
+        }
+      />
+    );
+  } else if (accounts.isPending) {
+    content = (
+      <>
         <Card surface="middle" className="w-96" />
         <Card surface="reading" className="flex-1" />
-      </AppShell>
+      </>
     );
-  }
-
-  if (accounts.error) {
-    return (
-      <AppShell titleBar={titleBar}>
-        <Card surface="reading" className="flex flex-1 items-center justify-center">
-          <EmptyState
-            icon={<ShieldAlert />}
-            title="Nie udało się pobrać skrzynek"
-            description={errorMessage(accounts.error)}
-            action={
-              <div className="flex flex-wrap gap-2">
-                <Button variant="primary" icon={<RefreshCw />} onClick={() => void accounts.refetch()}>
-                  Spróbuj ponownie
-                </Button>
-                <Button variant="secondary" icon={<LogOut />} onClick={() => void onSignOut()}>
-                  Wyloguj się
-                </Button>
-              </div>
-            }
-          />
-        </Card>
-      </AppShell>
+  } else if (accounts.error) {
+    content = (
+      <Card surface="reading" className="flex flex-1 items-center justify-center">
+        <EmptyState
+          icon={<ShieldAlert />}
+          title="Nie udało się pobrać skrzynek"
+          description={errorMessage(accounts.error)}
+          action={
+            <Button variant="primary" icon={<RefreshCw />} onClick={() => void accounts.refetch()}>
+              Spróbuj ponownie
+            </Button>
+          }
+        />
+      </Card>
     );
-  }
-
-  if (!account) {
-    return (
-      <AppShell titleBar={titleBar}>
-        <Card surface="reading" className="flex flex-1 items-center justify-center">
-          <EmptyState
-            icon={<Inbox />}
-            title={`Witaj, ${userName}`}
-            description={
-              allowManageMailboxes
-                ? "Dodaj pierwszą skrzynkę: wystarczy adres i hasło. Serwery podpowiemy dla znanych dostawców."
-                : "Nie masz jeszcze podłączonej skrzynki pocztowej. Poproś administratora firmy o uprawnienie zarządzania skrzynkami."
-            }
-            action={
-              <div className="flex flex-wrap justify-center gap-2">
-                {allowManageMailboxes ? (
-                  <Button variant="primary" size="lg" icon={<Plus />} onClick={() => setAccountDialog(true)}>
-                    Dodaj skrzynkę
+  } else if (!account) {
+    content = (
+      <Card surface="reading" className="flex flex-1 items-center justify-center">
+        <EmptyState
+          icon={<Inbox />}
+          title={`Witaj, ${userName}`}
+          description={
+            allowManageMailboxes
+              ? "Dodaj pierwszą skrzynkę: wystarczy adres i hasło. Serwery podpowiemy dla znanych dostawców."
+              : "Nie masz jeszcze podłączonej skrzynki pocztowej. Poproś administratora firmy o uprawnienie zarządzania skrzynkami."
+          }
+          action={
+            allowManageMailboxes ? (
+              <Button variant="primary" size="lg" icon={<Plus />} onClick={() => setAccountDialog(true)}>
+                Dodaj skrzynkę
+              </Button>
+            ) : null
+          }
+        />
+      </Card>
+    );
+  } else {
+    content = (
+      <>
+        <Card
+          surface="middle"
+          className={cn(
+            "flex w-96 shrink-0 flex-col max-[900px]:w-auto max-[900px]:min-w-0 max-[900px]:flex-1",
+            selection.uid !== null && "max-[900px]:hidden",
+          )}
+        >
+          <CardHeader className="justify-between">
+            <span className="truncate text-sm font-semibold">
+              {currentFolder ? folderLabel(currentFolder) : selection.folder}
+            </span>
+            {allowRead ? (
+              <Button
+                iconOnly
+                variant="ghost"
+                aria-label="Odśwież"
+                onClick={() => void refreshLists()}
+                disabled={messages.isFetching}
+              >
+                <RefreshCw className={messages.isFetching ? "animate-spin" : undefined} />
+              </Button>
+            ) : null}
+          </CardHeader>
+          <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2" role="list" aria-label="Wiadomości">
+            {!allowRead ? (
+              <EmptyState
+                icon={<ShieldAlert />}
+                title="Brak uprawnienia do odczytu"
+                description="Twoja rola nie pozwala na przeglądanie wiadomości."
+              />
+            ) : messages.isPending ? (
+              Array.from({ length: 8 }, (_, i) => (
+                <div key={i} className="flex gap-3 px-3 py-2.5">
+                  <Skeleton className="size-8 rounded-full" />
+                  <div className="flex flex-1 flex-col gap-2">
+                    <Skeleton className="h-3.5 w-1/2" />
+                    <Skeleton className="h-3.5 w-5/6" />
+                  </div>
+                </div>
+              ))
+            ) : messages.error ? (
+              <EmptyState
+                icon={<ShieldAlert />}
+                title="Nie udało się pobrać wiadomości"
+                description={errorMessage(messages.error)}
+              />
+            ) : list.length === 0 ? (
+              <EmptyState icon={<Inbox />} title="Pusto" description="W tym folderze nie ma wiadomości." />
+            ) : (
+              <>
+                {list.map((item) => (
+                  <div role="listitem" key={item.uid}>
+                    <ListItem
+                      leading={<Avatar name={displayName(item.from)} seed={item.from?.address ?? "?"} />}
+                      title={displayName(item.from)}
+                      meta={listDate(item.date)}
+                      subtitle={item.subject || "(bez tematu)"}
+                      preview={item.preview}
+                      unread={!item.seen}
+                      selected={selection.uid === item.uid}
+                      onClick={() => setSelection((current) => ({ ...current, uid: item.uid }))}
+                    />
+                  </div>
+                ))}
+                {messages.hasNextPage ? (
+                  <Button
+                    variant="ghost"
+                    className="mx-auto my-2"
+                    onClick={() => void messages.fetchNextPage()}
+                    disabled={messages.isFetchingNextPage}
+                  >
+                    {messages.isFetchingNextPage ? "Ładowanie…" : "Pokaż starsze"}
                   </Button>
                 ) : null}
-                <Button variant="secondary" size="lg" icon={<LogOut />} onClick={() => void onSignOut()}>
-                  Wyloguj się
-                </Button>
-              </div>
-            }
-          />
+              </>
+            )}
+          </div>
         </Card>
-        {allowManageMailboxes ? (
-          <AccountDialog open={accountDialog} onOpenChange={setAccountDialog} onCreated={setAccountId} />
-        ) : null}
-      </AppShell>
+
+        <Reader
+          open={selection.uid !== null}
+          message={selection.uid ? message.data : undefined}
+          loading={Boolean(selection.uid) && message.isPending}
+          error={message.error ? errorMessage(message.error) : null}
+          actions={{
+            onBack: closeMessage,
+            onReply: () => reply(false),
+            onReplyAll: () => reply(true),
+            onForward: forward,
+            onToggleFlag: () => opened && setFlags.mutate({ uid: opened.uid, flagged: !opened.flagged }),
+            onMarkUnread: () => opened && setFlags.mutate({ uid: opened.uid, seen: false }),
+            onDelete: () => selection.uid && remove.mutate(selection.uid),
+          }}
+        />
+      </>
     );
   }
-
-  const folderList: Folder[] = folders.data ?? [];
-  const currentFolder = folderList.find((f) => f.path === selection.folder);
 
   return (
     <AppShell titleBar={titleBar}>
-      <Card surface="side" className="flex w-64 shrink-0 flex-col gap-3 p-3">
-        <Menu>
-          <MenuTrigger asChild>
-            <button
-              type="button"
-              className="mr-row mr-press flex items-center gap-2.5 px-1 py-1 text-left hover:bg-bg-hover"
-              aria-label="Skrzynki i konto"
-            >
-              <Avatar name={account.displayName ?? account.email} seed={account.email} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold">{account.displayName ?? userName}</span>
-                <span className="block truncate text-xs text-text-tertiary">{account.email}</span>
-              </span>
-              <ChevronDown className="size-4 text-text-tertiary" aria-hidden />
-            </button>
-          </MenuTrigger>
-          <MenuContent align="start" className="w-60">
-            <MenuLabel>
-              {userName} · {me.organization.name}
-            </MenuLabel>
-            <MenuSeparator />
-            <MenuLabel>Skrzynki</MenuLabel>
-            {accounts.data?.map((item) => (
-              <MenuItem
-                key={item.id}
-                onSelect={() => {
-                  setAccountId(item.id);
-                  setSelection({ folder: "INBOX", uid: null });
-                }}
-              >
-                {item.email}
-              </MenuItem>
-            ))}
-            {allowManageMailboxes ? (
-              <MenuItem icon={<Plus />} onSelect={() => setAccountDialog(true)}>
-                Dodaj skrzynkę
-              </MenuItem>
-            ) : null}
-            <MenuSeparator />
-            <MenuItem
-              icon={resolvedMode === "dark" ? <Sun /> : <Moon />}
-              onSelect={() => setAppearance({ mode: resolvedMode === "dark" ? "light" : "dark" })}
-            >
-              {resolvedMode === "dark" ? "Tryb jasny" : "Tryb ciemny"}
-            </MenuItem>
-            <MenuItem icon={<Palette />} onSelect={() => setAppearanceDialog(true)}>
-              Wygląd
-            </MenuItem>
-            <MenuItem icon={<LogOut />} onSelect={() => void onSignOut()}>
-              Wyloguj się
-            </MenuItem>
-          </MenuContent>
-        </Menu>
-        {allowSend ? (
-          <Button
-            variant="primary"
-            size="lg"
-            icon={<PenSquare />}
-            className="w-full rounded-full"
-            onClick={() => setDraft(emptyDraft)}
-          >
-            Napisz
-          </Button>
-        ) : null}
-        <SidebarNav aria-label="Foldery" className="min-h-0 flex-1 overflow-y-auto">
-          {!allowRead ? (
-            <p className="px-2 text-xs text-text-tertiary">Brak uprawnienia do odczytu poczty.</p>
-          ) : folders.isPending ? (
-            <div className="flex flex-col gap-2 px-2">
-              {Array.from({ length: 6 }, (_, i) => (
-                <Skeleton key={i} className="h-6 w-full" />
-              ))}
-            </div>
-          ) : folders.error ? (
-            <p className="px-2 text-sm text-danger">{errorMessage(folders.error)}</p>
-          ) : (
-            <>
-              <SidebarSection>
-                {folderList
-                  .filter((folder) => folder.role)
-                  .map((folder) => (
-                    <SidebarItem
-                      key={folder.path}
-                      icon={ROLE_ICONS[folder.role!]}
-                      label={folderLabel(folder)}
-                      count={folder.role === "inbox" || folder.role === "drafts" ? folder.unread : undefined}
-                      active={selection.folder === folder.path}
-                      onClick={() => setSelection({ folder: folder.path, uid: null })}
-                    />
-                  ))}
-              </SidebarSection>
-              {folderList.some((folder) => !folder.role) ? (
-                <SidebarSection title="Foldery">
-                  {folderList
-                    .filter((folder) => !folder.role)
-                    .map((folder) => (
-                      <SidebarItem
-                        key={folder.path}
-                        icon={<FolderIcon />}
-                        label={folder.name}
-                        count={folder.unread || undefined}
-                        active={selection.folder === folder.path}
-                        onClick={() => setSelection({ folder: folder.path, uid: null })}
-                      />
-                    ))}
-                </SidebarSection>
-              ) : null}
-            </>
-          )}
-        </SidebarNav>
-      </Card>
-
-      <Card surface="middle" className="flex w-96 shrink-0 flex-col">
-        <CardHeader className="justify-between">
-          <span className="truncate text-sm font-semibold">
-            {currentFolder ? folderLabel(currentFolder) : selection.folder}
-          </span>
-          {allowRead ? (
-            <Button
-              iconOnly
-              variant="ghost"
-              aria-label="Odśwież"
-              onClick={() => void refreshLists()}
-              disabled={messages.isFetching}
-            >
-              <RefreshCw className={messages.isFetching ? "animate-spin" : undefined} />
-            </Button>
-          ) : null}
-        </CardHeader>
-        <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2" role="list" aria-label="Wiadomości">
-          {!allowRead ? (
-            <EmptyState
-              icon={<ShieldAlert />}
-              title="Brak uprawnienia do odczytu"
-              description="Twoja rola nie pozwala na przeglądanie wiadomości."
-            />
-          ) : messages.isPending ? (
-            Array.from({ length: 8 }, (_, i) => (
-              <div key={i} className="flex gap-3 px-3 py-2.5">
-                <Skeleton className="size-8 rounded-full" />
-                <div className="flex flex-1 flex-col gap-2">
-                  <Skeleton className="h-3.5 w-1/2" />
-                  <Skeleton className="h-3.5 w-5/6" />
-                </div>
-              </div>
-            ))
-          ) : messages.error ? (
-            <EmptyState
-              icon={<ShieldAlert />}
-              title="Nie udało się pobrać wiadomości"
-              description={errorMessage(messages.error)}
-            />
-          ) : list.length === 0 ? (
-            <EmptyState icon={<Inbox />} title="Pusto" description="W tym folderze nie ma wiadomości." />
-          ) : (
-            <>
-              {list.map((item) => (
-                <div role="listitem" key={item.uid}>
-                  <ListItem
-                    leading={<Avatar name={displayName(item.from)} seed={item.from?.address ?? "?"} />}
-                    title={displayName(item.from)}
-                    meta={listDate(item.date)}
-                    subtitle={item.subject || "(bez tematu)"}
-                    preview={item.preview}
-                    unread={!item.seen}
-                    selected={selection.uid === item.uid}
-                    onClick={() => setSelection((current) => ({ ...current, uid: item.uid }))}
-                  />
-                </div>
-              ))}
-              {messages.hasNextPage ? (
-                <Button
-                  variant="ghost"
-                  className="mx-auto my-2"
-                  onClick={() => void messages.fetchNextPage()}
-                  disabled={messages.isFetchingNextPage}
-                >
-                  {messages.isFetchingNextPage ? "Ładowanie…" : "Pokaż starsze"}
-                </Button>
-              ) : null}
-            </>
-          )}
-        </div>
-      </Card>
-
-      <Reader
-        message={selection.uid ? message.data : undefined}
-        loading={Boolean(selection.uid) && message.isPending}
-        error={message.error ? errorMessage(message.error) : null}
-        actions={{
-          onReply: () => reply(false),
-          onReplyAll: () => reply(true),
-          onForward: forward,
-          onToggleFlag: () => opened && setFlags.mutate({ uid: opened.uid, flagged: !opened.flagged }),
-          onMarkUnread: () => opened && setFlags.mutate({ uid: opened.uid, seen: false }),
-          onDelete: () => selection.uid && remove.mutate(selection.uid),
+      <MailSidebar
+        me={me}
+        view={view}
+        busy={busy}
+        accounts={accounts.data ?? []}
+        account={account}
+        folders={folders}
+        folder={selection.folder}
+        allowRead={allowRead}
+        allowManageMailboxes={allowManageMailboxes}
+        onOpenAccount={(id) => {
+          openAccount(id);
+          openHash(VIEW_HASHES.mail);
         }}
+        onOpenFolder={(folder) => {
+          setSelection({ folder, uid: null });
+          openHash(VIEW_HASHES.mail);
+        }}
+        onAddAccount={() => setAccountDialog(true)}
+        onCompose={allowSend ? () => setDraft(emptyDraft) : undefined}
+        onSignOut={onSignOut}
       />
-
+      {content}
       {allowManageMailboxes ? (
-        <AccountDialog open={accountDialog} onOpenChange={setAccountDialog} onCreated={setAccountId} />
+        <AccountDialog open={accountDialog} onOpenChange={setAccountDialog} onCreated={openAccount} />
       ) : null}
-      <Dialog
-        open={appearanceDialog}
-        onOpenChange={setAppearanceDialog}
-        title="Wygląd"
-        description="Ustawienia zapisują się w tej przeglądarce i działają od razu w całej aplikacji."
-        className="max-w-xl"
-      >
-        <AppearanceControls />
-      </Dialog>
-      {draft && allowSend ? (
+      {account && draft && allowSend ? (
         <Composer
           accountId={account.id}
           from={account.displayName ? `${account.displayName} <${account.email}>` : account.email}

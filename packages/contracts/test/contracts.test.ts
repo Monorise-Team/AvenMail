@@ -94,6 +94,7 @@ describe("schematy", () => {
       employee: { id: "emp-1", firstName: "Anna", lastName: "Nowak", fullName: "Anna Nowak", jobTitle: null },
       organization: { id: "org-1", name: "Acme" },
       capabilities: caps,
+      apps: { products: ["avenmail"], portal: false },
       support: null,
     });
     expect(me.capabilities.readMail).toBe(true);

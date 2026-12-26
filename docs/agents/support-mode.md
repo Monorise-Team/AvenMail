@@ -32,7 +32,7 @@ Logowania, blokady zapisu i dziennika pilnuje opcja `support` w `createWebAuth` 
 
 ## Ekran
 
-`GET /api/v1/me` zwraca `support.expiresAt`, a `MailApp` pokazuje wtedy `SupportView` z `packages/mail-ui` zamiast poczty: pasek `SupportBanner`, listę skrzynek z wyszukiwaniem i „Wyloguj”.
+`GET /api/v1/me` zwraca `support.expiresAt`, a `MailApp` pokazuje wtedy `SupportView` z `packages/mail-ui` zamiast poczty: pasek `SupportBanner`, listę skrzynek z wyszukiwaniem, „Ustawienia” tylko z sekcją „Wygląd” i „Wyloguj”. Przełącznika aplikacji i „Przełącz konto” nie ma, a pole `apps` jest puste.
 
 Co minutę i po powrocie do okna aplikacja sprawdza sesję. Po jej końcu operator widzi „Tryb wsparcia się skończył” zamiast ekranu logowania.
 
