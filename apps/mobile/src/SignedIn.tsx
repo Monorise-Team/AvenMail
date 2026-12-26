@@ -19,6 +19,7 @@ import type { RootStackParams } from "./navigation";
 import { AddAccount } from "./screens/AddAccount";
 import { Compose } from "./screens/Compose";
 import { MessageView } from "./screens/MessageView";
+import { Search } from "./screens/Search";
 import { Tabs } from "./screens/Tabs";
 
 const Stack = createNativeStackNavigator<RootStackParams>();
@@ -112,6 +113,7 @@ function Mail({ appearance, onAppearanceChange, onSignOut }: Omit<SignedInProps,
           <Stack.Navigator screenOptions={{ headerShown: false }}>
             <Stack.Screen name="Tabs" component={Tabs} />
             <Stack.Screen name="Message" component={MessageView} />
+            <Stack.Screen name="Search" component={Search} />
             <Stack.Group
               screenOptions={{
                 presentation: "fullScreenModal",
