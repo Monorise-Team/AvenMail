@@ -12,6 +12,7 @@ import {
   normalizeSearch,
   permanentRemovalQuestion,
   resolveAccessDenialMessage,
+  SEARCH_MAX_LENGTH,
   type Draft,
 } from "@aven/client/display";
 import type { Folder, MailAccount, Me, Message, MessageRef, MessageSummary } from "@aven/contracts";
@@ -19,6 +20,7 @@ import {
   AppShell,
   Button,
   Card,
+  cn,
   ConfirmDialog,
   EmptyState,
   ShortcutsHelp,
@@ -45,6 +47,7 @@ import { downloadInBrowser } from "../lib/files.js";
 import { useMessageActions } from "../lib/message-actions.js";
 import { foldersQuery, useNewMail, useUnreadTitle, type NewMailTarget } from "../lib/new-mail.js";
 import { useOutbox, type ReturnedMessage } from "../lib/outbox.js";
+import { readPreferences, usePreferences } from "../lib/preferences.js";
 import { richDraft, richForward, richNew, richReply } from "../lib/rich-drafts.js";
 import { SHORTCUTS } from "../lib/shortcuts.js";
 import { openHash, parseView, useHash, VIEW_HASHES } from "../lib/views.js";
@@ -62,6 +65,7 @@ import { LoadErrorView, LoadingView, NoAccessView, SignIn, SupportEndedView } fr
 import { SupportView } from "./SupportView.js";
 
 const PAGE_SIZE = 50;
+const MARK_READ_DELAY_MS = 2_000;
 
 /** Jak często AvenMail sprawdza, czy zgoda na dostęp serwisowy jeszcze trwa (ADR-0119). */
 const SUPPORT_CHECK_MS = 60_000;
@@ -201,10 +205,12 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   const allowManageMailboxes = canManageMailboxes(me.capabilities);
 
   const accounts = useAccounts();
+  const preferences = usePreferences();
   const [accountId, setAccountId] = useState<string | null>(() =>
     typeof window === "undefined" ? null : readAccountParam(window.location.search),
   );
   const [selection, setSelection] = useState<Selection>(INBOX);
+  const [unreadOnly, setUnreadOnly] = useState(false);
   const [searchInput, setSearchInput] = useState("");
   const [activeSearch, setActiveSearch] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -225,22 +231,28 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   const folders = useQuery({ ...foldersQuery(client, activeId), enabled: Boolean(activeId && allowRead) });
   useUnreadTitle(folders.data);
 
+  const effectiveSearch = unreadOnly
+    ? activeSearch
+      ? `jest:nieprzeczytane ${activeSearch}`.slice(0, SEARCH_MAX_LENGTH).trimEnd()
+      : "jest:nieprzeczytane"
+    : activeSearch;
+
   const messages = useInfiniteQuery({
     queryKey: ["messages", activeId, selection.folder],
     queryFn: ({ pageParam }) => client.mail.messages(activeId!, selection.folder, pageParam, PAGE_SIZE),
     initialPageParam: 1,
     getNextPageParam: (last) => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
-    enabled: Boolean(activeId && allowRead && !activeSearch),
+    enabled: Boolean(activeId && allowRead && !effectiveSearch),
   });
   const search = useInfiniteQuery({
-    queryKey: ["messages", activeId, selection.folder, "search", activeSearch],
-    queryFn: ({ pageParam }) => client.mail.search(activeId!, selection.folder, activeSearch!, pageParam, PAGE_SIZE),
+    queryKey: ["messages", activeId, selection.folder, "search", effectiveSearch],
+    queryFn: ({ pageParam }) => client.mail.search(activeId!, selection.folder, effectiveSearch!, pageParam, PAGE_SIZE),
     initialPageParam: 1,
     getNextPageParam: (last) => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
-    enabled: Boolean(activeId && allowRead && activeSearch),
+    enabled: Boolean(activeId && allowRead && effectiveSearch),
   });
   const { refetch: refetchSearch } = search;
-  const activeFeed = activeSearch ? search : messages;
+  const activeFeed = effectiveSearch ? search : messages;
   const currentFolder = folders.data?.find((folder) => folder.path === selection.folder);
   const folderName = currentFolder ? folderLabel(currentFolder) : selection.folder;
   const list: MessageSummary[] = useMemo(
@@ -278,8 +290,8 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     ]);
   }, [activeId, queryClient]);
 
-  /** Lista, której dotyczy zaznaczenie; w innym folderze, skrzynce albo wyszukiwaniu nic nie jest zaznaczone. */
-  const listKey = JSON.stringify([activeId, selection.folder, activeSearch]);
+  /** Lista, której dotyczy zaznaczenie; w innym folderze, skrzynce, filtrze albo wyszukiwaniu nic nie jest zaznaczone. */
+  const listKey = JSON.stringify([activeId, selection.folder, activeSearch, unreadOnly]);
   const [checkedIn, setCheckedIn] = useState({ listKey, uids: NOTHING_CHECKED });
   const checked = checkedIn.listKey === listKey ? checkedIn.uids : NOTHING_CHECKED;
   const checkedMessages = list.filter(({ uid }) => checked.has(uid));
@@ -288,12 +300,25 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   const [moving, setMoving] = useState(false);
   /** Od tej wiadomości zaznacza kliknięcie z klawiszem Shift. */
   const checkedFrom = useRef<number | null>(null);
+  const pendingReadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelPendingRead = useCallback(() => {
+    if (pendingReadTimer.current !== null) {
+      clearTimeout(pendingReadTimer.current);
+      pendingReadTimer.current = null;
+    }
+  }, []);
 
   const actions = useMessageActions(activeId, selection.folder, folders.data ?? NO_FOLDERS, (uids) => {
     const taken = new Set(uids);
     setSelection((current) => (current.uid && taken.has(current.uid) ? { ...current, uid: null } : current));
     setChecked([...checked].filter((uid) => !taken.has(uid)));
   });
+  const setFlags = (uids: readonly number[], flags: { seen?: boolean; flagged?: boolean }) => {
+    if (flags.seen !== undefined) cancelPendingRead();
+    actions.setFlags(uids, flags);
+  };
+  // Przekazujemy osobny obiekt do listy i palety, żeby `actions.asked` i `actions.archive` pozostały poza refem
+  const menuActions = { ...actions, setFlags };
 
   const openMessage = (uid: number) => {
     setSelection((current) => ({ ...current, uid }));
@@ -311,12 +336,25 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     }
   };
 
-  // Otwarta wiadomość staje się przeczytana
+  // Otwarta wiadomość staje się przeczytana według ustawienia; zmiana ustawienia w trakcie nie działa wstecz
   const opened = openUid ? message.data : undefined;
+  const openedKey = opened ? `${activeId ?? ""}\0${selection.folder}\0${opened.uid}` : null;
+  const onMessageOpened = useEffectEvent(() => {
+    if (!opened || opened.seen) return;
+    if (preferences.markRead === "instant") {
+      actions.setFlags([opened.uid], { seen: true });
+    } else if (preferences.markRead === "delayed") {
+      const { uid } = opened;
+      pendingReadTimer.current = setTimeout(() => {
+        pendingReadTimer.current = null;
+        if (readPreferences().markRead === "delayed") actions.setFlags([uid], { seen: true });
+      }, MARK_READ_DELAY_MS);
+    }
+  });
   useEffect(() => {
-    if (opened && !opened.seen) actions.setFlags([opened.uid], { seen: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- tylko przy otwarciu nowej wiadomości
-  }, [opened?.uid]);
+    if (openedKey !== null) onMessageOpened();
+    return cancelPendingRead;
+  }, [openedKey, cancelPendingRead]);
 
   /** Ostatnio otwarta wiadomość i jej miejsce na liście, żeby J i K szły dalej także po jej zamknięciu. */
   const lastOpened = useRef({ listKey, uid: 0, index: 0 });
@@ -398,6 +436,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     (id: string) => {
       setAccountId(id);
       setSelection(INBOX);
+      setUnreadOnly(false);
       clearSearch();
     },
     [clearSearch],
@@ -405,6 +444,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
 
   const openFolder = (path: string, uid: number | null = null) => {
     setSelection({ folder: path, uid });
+    setUnreadOnly(false);
     clearSearch();
     openHash(VIEW_HASHES.mail);
   };
@@ -454,13 +494,19 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
       case "a":
       case "f":
         if (!write || !opened || opened.draft) return false;
-        (key === "r" ? write.onReply : key === "a" ? write.onReplyAll : write.onForward)(opened.uid);
+        (key === "r"
+          ? preferences.defaultReply === "all"
+            ? write.onReplyAll
+            : write.onReply
+          : key === "a"
+            ? write.onReplyAll
+            : write.onForward)(opened.uid);
         return true;
       case "s":
         actions.setFlags(uids, { flagged: !targets.every(({ flagged }) => flagged) });
         return uids.length > 0;
       case "u":
-        actions.setFlags(uids, { seen: targets.every(({ seen }) => !seen) });
+        setFlags(uids, { seen: targets.every(({ seen }) => !seen) });
         return uids.length > 0;
       case "x": {
         const uid = messageAt(document.activeElement) ?? openUid;
@@ -547,6 +593,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
                 if (id !== activeId) return;
                 setAccountId(null);
                 setSelection(INBOX);
+                setUnreadOnly(false);
                 clearSearch();
               }}
             />
@@ -599,12 +646,19 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     );
   } else {
     content = (
-      <>
+      <div
+        className={cn(
+          "flex min-h-0 min-w-0 flex-1 gap-card",
+          preferences.readingPane === "bottom" ? "min-[901px]:flex-col" : "flex-row",
+        )}
+      >
         <MessageList
           folder={selection.folder}
           folderName={folderName}
           folders={folders.data ?? NO_FOLDERS}
           allowRead={allowRead}
+          readingPane={preferences.readingPane}
+          unreadOnly={unreadOnly}
           activeSearch={activeSearch}
           searchInput={searchInput}
           searchRef={searchRef}
@@ -618,10 +672,11 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
           error={activeFeed.error}
           hasNextPage={activeFeed.hasNextPage}
           isFetchingNextPage={activeFeed.isFetchingNextPage}
+          onToggleUnreadOnly={() => setUnreadOnly((current) => !current)}
           onSearchInputChange={setSearchInput}
           onSearchSubmit={submitSearch}
           onSearchClear={clearSearch}
-          actions={actions}
+          actions={menuActions}
           write={write}
           moving={moving && checkedMessages.length > 0}
           onMovingChange={setMoving}
@@ -638,6 +693,8 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
 
         <Reader
           open={openUid !== null}
+          readingPane={preferences.readingPane}
+          defaultReply={preferences.defaultReply}
           accountId={activeId ?? ""}
           folder={selection.folder}
           folders={folders.data ?? NO_FOLDERS}
@@ -651,7 +708,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
             onReplyAll: () => opened && write?.onReplyAll(opened.uid),
             onForward: () => opened && write?.onForward(opened.uid),
             onToggleFlag: () => opened && actions.setFlags([opened.uid], { flagged: !opened.flagged }),
-            onMarkUnread: () => opened && actions.setFlags([opened.uid], { seen: false }),
+            onToggleSeen: () => opened && setFlags([opened.uid], { seen: !opened.seen }),
             onArchive: actions.archive && (() => opened && actions.archive?.([opened.uid])),
             onMove: (to) => opened && actions.move([opened.uid], to),
             moving: moving && checkedMessages.length === 0,
@@ -660,7 +717,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
             onMailto: allowSend ? (href) => startNew(draftFromMailto(href)) : undefined,
           }}
         />
-      </>
+      </div>
     );
   }
 
@@ -718,7 +775,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
         folder={selection.folder}
         folders={folders.data ?? NO_FOLDERS}
         messages={view !== "mail" ? [] : checkedMessages.length ? checkedMessages : opened ? [opened] : []}
-        actions={actions}
+        actions={menuActions}
         write={write}
         onCompose={account && compose}
         onSearch={(query) => {

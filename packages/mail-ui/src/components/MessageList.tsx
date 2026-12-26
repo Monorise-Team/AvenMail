@@ -35,8 +35,10 @@ import {
   Archive,
   Check,
   CheckCheck,
+  Filter,
   FolderInput,
   Inbox,
+  MailOpen,
   MoreHorizontal,
   Paperclip,
   RefreshCw,
@@ -47,9 +49,10 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useState, type RefObject, type SyntheticEvent } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject, type SyntheticEvent } from "react";
 import type { MessageActions } from "../lib/message-actions.js";
 import { startMessageDrag } from "../lib/message-drag.js";
+import type { ReadingPane } from "../lib/preferences.js";
 import { MessageMenuItems, MoveMenuItems, type WriteActions } from "./MessageMenu.js";
 import { SearchHints } from "./SearchHints.js";
 
@@ -58,6 +61,8 @@ export interface MessageListProps {
   folderName: string;
   folders: readonly Folder[];
   allowRead: boolean;
+  readingPane: ReadingPane;
+  unreadOnly: boolean;
   activeSearch: string | null;
   searchInput: string;
   searchRef: RefObject<HTMLInputElement | null>;
@@ -72,6 +77,7 @@ export interface MessageListProps {
   error: unknown;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
+  onToggleUnreadOnly: () => void;
   onSearchInputChange: (value: string) => void;
   onSearchSubmit: () => void;
   onSearchClear: () => void;
@@ -182,6 +188,8 @@ export function MessageList({
   folderName,
   folders,
   allowRead,
+  readingPane,
+  unreadOnly,
   activeSearch,
   searchInput,
   searchRef,
@@ -195,6 +203,7 @@ export function MessageList({
   error,
   hasNextPage,
   isFetchingNextPage,
+  onToggleUnreadOnly,
   onSearchInputChange,
   onSearchSubmit,
   onSearchClear,
@@ -217,22 +226,43 @@ export function MessageList({
     menuUid !== null && checked.has(menuUid) ? checkedMessages : messages.filter(({ uid }) => uid === menuUid);
   const pointAt = (event: SyntheticEvent) => setMenuUid(messageAt(event.target));
   const placeholder = searchPlaceholder(folderName);
-  const { panelRef, panelStyle, handleProps } = useResizablePanel({
+  const horizontal = useResizablePanel({
     defaultSize: 384,
     minSize: 260,
     maxSize: 720,
     storageKey: "avenmail.list-width",
   });
+  const vertical = useResizablePanel({
+    orientation: "vertical",
+    defaultSize: 320,
+    minSize: 180,
+    maxSize: 640,
+    storageKey: "avenmail.list-height",
+  });
+  const panel = readingPane === "bottom" ? vertical : readingPane === "right" ? horizontal : null;
+  const listRef = useRef<HTMLDivElement>(null);
+  const savedScroll = useRef({ folder, top: 0 });
+  const wasHidden = useRef(hidden);
+  // W trybie bez okienka czytania lista chowa się przez display: none, więc po powrocie odtwarzamy miejsce przewinięcia
+  useLayoutEffect(() => {
+    if (wasHidden.current && !hidden && listRef.current && readingPane === "hidden") {
+      listRef.current.scrollTop = savedScroll.current.folder === folder ? savedScroll.current.top : 0;
+    }
+    wasHidden.current = hidden;
+  }, [folder, hidden, readingPane]);
   return (
     <>
       <Card
-        ref={panelRef}
+        ref={panel?.panelRef}
         surface="middle"
-        style={panelStyle}
+        style={panel?.panelStyle}
         className={cn(
-          // Zwęża się, gdy w oknie brakuje miejsca na czytelną kartę z treścią
-          "flex w-(--mr-panel-size) min-w-40 flex-col max-[900px]:w-auto max-[900px]:min-w-0 max-[900px]:flex-1",
-          hidden && "max-[900px]:hidden",
+          "flex flex-col max-[900px]:h-auto max-[900px]:w-auto max-[900px]:min-h-0 max-[900px]:min-w-0 max-[900px]:flex-1",
+          // Zwęża się albo obniża, gdy w oknie brakuje miejsca na czytelną kartę z treścią
+          readingPane === "right" && "w-(--mr-panel-size) min-w-40",
+          readingPane === "bottom" && "h-(--mr-panel-size) min-h-40 min-w-0 shrink",
+          readingPane === "hidden" && "min-w-0 flex-1",
+          hidden && (readingPane === "hidden" ? "hidden" : "max-[900px]:hidden"),
         )}
       >
         {checkedMessages.length ? (
@@ -251,9 +281,27 @@ export function MessageList({
           <CardHeader className="justify-between">
             <span className="truncate text-sm font-semibold">{folderName}</span>
             {allowRead ? (
-              <Button iconOnly variant="ghost" aria-label="Odśwież" onClick={onRefresh} disabled={isFetching}>
-                <RefreshCw className={isFetching ? "animate-spin" : undefined} />
-              </Button>
+              <div className="flex shrink-0 items-center gap-0.5">
+                <Tooltip content="Tylko nieprzeczytane">
+                  <Button
+                    iconOnly
+                    variant="ghost"
+                    aria-label="Tylko nieprzeczytane"
+                    aria-pressed={unreadOnly}
+                    className={
+                      unreadOnly
+                        ? "bg-bg-selected text-accent-strong hover:bg-bg-selected hover:text-accent-strong"
+                        : undefined
+                    }
+                    onClick={onToggleUnreadOnly}
+                  >
+                    <Filter />
+                  </Button>
+                </Tooltip>
+                <Button iconOnly variant="ghost" aria-label="Odśwież" onClick={onRefresh} disabled={isFetching}>
+                  <RefreshCw className={isFetching ? "animate-spin" : undefined} />
+                </Button>
+              </div>
             ) : null}
           </CardHeader>
         )}
@@ -272,7 +320,7 @@ export function MessageList({
             />
           </div>
         ) : null}
-        {activeSearch && !isPending && !error ? (
+        {(activeSearch || unreadOnly) && !isPending && !error ? (
           <p role="status" className={messages.length > 0 ? "px-4 pt-2 text-xs text-text-secondary" : "sr-only"}>
             {searchCountLabel(total ?? 0)}
           </p>
@@ -280,9 +328,15 @@ export function MessageList({
         <ContextMenu>
           <ContextMenuTrigger asChild>
             <div
+              ref={listRef}
               className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2"
               role="list"
               aria-label="Wiadomości"
+              onScroll={(event) => {
+                if (event.currentTarget.scrollTop > 0 || !hidden) {
+                  savedScroll.current = { folder, top: event.currentTarget.scrollTop };
+                }
+              }}
               // Na ekranie dotykowym menu otwiera przytrzymanie, bez zdarzenia `contextmenu`
               onPointerDown={pointAt}
               onContextMenu={(event) => {
@@ -315,6 +369,12 @@ export function MessageList({
               ) : messages.length === 0 ? (
                 activeSearch ? (
                   <EmptyState icon={<SearchX />} title={SEARCH_EMPTY_TITLE} description={SEARCH_EMPTY_DESCRIPTION} />
+                ) : unreadOnly ? (
+                  <EmptyState
+                    icon={<MailOpen />}
+                    title="Wszystko przeczytane"
+                    description="W tym folderze nie ma nieprzeczytanych wiadomości."
+                  />
                 ) : (
                   <EmptyState icon={<Inbox />} title="Pusto" description="W tym folderze nie ma wiadomości." />
                 )
@@ -414,7 +474,14 @@ export function MessageList({
           ) : null}
         </ContextMenu>
       </Card>
-      <ResizeHandle {...handleProps} label="Szerokość listy wiadomości" className="max-[900px]:hidden" />
+      {panel ? (
+        <ResizeHandle
+          key={readingPane}
+          {...panel.handleProps}
+          label={readingPane === "bottom" ? "Wysokość listy wiadomości" : "Szerokość listy wiadomości"}
+          className="max-[900px]:hidden"
+        />
+      ) : null}
     </>
   );
 }
