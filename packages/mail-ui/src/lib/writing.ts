@@ -106,6 +106,7 @@ export function useWriting(reading: Reading | null) {
     open,
     expand,
     collapse: () => setExpandedId(null),
+    changeSender: (id: number, accountId: string) => change(id, { accountId }),
     close: (id: number) => {
       setItems((current) => current.filter((item) => item.id !== id));
       setExpandedId((current) => (current === id ? null : current));

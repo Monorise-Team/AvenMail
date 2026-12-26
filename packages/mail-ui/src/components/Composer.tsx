@@ -1,12 +1,24 @@
 "use client";
 
 import { draftToSend, messageHtml, sizeProblem, type Draft } from "@aven/client/display";
-import type { MessageRef } from "@aven/contracts";
-import { Button, cn, formatShortcut, TextField, Tooltip } from "@monorise-team/ui";
+import type { MailAccount, MessageRef } from "@aven/contracts";
+import {
+  Button,
+  cn,
+  formatShortcut,
+  Menu,
+  MenuCheckboxItem,
+  MenuContent,
+  MenuLabel,
+  MenuTrigger,
+  TextField,
+  Tooltip,
+} from "@monorise-team/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
   ChevronRight,
+  ChevronsUpDown,
   Forward,
   Maximize2,
   Minimize2,
@@ -36,6 +48,7 @@ import { filesFrom, useFileDrop } from "../lib/files.js";
 import { splitContent } from "../lib/html.js";
 import type { OutgoingMessage, ReplyOrigin } from "../lib/outbox.js";
 import { usePreferences } from "../lib/preferences.js";
+import { swapSignature } from "../lib/signature.js";
 import type { WritingHandle, WritingPlacement } from "../lib/writing.js";
 import { AddressField } from "./AddressField.js";
 import { DraftAttachments } from "./Attachments.js";
@@ -67,14 +80,15 @@ export function Composer({
   placement = "window",
   front = true,
   kind,
-  accountId,
-  from,
+  account,
+  senders = [],
   draft,
   unsaved,
   problem,
   canArchive,
   onSend,
   onClose,
+  onSenderChange,
   onExpand,
   onCollapse,
   onDraftRemoved,
@@ -85,8 +99,10 @@ export function Composer({
   front?: boolean;
   /** Brak dla nowej wiadomości i wersji roboczej. */
   kind?: ReplyOrigin["kind"];
-  accountId: string;
-  from: string;
+  /** Skrzynka, z której wiadomość wychodzi i w której leży jej wersja robocza. */
+  account: Pick<MailAccount, "id" | "email" | "displayName" | "signature">;
+  /** Skrzynki do wyboru w „Od”; odpowiedź i przekazanie zawsze wychodzą ze skrzynki oryginału. */
+  senders?: readonly MailAccount[];
   draft: Draft;
   /** Treści nie ma w wersjach roboczych, choć osoba jej tu jeszcze nie zmieniła. */
   unsaved?: boolean;
@@ -97,10 +113,12 @@ export function Composer({
   onSend: (message: OutgoingMessage, archive?: boolean) => void;
   /** `saved`, gdy zamknięcie zostawia treść w wersjach roboczych. */
   onClose: (saved?: boolean) => void;
+  onSenderChange?: (accountId: string) => void;
   onExpand?: () => void;
   onCollapse?: () => void;
   onDraftRemoved?: (ref: MessageRef) => void;
 }) {
+  const accountId = account.id;
   const queryClient = useQueryClient();
   const { client } = useMailClient();
   const { undoSeconds } = usePreferences();
@@ -121,8 +139,9 @@ export function Composer({
   const [invalid, setInvalid] = useState<string | null>(problem ?? null);
   const [closing, setClosing] = useState(false);
   const [discarding, setDiscarding] = useState(false);
+  const [moving, setMoving] = useState(false);
 
-  const busy = closing || discarding;
+  const busy = closing || discarding || moving;
 
   const picker = useRef<HTMLInputElement>(null);
   function addFiles(files: readonly File[]) {
@@ -227,6 +246,18 @@ export function Composer({
       else setInvalid(result.error ?? "Nie udało się usunąć wersji roboczej");
     } finally {
       setDiscarding(false);
+    }
+  }
+
+  async function changeSender(next: MailAccount) {
+    if (busy || next.id === accountId) return;
+    setMoving(true);
+    try {
+      const result = await saving.moveTo(next.id, () => swapSignature(editor, account.signature, next.signature));
+      setInvalid(result.error ?? null);
+      if (result.ok) onSenderChange?.(next.id);
+    } finally {
+      setMoving(false);
     }
   }
 
@@ -338,7 +369,14 @@ export function Composer({
             !inline && "min-h-0 flex-1 overflow-y-auto border-t border-border-secondary pt-3",
           )}
         >
-          {inline ? null : <p className="text-xs text-text-tertiary">Od: {from}</p>}
+          {inline ? null : (
+            <Sender
+              account={account}
+              senders={kind || !onSenderChange ? [] : senders}
+              disabled={busy}
+              onChange={(next) => void changeSender(next)}
+            />
+          )}
           <div className="flex flex-wrap items-end gap-x-2 gap-y-1">
             <div className="min-w-0 flex-1 basis-48">
               <AddressField
@@ -473,6 +511,50 @@ export function Composer({
         </footer>
       </form>
     </section>
+  );
+}
+
+const senderText = ({ displayName, email }: Pick<MailAccount, "displayName" | "email">): string =>
+  displayName ? `${displayName} <${email}>` : email;
+
+/** „Od”: sam napis, a przy kilku skrzynkach lista do wyboru. */
+function Sender({
+  account,
+  senders,
+  disabled,
+  onChange,
+}: {
+  account: Pick<MailAccount, "id" | "email" | "displayName">;
+  senders: readonly MailAccount[];
+  disabled: boolean;
+  onChange: (next: MailAccount) => void;
+}) {
+  const text = `Od: ${senderText(account)}`;
+  if (senders.length < 2) return <p className="text-xs text-text-tertiary">{text}</p>;
+  return (
+    <Menu>
+      <MenuTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={disabled}
+          title="Zmień skrzynkę, z której wychodzi wiadomość"
+          className="-my-1 -ml-2 max-w-full self-start"
+        >
+          <span className="truncate">{text}</span>
+          <ChevronsUpDown aria-hidden className="size-3.5 shrink-0 text-text-tertiary" />
+        </Button>
+      </MenuTrigger>
+      <MenuContent align="start">
+        <MenuLabel>Wyślij ze skrzynki</MenuLabel>
+        {senders.map((sender) => (
+          <MenuCheckboxItem key={sender.id} checked={sender.id === account.id} onSelect={() => onChange(sender)}>
+            {senderText(sender)}
+          </MenuCheckboxItem>
+        ))}
+      </MenuContent>
+    </Menu>
   );
 }
 

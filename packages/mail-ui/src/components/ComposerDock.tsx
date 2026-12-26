@@ -51,6 +51,8 @@ export function ComposerDock({
             front={placement === "window" || (placement === "inline" && writing.expandedId === null)}
             container={placement === "inline" ? inlineSlot : dock}
             onRegister={(handle) => writing.register(item.id, handle)}
+            senders={accounts}
+            onSenderChange={(accountId) => writing.changeSender(item.id, accountId)}
             onExpand={() => writing.expand(item.id)}
             onCollapse={writing.collapse}
             onSend={(message, archive) => onSend(item, message, archive)}
@@ -66,10 +68,12 @@ export function ComposerDock({
 function ComposerFrame({
   item,
   account,
+  senders,
   placement,
   front,
   container,
   onRegister,
+  onSenderChange,
   onExpand,
   onCollapse,
   onSend,
@@ -78,10 +82,12 @@ function ComposerFrame({
 }: {
   item: Writing;
   account: MailAccount;
+  senders: readonly MailAccount[];
   placement: WritingPlacement;
   front: boolean;
   container: HTMLElement | null;
   onRegister: (handle: WritingHandle | null) => void;
+  onSenderChange: (accountId: string) => void;
   onExpand: () => void;
   onCollapse: () => void;
   onSend: (message: OutgoingMessage, archive?: boolean) => void;
@@ -116,14 +122,15 @@ function ComposerFrame({
       placement={placement}
       front={front}
       kind={item.origin?.kind}
-      accountId={account.id}
-      from={account.displayName ? `${account.displayName} <${account.email}>` : account.email}
+      account={account}
+      senders={senders}
       draft={item.draft}
       unsaved={item.unsaved}
       problem={item.problem}
       canArchive={Boolean(item.source)}
       onSend={onSend}
       onClose={(saved = false) => onClose(saved)}
+      onSenderChange={onSenderChange}
       onExpand={onExpand}
       onCollapse={onCollapse}
       onDraftRemoved={onDraftRemoved}

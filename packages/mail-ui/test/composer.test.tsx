@@ -49,8 +49,7 @@ function open(draft: Partial<Draft>) {
         <QueryClientProvider client={new QueryClient()}>
           <TooltipProvider>
             <Composer
-              accountId="box"
-              from="jan@acme.test"
+              account={{ id: "box", email: "jan@acme.test", displayName: null, signature: null }}
               draft={richDraft({ ...emptyDraft, to: "anna@acme.test", ...draft })}
               onSend={onSend}
               onClose={vi.fn()}
