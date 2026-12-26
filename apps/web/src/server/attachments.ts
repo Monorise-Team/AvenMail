@@ -1,9 +1,16 @@
 import "server-only";
-import { MAX_ATTACHMENTS_BYTES, SendForm, SendRequest, type AttachmentRef } from "@aven/contracts";
+import {
+  CLIENT_VERSION_HEADER,
+  MAX_ATTACHMENTS_BYTES,
+  SendForm,
+  SendRequest,
+  type AttachmentRef,
+} from "@aven/contracts";
 import { getAttachments, type AttachmentContent, type MailboxConfig } from "@aven/mail-engine";
 import type { NextRequest } from "next/server";
 import type { z } from "zod";
 import { ApiFailure, readJson } from "./api";
+import { isMobileClient } from "./client-version";
 import { policy } from "./mailboxes";
 
 /*
@@ -56,6 +63,15 @@ const CONTENT_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i
 const safeContentType = (type: string): string =>
   CONTENT_TYPE.test(type) && !type.toLowerCase().startsWith("multipart/") ? type : "application/octet-stream";
 
+/** Expo zapisuje nazwę pliku w formularzu przez `encodeURIComponent`, a przeglądarki i Tauri wprost. */
+function mobileFileName(name: string): string {
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}
+
 /** Wiadomość do wysłania: JSON albo `multipart/form-data` z polem `message` i plikami `files`. */
 export async function readSendRequest(
   request: NextRequest,
@@ -73,11 +89,12 @@ export async function readSendRequest(
     throw new ApiFailure(422, "VALIDATION_FAILED", "Niepoprawna treść multipart/form-data");
   }
   const { message, files } = SendForm.parse(fields);
+  const fromPhone = isMobileClient(request.headers.get(CLIENT_VERSION_HEADER));
   return {
     message,
     files: await Promise.all(
       files.map(async (file) => ({
-        filename: safeFileName(file.name),
+        filename: safeFileName(fromPhone ? mobileFileName(file.name) : file.name),
         contentType: safeContentType(file.type),
         content: Buffer.from(await file.arrayBuffer()),
       })),

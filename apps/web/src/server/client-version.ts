@@ -16,6 +16,9 @@ function isOlder(version: Version, minimum: Version): boolean {
   return false;
 }
 
+/** Czy żądanie przyszło z aplikacji na telefon; `client` to nagłówek `X-Monorise-Client`. */
+export const isMobileClient = (client: string | null): boolean => client?.split("/", 1)[0] === MOBILE_CLIENT_ID;
+
 /**
  * Czy żądanie przyszło z aplikacji na telefon starszej niż najniższa obsługiwana wersja (ADR-0047).
  * `client` to nagłówek `X-Monorise-Client`, np. `avenmail-mobile/1.2.0`. Bez nagłówka (przeglądarka) i bez

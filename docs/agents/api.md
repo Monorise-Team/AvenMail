@@ -5,8 +5,8 @@ API AvenMail działa pod ścieżką `/api/v1/*` na hoście `aven.monorise.studio
 ## Standard odpowiedzi i obsługa tras (`apps/web/src/server/api.ts`)
 
 - Każda trasa w `apps/web/src/app/api/v1/**/route.ts` jest opakowana w `route()` z `src/server/api.ts`.
-- Każda odpowiedź ustawia `Cache-Control: no-store` i używa koperty `{ data, meta: { requestId }, error }` (ADR-0044); odpowiedzi `204` zwracają puste ciało.
-- Błędy domenowe rzucane są przez `ApiFailure(status, code, message, details)` ze stałymi kodami `ERROR_CODES` z `@aven/contracts` (`UNAUTHENTICATED`, `PRODUCT_ACCESS_REQUIRED`, `PERMISSION_DENIED`, `VALIDATION_FAILED`, `NOT_FOUND`, `CONFLICT`, `RATE_LIMITED`, `CLIENT_VERSION_UNSUPPORTED`, `MAIL_AUTH_FAILED`, `MAIL_CONNECTION_FAILED`, `MAIL_HOST_NOT_ALLOWED`, `MAIL_TIMEOUT`, `MAIL_REJECTED`, `INTERNAL_ERROR`).
+- Każda odpowiedź ustawia `Cache-Control: no-store` i używa koperty `{ data, meta: { requestId }, error }` (ADR-0044); odpowiedzi `204` zwracają puste ciało. Trasa, która odda `Response`, wysyła plik bez koperty, z tymi samymi nagłówkami.
+- Błędy domenowe rzucane są przez `ApiFailure(status, code, message, details)` ze stałymi kodami `ERROR_CODES` z `@aven/contracts` (`UNAUTHENTICATED`, `PRODUCT_ACCESS_REQUIRED`, `PERMISSION_DENIED`, `VALIDATION_FAILED`, `NOT_FOUND`, `CONFLICT`, `RATE_LIMITED`, `CLIENT_VERSION_UNSUPPORTED`, `PAYLOAD_TOO_LARGE`, `MAIL_AUTH_FAILED`, `MAIL_CONNECTION_FAILED`, `MAIL_HOST_NOT_ALLOWED`, `MAIL_TIMEOUT`, `MAIL_REJECTED`, `INTERNAL_ERROR`).
 - Błędy `MailError`, `ZodError`, `AuthError`, `PermissionError`, `CoreApiError` i `CoreMachineTokenError` są automatycznie mapowane na spójne kody HTTP i polskie komunikaty bez ujawniania treści maili, haseł ani tokenów.
 - Żądania mutujące z ciasteczkiem sesji (bez nagłówka `Authorization`) przechodzą kontrolę `assertSameOrigin` (CSRF). Dla pochodzeń z `AVEN_ALLOWED_ORIGINS` dokładane są nagłówki CORS.
 - Aplikacja na telefon podaje swoją wersję w nagłówku `X-Monorise-Client` (np. `avenmail-mobile/1.2.0`). `AVEN_MOBILE_MIN_VERSION=1.2.0` na serwerze zatrzymuje starsze wersje: każda trasa odpowiada `426 CLIENT_VERSION_UNSUPPORTED`, także publiczne `GET /api/v1/health` (ADR-0047, `src/server/client-version.ts`). Bez tej zmiennej nic nie blokujemy.
@@ -17,8 +17,8 @@ Każda chroniona trasa poza `GET /api/v1/me` i `GET /api/v1/me/capabilities` wym
 
 - Lista skrzynek (`GET /api/v1/accounts`): dostęp do produktu i co najmniej jedno uprawnienie z zestawu `avenmail.*`.
 - Dodawanie, testowanie i usuwanie skrzynek (`POST /api/v1/accounts`, `POST /api/v1/accounts/test`, `DELETE /api/v1/accounts/{id}`): `avenmail.mailboxes.manage`.
-- Foldery i operacje na wiadomościach (`GET /folders`, `GET /messages`, `POST /messages/search`, `GET/PATCH/DELETE /messages/{uid}`, `POST /messages/{uid}/move`): `avenmail.mail.read`.
-- Wysyłka wiadomości (`POST /api/v1/accounts/{id}/send`): `avenmail.mail.send`.
+- Foldery i operacje na wiadomościach (`GET /folders`, `GET /messages`, `POST /messages/search`, `GET/PATCH/DELETE /messages/{uid}`, `POST /messages/{uid}/move`) i pobranie załącznika: `avenmail.mail.read`.
+- Wysyłka wiadomości (`POST /api/v1/accounts/{id}/send`): `avenmail.mail.send`, a z plikami ze skrzynki także `avenmail.mail.read`.
 - Każda operacja na zapisanej skrzynce dodatkowo działa w transakcji `withUser` (RLS ogranicza odczyt wyłącznie do właściciela skrzynki w jego firmie). Gdy operacja na podłączonej skrzynce zwróci `MAIL_AUTH_FAILED`, pomocnik `withConnectedMailbox` zleca best-effort powiadomienie `avenmail.alerts` w Core.
 
 ## Katalog tras (`/api/v1`)
@@ -55,16 +55,28 @@ Trasy logowania BFF (poza `/api/v1`, bez koperty JSON): `GET /api/auth/sign-in`,
 
 ### Foldery, wiadomości i wysyłka
 
-| Metoda i ścieżka                                 | Uwierzytelnienie | Uprawnienie          | Opis                                                                                            |
-| ------------------------------------------------ | ---------------- | -------------------- | ----------------------------------------------------------------------------------------------- |
-| `GET /api/v1/accounts/{id}/folders`              | `user`           | `avenmail.mail.read` | Lista folderów IMAP i liczniki nieprzeczytanych wiadomości.                                     |
-| `GET /api/v1/accounts/{id}/messages`             | `user`           | `avenmail.mail.read` | Strona nagłówków i podglądów wiadomości z folderu (`folder`, `page`, `pageSize`).               |
-| `POST /api/v1/accounts/{id}/messages/search`     | `user`           | `avenmail.mail.read` | Wyszukiwanie wiadomości w folderze przez IMAP SEARCH (POST, żeby fraza nie trafiała do URL).    |
-| `GET /api/v1/accounts/{id}/messages/{uid}`       | `user`           | `avenmail.mail.read` | Pełna treść pojedynczej wiadomości pobrana na żądanie z IMAP (`?folder=...`).                   |
-| `PATCH /api/v1/accounts/{id}/messages/{uid}`     | `user`           | `avenmail.mail.read` | Aktualizacja flag `seen` i `flagged` wiadomości w folderze (`?folder=...`).                     |
-| `DELETE /api/v1/accounts/{id}/messages/{uid}`    | `user`           | `avenmail.mail.read` | Przeniesienie wiadomości do kosza albo trwałe usunięcie z kosza (`?folder=...`).                |
-| `POST /api/v1/accounts/{id}/messages/{uid}/move` | `user`           | `avenmail.mail.read` | Przeniesienie wiadomości do docelowego folderu IMAP (`?folder=...`, `{ to }`).                  |
-| `POST /api/v1/accounts/{id}/send`                | `user`           | `avenmail.mail.send` | Wysłanie wiadomości przez SMTP i zapis kopii w folderze Wysłane (gdy serwer nie robi tego sam). |
+| Metoda i ścieżka                                                      | Uwierzytelnienie | Uprawnienie          | Opis                                                                                            |
+| --------------------------------------------------------------------- | ---------------- | -------------------- | ----------------------------------------------------------------------------------------------- |
+| `GET /api/v1/accounts/{id}/folders`                                   | `user`           | `avenmail.mail.read` | Lista folderów IMAP i liczniki nieprzeczytanych wiadomości.                                     |
+| `GET /api/v1/accounts/{id}/messages`                                  | `user`           | `avenmail.mail.read` | Strona nagłówków i podglądów wiadomości z folderu (`folder`, `page`, `pageSize`).               |
+| `POST /api/v1/accounts/{id}/messages/search`                          | `user`           | `avenmail.mail.read` | Wyszukiwanie wiadomości w folderze przez IMAP SEARCH (POST, żeby fraza nie trafiała do URL).    |
+| `GET /api/v1/accounts/{id}/messages/{uid}`                            | `user`           | `avenmail.mail.read` | Pełna treść pojedynczej wiadomości pobrana na żądanie z IMAP (`?folder=...`).                   |
+| `PATCH /api/v1/accounts/{id}/messages/{uid}`                          | `user`           | `avenmail.mail.read` | Aktualizacja flag `seen` i `flagged` wiadomości w folderze (`?folder=...`).                     |
+| `DELETE /api/v1/accounts/{id}/messages/{uid}`                         | `user`           | `avenmail.mail.read` | Przeniesienie wiadomości do kosza albo trwałe usunięcie z kosza (`?folder=...`).                |
+| `POST /api/v1/accounts/{id}/messages/{uid}/move`                      | `user`           | `avenmail.mail.read` | Przeniesienie wiadomości do docelowego folderu IMAP (`?folder=...`, `{ to }`).                  |
+| `GET /api/v1/accounts/{id}/messages/{uid}/attachments/{attachmentId}` | `user`           | `avenmail.mail.read` | Plik z wiadomości do pobrania, bez koperty JSON (`?folder=...`).                                |
+| `POST /api/v1/accounts/{id}/send`                                     | `user`           | `avenmail.mail.send` | Wysłanie wiadomości przez SMTP i zapis kopii w folderze Wysłane (gdy serwer nie robi tego sam). |
+
+### Załączniki (`apps/web/src/server/attachments.ts`)
+
+Przykład: Ewa z biura rachunkowego przysyła Annie fakturę w PDF, Anna ją otwiera i przekazuje Piotrowi.
+
+- **Numer pliku** (`Attachment.id`) to numer części wiadomości z IMAP, np. `2` albo `1.2`. `inline` mają tylko obrazy, które naprawdę widać w treści; reszta jest na liście plików, także PDF, który Apple Mail oznacza jako wstawiony.
+- **Pliki są w pamięci tylko na czas żądania.** Nie zapisuj ich w bazie, w magazynie plików ani w logach. Nazwa pliku to też treść maila.
+- **Pobieranie** zawsze jako `Content-Disposition: attachment` z `sandbox` w CSP, bo HTML albo SVG od obcej osoby nie może otworzyć się pod adresem AvenMail.
+- **Wysyłanie:** `POST /send` przyjmuje JSON albo `multipart/form-data` z polem `message` (ten sam JSON) i plikami `files`. Pliki, które już są w skrzynce, podaje się w `message.attachments` jako `{ folder, uid, id }` i serwer bierze je prosto z IMAP, więc „Przekaż dalej” niczego nie pobiera na urządzenie.
+- **Limit** to 25 MB razem (`MAX_ATTACHMENTS_BYTES`), potem `413 PAYLOAD_TOO_LARGE`. `proxyClientMaxBodySize` w `next.config.ts` musi być większe, bo inaczej Next.js ucina treść bez błędu.
+- **Nazwy z telefonu** Expo zapisuje przez `encodeURIComponent`, więc `readSendRequest` odczytuje je tylko dla klienta `avenmail-mobile`.
 
 ## Katalog tras i OpenAPI 3.1
 
@@ -87,14 +99,14 @@ Testy bez bazy danych i bez serwera poczty (działają z atrapą `createFakeCore
 - `apps/desktop/test/desktop.test.ts`: logowanie, profil z Core, ponowne uruchomienie, wylogowanie i brak internetu w aplikacji na komputer, ze sztuczną powłoką Tauri.
 - `packages/mail-engine/test/hosts.test.ts`: ochrona przed SSRF (`resolveMailHost`).
 - `packages/mail-engine/test/search.test.ts`: budowa zapytania `searchQuery` (słowa, duplikaty, limit 8 słów).
-- `packages/mail-ui/test/access.test.ts`, `html.test.ts`, `search.test.tsx`, `support.test.tsx`, `sidebar.test.tsx`, `sign-in.test.tsx`: reguły dostępu w interfejsie, bezpieczny dokument HTML, wyszukiwanie w folderze, ekran trybu wsparcia, pasek boczny z „Ustawieniami” i logowanie na komputerze.
+- `packages/mail-ui/test/access.test.ts`, `attachments.test.tsx`, `html.test.ts`, `search.test.tsx`, `support.test.tsx`, `sidebar.test.tsx`, `sign-in.test.tsx`: reguły dostępu w interfejsie, pobieranie i dodawanie plików, bezpieczny dokument HTML, wyszukiwanie w folderze, ekran trybu wsparcia, pasek boczny z „Ustawieniami” i logowanie na komputerze.
 - `apps/web/test/contract.test.ts`: kontrakt produktu Monorise (`defineProductContractTests` dla wszystkich tras `/api/v1/*`, spójność OpenAPI 3.1).
 - `apps/web/test/api.test.ts`: `/health`, `/me`, `/me/capabilities`, blokada za starej aplikacji na telefon, błędy Core, PKCE `/api/auth/sign-in`, ochrona CSRF, blokada `PRODUCT_ACCESS_REQUIRED` i `PERMISSION_DENIED` oraz odświeżanie po `authz_rev`.
 - `apps/web/test/permissions.test.ts`: role (`Użytkownik AvenMail`, `Administrator AvenMail`, `Owner`), brak produktu (`403 PRODUCT_ACCESS_REQUIRED`), pamięć podręczna, `authz_rev` i fail-closed `503`.
 - `apps/web/test/core-machine.test.ts`, `core-registration.test.ts`, `core-resilience.test.ts`: token maszynowy (w tym `core:notifications.send`), rejestracja manifestu i ról, ponawianie żądań i stronicowanie katalogu.
 - `apps/web/test/event-feed.test.ts`: odbiór zdarzeń z Core (`organization.permissions.changed` i `organization.account.deactivated` z usuwaniem sesji BFF), deduplikacja, kursor i konfiguracja `AVEN_EVENT_FEED_INTERVAL_MS`.
 - `apps/web/test/notifications.test.ts`: czysta logika `notifyMailboxAlert` (neutralna treść PL, `actionUrl`, `Idempotency-Key`), wywołanie przez `createFakeCore` (ponawianie, błędy 500/sieci, limit czasu, brak danych osobowych w logach) oraz integracja z `runWithConnectedMailbox`.
-- `apps/web/test/crypto.test.ts`, `hosts.test.ts`, `client-version.test.ts`: szyfrowanie haseł skrzynek, routing po hoście i porównywanie wersji aplikacji na telefon.
+- `apps/web/test/crypto.test.ts`, `hosts.test.ts`, `client-version.test.ts`, `attachments.test.ts`: szyfrowanie haseł skrzynek, routing po hoście, porównywanie wersji aplikacji na telefon i nazwy plików z telefonu.
 
 Testy wymagające PostgreSQL (i GreenMail dla poczty):
 
