@@ -13,7 +13,9 @@ describe("szyfrowanie haseł do skrzynek", () => {
 
   it("wykrywa zmieniony szyfrogram", () => {
     const [version, iv, tag, data] = encryptSecret("x", "c").split(".");
-    const tampered = [version, iv, tag, `${data!.slice(0, -2)}AA`].join(".");
+    const changed = Buffer.from(data!, "base64url");
+    changed[0]! ^= 1;
+    const tampered = [version, iv, tag, changed.toString("base64url")].join(".");
     expect(() => decryptSecret(tampered, "c")).toThrow();
   });
 

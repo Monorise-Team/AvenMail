@@ -1,4 +1,4 @@
-import type { DraftRequest, SendRequest } from "@aven/contracts";
+import type { DraftRequest } from "@aven/contracts";
 import {
   draftFiles,
   draftToSave,
@@ -32,11 +32,12 @@ import { Alert, Keyboard, KeyboardAvoidingView, Linking, StyleSheet, View, type 
 import { client, describeError } from "../api";
 import { makePhoto, pickFiles, pickPhotos, tooLargeMessage, type PickedFiles } from "../files";
 import type { RootStackParams } from "../navigation";
+import { useOutbox } from "../outbox";
 import { AddressField } from "../parts/AddressField";
 import { Attachments } from "../parts/Attachments";
 import { HeaderField } from "../parts/FormField";
 import { ListBanner } from "../parts/ListStatus";
-import { useAccounts, useContacts, useRefreshContacts, useRefreshLists } from "../queries";
+import { useAccounts, useContacts, useRefreshLists } from "../queries";
 
 const SOURCES = [
   { icon: File, label: "Pliki", pick: pickFiles },
@@ -46,32 +47,26 @@ const SOURCES = [
 
 /** Nowa wiadomość, odpowiedź albo przekazanie dalej zwykłym tekstem; formatowanie z komputera zostaje bez zmian. */
 export function Compose({ route, navigation }: NativeStackScreenProps<RootStackParams, "Compose">) {
-  const { accountId, draft } = route.params;
+  const { accountId, draft, problem: returnedProblem = null, undone = false, unsaved = false } = route.params;
   const { gap, colors } = useMobileTheme();
   const account = useAccounts().data?.find((item) => item.id === accountId);
   const refreshLists = useRefreshLists();
-  const refreshContacts = useRefreshContacts();
+  const outbox = useOutbox();
   const { data: contacts = [] } = useContacts(accountId);
   const body = useRef<ComponentRef<typeof TextInput>>(null);
   const placedCursor = useRef(false);
   const [value, setValue] = useState(draft);
   const [copyShown, setCopyShown] = useState(draft.cc !== "");
   const [blindCopyShown, setBlindCopyShown] = useState(draft.bcc !== "");
-  const [problem, setProblem] = useState<string | null>(null);
-  const send = useMutation({
-    mutationFn: ({ input, files }: { input: SendRequest; files: Blob[] }) => client.mail.send(accountId, input, files),
-    onSuccess: () => {
-      void refreshLists(accountId);
-      void refreshContacts(accountId);
-    },
-  });
+  const [problem, setProblem] = useState(returnedProblem);
+  const [submitted, setSubmitted] = useState(false);
   const saveDraft = useMutation({
     mutationFn: ({ input, files }: { input: DraftRequest; files: Blob[] }) =>
       client.mail.saveDraft(accountId, input, files),
     onSuccess: () => void refreshLists(accountId),
   });
-  const busy = send.isPending || saveDraft.isPending;
-  const finished = send.isSuccess || saveDraft.isSuccess;
+  const busy = saveDraft.isPending;
+  const finished = submitted || saveDraft.isSuccess;
 
   const change = (next: Partial<Draft>) => setValue((current) => ({ ...current, ...next }));
 
@@ -96,18 +91,20 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
     onSettled: () => setChoosing(false),
   });
 
+  const changed = unsaved || !sameDraft(value, draft);
+  // Szkic zostaje tylko w pamięci i na serwerze poczty, więc przy wyjściu pytamy o zapis
+  const hasUnsavedChanges = changed && (Boolean(draft.saved) || !isEmptyDraft(value));
+
   const submit = () => {
     const ready = draftToSend(value);
     if ("problem" in ready) {
       setProblem(ready.problem);
       return;
     }
-    setProblem(null);
-    send.mutate(ready);
+    outbox.send({ accountId, draft: value, saved: Boolean(draft.saved) && !hasUnsavedChanges });
+    setSubmitted(true);
   };
 
-  // Szkic zostaje tylko w pamięci i na serwerze poczty, więc przy wyjściu pytamy o zapis
-  const hasUnsavedChanges = !sameDraft(value, draft) && (Boolean(draft.saved) || !isEmptyDraft(value));
   usePreventRemove(!finished && (busy || hasUnsavedChanges), ({ data }) => {
     if (busy) return;
     Alert.alert("Zapisać wersję roboczą?", "Możesz zapisać tę wiadomość i wrócić do niej później.", [
@@ -131,8 +128,7 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
     if (finished) navigation.goBack();
   }, [finished, navigation]);
 
-  const mutationError = send.error ?? saveDraft.error;
-  const error = problem ?? sizeProblem(value) ?? (mutationError ? describeError(mutationError) : null);
+  const error = problem ?? sizeProblem(value) ?? (saveDraft.error ? describeError(saveDraft.error) : null);
   const from = account ? (account.displayName ? `${account.displayName} <${account.email}>` : account.email) : null;
   return (
     <Screen>
@@ -154,17 +150,16 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
               }}
             />
             <View style={styles.send}>
-              <Button
-                size="sm"
-                icon={Send}
-                label={send.isPending ? "Wysyłanie…" : "Wyślij"}
-                busy={busy}
-                onPress={submit}
-              />
+              <Button size="sm" icon={Send} label="Wyślij" busy={busy} onPress={submit} />
             </View>
           </ScreenHeader>
           <Card fill>
             {error ? <ListBanner tone="danger" message={error} /> : null}
+            {undone ? (
+              <ListBanner
+                message={unsaved ? "Wysłanie cofnięte." : "Wysłanie cofnięte. Wiadomość jest też w wersjach roboczych."}
+              />
+            ) : null}
             {draft.html === undefined ? null : (
               <ListBanner
                 message={

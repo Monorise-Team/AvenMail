@@ -4,7 +4,10 @@ import Mail from "lucide-react-native/icons/mail";
 import SettingsIcon from "lucide-react-native/icons/settings";
 import { useState, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
+import { useAppState } from "../app-state";
+import { SelectionBar } from "../parts/SelectionControls";
 import { useAccount, useFolders } from "../queries";
+import { useSelection } from "../use-selection";
 import { Folders } from "./Folders";
 import { Messages } from "./Messages";
 import { Settings } from "./Settings";
@@ -14,10 +17,13 @@ type TabKey = "messages" | "folders" | "settings";
 /** Trzy zakładki aplikacji. Raz otwarta zostaje w pamięci, żeby powrót nie gubił miejsca na liście. */
 export function Tabs() {
   const { gap } = useMobileTheme();
-  const { data: folders } = useFolders(useAccount()?.id);
+  const account = useAccount();
+  const { folder } = useAppState();
+  const { data: folders } = useFolders(account?.id);
+  const selection = useSelection(`${account?.id}:${folder}`);
   const [active, setActive] = useState<TabKey>("messages");
   const [opened, setOpened] = useState<readonly TabKey[]>(["messages"]);
-  const unread = folders?.find((folder) => folder.role === "inbox")?.unread ?? 0;
+  const unread = folders?.find(({ role }) => role === "inbox")?.unread ?? 0;
 
   const tabs: readonly TabBarTab<TabKey>[] = [
     { key: "messages", label: "Wiadomości", icon: Mail, count: unread },
@@ -26,7 +32,7 @@ export function Tabs() {
   ];
   const showMessages = () => setActive("messages");
   const views: Record<TabKey, ReactNode> = {
-    messages: <Messages />,
+    messages: <Messages selection={selection} />,
     folders: <Folders onOpen={showMessages} />,
     settings: <Settings onOpenAccount={showMessages} />,
   };
@@ -38,14 +44,18 @@ export function Tabs() {
             {views[key]}
           </View>
         ))}
-        <TabBar
-          tabs={tabs}
-          active={active}
-          onChange={(key) => {
-            setActive(key);
-            setOpened((current) => (current.includes(key) ? current : [...current, key]));
-          }}
-        />
+        {account && selection.active ? (
+          <SelectionBar accountId={account.id} folder={folder} selection={selection} />
+        ) : (
+          <TabBar
+            tabs={tabs}
+            active={active}
+            onChange={(key) => {
+              setActive(key);
+              setOpened((current) => (current.includes(key) ? current : [...current, key]));
+            }}
+          />
+        )}
       </View>
     </Screen>
   );

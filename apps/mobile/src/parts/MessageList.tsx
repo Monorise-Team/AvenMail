@@ -11,16 +11,27 @@ import {
 } from "@monorise-team/mobile/ui";
 import { useNavigation } from "@react-navigation/native";
 import { useMemo, useState, type ReactElement } from "react";
-import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
+import { FlatList, Keyboard, RefreshControl, StyleSheet, View } from "react-native";
 import { describeError } from "../api";
 import { useAppState } from "../app-state";
 import type { RootNavigation } from "../navigation";
 import { useFolder } from "../queries";
+import { isSelected } from "../selection";
 import { threadsForFolder } from "../threads";
+import type { ListSelection } from "../use-selection";
 import { ListBanner, ListSkeleton, LoadingMore } from "./ListStatus";
 import { RowAvatar } from "./RowAvatar";
 
-export function MessageRow({ thread, role, onOpen }: { thread: Thread; role: Folder["role"]; onOpen: () => void }) {
+export interface MessageRowProps {
+  thread: Thread;
+  role: Folder["role"];
+  /** Podane w trakcie zaznaczania. */
+  selected?: boolean;
+  onPress: () => void;
+  onLongPress?: () => void;
+}
+
+export function MessageRow({ thread, role, selected, onPress, onLongPress }: MessageRowProps) {
   const { colors } = useMobileTheme();
   const message = thread.latest;
   const count = thread.messages.length;
@@ -43,7 +54,9 @@ export function MessageRow({ thread, role, onOpen }: { thread: Thread; role: Fol
           ) : null}
         </View>
       }
-      onPress={onOpen}
+      selected={selected}
+      onPress={onPress}
+      onLongPress={onLongPress}
     >
       <View style={styles.subjectRow}>
         <AppText
@@ -82,6 +95,7 @@ export interface MessageListProps {
   emptyTitle: string;
   emptyDescription: string;
   header?: ReactElement;
+  selection: ListSelection;
   keyboardShouldPersistTaps?: "always" | "never" | "handled";
 }
 
@@ -100,6 +114,7 @@ export function MessageList({
   emptyTitle,
   emptyDescription,
   header,
+  selection,
   keyboardShouldPersistTaps,
 }: MessageListProps) {
   const { colors } = useMobileTheme();
@@ -125,7 +140,16 @@ export function MessageList({
           <MessageRow
             thread={item}
             role={role}
-            onOpen={() => navigation.navigate("Message", { accountId, folder, uid: item.latest.uid })}
+            selected={selection.active ? isSelected(selection.uids, item) : undefined}
+            onPress={() => {
+              if (selection.active) selection.toggle(item);
+              else navigation.navigate("Message", { accountId, folder, uid: item.latest.uid });
+            }}
+            onLongPress={() => {
+              // Działania stają na dole ekranu, więc klawiatura z wyszukiwania nie może ich zasłonić
+              Keyboard.dismiss();
+              selection.toggle(item);
+            }}
           />
         )}
         ItemSeparatorComponent={Separator}

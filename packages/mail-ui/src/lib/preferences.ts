@@ -1,8 +1,5 @@
+import { DEFAULT_UNDO_SECONDS, UNDO_SECONDS, type UndoSeconds } from "@aven/client/display";
 import { useSyncExternalStore } from "react";
-
-/** Ile sekund wiadomość czeka na „Cofnij”; 0 wysyła od razu. */
-export const UNDO_SECONDS = [0, 5, 10, 20, 30] as const;
-export type UndoSeconds = (typeof UNDO_SECONDS)[number];
 
 /** Położenie okienka czytania względem listy wiadomości. */
 export const READING_PANES = ["right", "bottom", "hidden"] as const;
@@ -28,7 +25,7 @@ export interface Preferences {
 
 const STORAGE_KEY = "avenmail.preferences";
 export const DEFAULT_PREFERENCES: Preferences = {
-  undoSeconds: 5,
+  undoSeconds: DEFAULT_UNDO_SECONDS,
   notifications: false,
   readingPane: "right",
   markRead: "instant",

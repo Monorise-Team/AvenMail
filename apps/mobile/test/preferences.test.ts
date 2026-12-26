@@ -18,29 +18,30 @@ function memoryStorage(initial?: Record<string, string>): PreferencesStorage & {
 }
 
 describe("ustawienia poczty na telefonie", () => {
-  it("zwraca domyślne grupowanie przy braku wpisu albo uszkodzonej wartości", () => {
+  it("zwraca domyślne ustawienia przy braku wpisu albo uszkodzonej wartości", () => {
     expect(parsePreferences(null)).toEqual(DEFAULT_PREFERENCES);
     expect(parsePreferences("")).toEqual(DEFAULT_PREFERENCES);
     expect(parsePreferences("{nie-json")).toEqual(DEFAULT_PREFERENCES);
     expect(parsePreferences("[]")).toEqual(DEFAULT_PREFERENCES);
     expect(parsePreferences('"true"')).toEqual(DEFAULT_PREFERENCES);
     expect(parsePreferences('{"groupThreads":"yes"}')).toEqual(DEFAULT_PREFERENCES);
+    expect(parsePreferences('{"undoSeconds":7}')).toEqual(DEFAULT_PREFERENCES);
     expect(parsePreferences("{}")).toEqual(DEFAULT_PREFERENCES);
   });
 
-  it("odczytuje poprawne wartości boolean", () => {
-    expect(parsePreferences('{"groupThreads":false}')).toEqual({ groupThreads: false });
-    expect(parsePreferences('{"groupThreads":true}')).toEqual({ groupThreads: true });
+  it("odczytuje każde ustawienie osobno, więc wpis ze starszej wersji nadal działa", () => {
+    expect(parsePreferences('{"groupThreads":false}')).toEqual({ ...DEFAULT_PREFERENCES, groupThreads: false });
+    expect(parsePreferences('{"undoSeconds":0}')).toEqual({ ...DEFAULT_PREFERENCES, undoSeconds: 0 });
   });
 
-  it("zapisuje wyłącznie flagę groupThreads i toleruje błędy pamięci urządzenia", () => {
+  it("zapisuje wyłącznie ustawienia i toleruje błędy pamięci urządzenia", () => {
     const storage = memoryStorage();
     const store = createPreferencesStore("test.prefs", storage);
-    expect(store.read()).toEqual({ groupThreads: true });
+    expect(store.read()).toEqual(DEFAULT_PREFERENCES);
 
-    store.write({ groupThreads: false });
-    expect(storage.data.get("test.prefs")).toBe('{"groupThreads":false}');
-    expect(store.read()).toEqual({ groupThreads: false });
+    store.write({ groupThreads: false, undoSeconds: 30 });
+    expect(storage.data.get("test.prefs")).toBe('{"groupThreads":false,"undoSeconds":30}');
+    expect(store.read()).toEqual({ groupThreads: false, undoSeconds: 30 });
 
     const broken: PreferencesStorage = {
       getItem: () => {
@@ -52,6 +53,6 @@ describe("ustawienia poczty na telefonie", () => {
     };
     const brokenStore = createPreferencesStore("test.prefs", broken);
     expect(brokenStore.read()).toEqual(DEFAULT_PREFERENCES);
-    expect(() => brokenStore.write({ groupThreads: false })).not.toThrow();
+    expect(() => brokenStore.write(DEFAULT_PREFERENCES)).not.toThrow();
   });
 });

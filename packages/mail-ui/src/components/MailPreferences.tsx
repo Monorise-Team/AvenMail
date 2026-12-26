@@ -1,5 +1,6 @@
 "use client";
 
+import { UNDO_SECONDS } from "@aven/client/display";
 import { Button, SettingRow, SettingSection, SettingToggleRow, Select } from "@monorise-team/ui";
 import { Keyboard } from "lucide-react";
 import { useState } from "react";
@@ -10,7 +11,6 @@ import {
   DEFAULT_REPLIES,
   MARK_READ_MODES,
   READING_PANES,
-  UNDO_SECONDS,
   usePreferences,
   type DefaultReply,
   type MarkReadMode,
