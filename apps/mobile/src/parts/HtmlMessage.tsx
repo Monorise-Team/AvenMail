@@ -28,17 +28,18 @@ export interface HtmlMessageProps {
   html: string;
   /** Biała kartka z kolorami nadawcy zamiast kolorów aplikacji. */
   originalColors: boolean;
+  foldHistory: boolean;
   /** Dotknięty adres e-mail; bez prawa wysyłania adres nic nie robi. */
   onWriteTo?: (address: string) => void;
 }
 
 /** Treść HTML: oczyszczona, bez dostępu do aplikacji, z obrazami z internetu dopiero po zgodzie osoby. */
-export function HtmlMessage({ html, originalColors, onWriteTo }: HtmlMessageProps) {
+export function HtmlMessage({ html, originalColors, foldHistory, onWriteTo }: HtmlMessageProps) {
   const { colors, radius, mode } = useMobileTheme();
   const [remoteImages, setRemoteImages] = useState(false);
   const message = useMemo(
-    () => cleanMessageHtml(html, { remoteImages, mode: originalColors ? null : mode }),
-    [html, remoteImages, originalColors, mode],
+    () => cleanMessageHtml(html, { remoteImages, mode: originalColors ? null : mode, foldHistory }),
+    [html, remoteImages, originalColors, mode, foldHistory],
   );
   const source = useMemo(() => {
     const card = { mode, text: colors.text, link: colors.accentText, border: colors.border };

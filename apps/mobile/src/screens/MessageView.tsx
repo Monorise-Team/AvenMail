@@ -6,11 +6,11 @@ import {
   folderLabel,
   formatAddresses,
   forwardDraft,
+  isForwarded,
   messageFiles,
   newDraft,
   readerDate,
   replyDraft,
-  splitLinks,
   type Draft,
 } from "@aven/client/display";
 import {
@@ -37,7 +37,7 @@ import ReplyAll from "lucide-react-native/icons/reply-all";
 import Star from "lucide-react-native/icons/star";
 import Trash2 from "lucide-react-native/icons/trash-2";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Alert, Linking, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, View } from "react-native";
 import { describeError } from "../api";
 import { useAppState } from "../app-state";
 import type { MessageRef, RootStackParams } from "../navigation";
@@ -46,6 +46,7 @@ import { Attachments } from "../parts/Attachments";
 import { FolderIcon } from "../parts/FolderIcon";
 import { HtmlMessage } from "../parts/HtmlMessage";
 import { ListBanner, ListSkeleton } from "../parts/ListStatus";
+import { MessageText } from "../parts/MessageText";
 import { Unsubscribe } from "../parts/Unsubscribe";
 import { useAccounts, useFolders, useMessage, useSetFlags, useTakeAway } from "../queries";
 
@@ -92,29 +93,6 @@ function MessageHead({ message, children }: { message: Message; children?: React
   );
 }
 
-function TextMessage({ text }: { text: string }) {
-  const { colors } = useMobileTheme();
-  return (
-    <AppText variant="secondary" selectable style={styles.text}>
-      {splitLinks(text).map(({ text: part, href }, index) =>
-        href ? (
-          <AppText
-            key={index}
-            variant="secondary"
-            accessibilityRole="link"
-            onPress={() => void Linking.openURL(href).catch(() => null)}
-            style={[styles.link, { color: colors.accentText }]}
-          >
-            {part}
-          </AppText>
-        ) : (
-          part
-        ),
-      )}
-    </AppText>
-  );
-}
-
 interface MessageContentProps {
   message: Message;
   messageRef: MessageRef;
@@ -137,7 +115,12 @@ function MessageContent({ message, messageRef, originalColors, onWriteTo }: Mess
         <ScrollView style={styles.htmlHead} alwaysBounceVertical={false}>
           {head}
         </ScrollView>
-        <HtmlMessage html={message.html} originalColors={originalColors} onWriteTo={onWriteTo} />
+        <HtmlMessage
+          html={message.html}
+          originalColors={originalColors}
+          foldHistory={!isForwarded(message.subject)}
+          onWriteTo={onWriteTo}
+        />
         <Attachments accountId={messageRef.accountId} files={files} inset={16} />
       </>
     );
@@ -147,7 +130,7 @@ function MessageContent({ message, messageRef, originalColors, onWriteTo }: Mess
       <ScrollView style={styles.fill}>
         {head}
         {message.text ? (
-          <TextMessage text={message.text} />
+          <MessageText text={message.text} foldHistory={!isForwarded(message.subject)} />
         ) : (
           <AppText variant="muted" style={styles.text}>
             Ta wiadomość nie ma treści.
@@ -315,5 +298,4 @@ const styles = StyleSheet.create({
   senderName: { fontWeight: "600" },
   htmlHead: { flexGrow: 0, maxHeight: "50%" },
   text: { paddingHorizontal: 16, paddingBottom: 16, fontSize: 15, lineHeight: 23 },
-  link: { fontSize: 15, lineHeight: 23, textDecorationLine: "underline" },
 });

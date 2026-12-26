@@ -6,8 +6,11 @@ import {
   FILLED_BODY,
   cleanCss,
   escapeHtml,
+  findHistory,
   hasRemoteCssImage,
   HIDDEN_IMAGE,
+  HISTORY_CLASS,
+  HISTORY_LABEL,
   isBackdrop,
   isEmbeddedImage,
   isRemoteImage,
@@ -18,6 +21,7 @@ import {
   QUOTE_CLASS,
   type ColorOptions,
   type ColorScope,
+  type MessageTree,
   type PageColors,
 } from "@aven/client/display";
 import DOMPurify from "dompurify";
@@ -27,6 +31,8 @@ export interface MessageDocumentOptions {
   /** Kolory karty albo `null` dla oryginalnych kolorów na białej kartce. */
   colors: PageColors | null;
   fontSize?: number;
+  /** Zwija cytowaną historię pod nową treścią. */
+  foldHistory?: boolean;
 }
 
 export interface MessageDocument {
@@ -122,6 +128,26 @@ function cleanMessage(html: string): { clean: DocumentFragment; styles: string }
   return { clean, styles };
 }
 
+const DOM_TREE: MessageTree<ChildNode> = {
+  children: ({ childNodes }) => childNodes,
+  tag: (node) => (node.nodeType === Node.ELEMENT_NODE ? node.nodeName.toLowerCase() : null),
+  attribute: (node, name) => (node as Element).getAttribute(name),
+  text: (node) => (node.nodeType === Node.TEXT_NODE ? (node.nodeValue ?? "") : ""),
+};
+
+/** Chowa cytowaną historię w `<details>`, które rozwija się bez skryptów. */
+function foldHistory(message: Element): void {
+  const history = findHistory<ChildNode>(message, DOM_TREE);
+  if (!history) return;
+  const document = message.ownerDocument;
+  const details = document.createElement("details");
+  details.className = HISTORY_CLASS;
+  const summary = document.createElement("summary");
+  summary.textContent = HISTORY_LABEL;
+  history[0]!.before(details);
+  details.append(summary, ...history);
+}
+
 /** Osobny dokument, bo w stronie aplikacji przeglądarka od razu pobrałaby obrazy z internetu. */
 function serialize(nodes: DocumentFragment): string {
   const holder = document.implementation.createHTMLDocument("").createElement("div");
@@ -142,7 +168,7 @@ export const cleanSignature = (html: string): string =>
  */
 export function messageDocument(
   html: string,
-  { remoteImages, colors, fontSize }: MessageDocumentOptions,
+  { remoteImages, colors, fontSize, foldHistory: folded = false }: MessageDocumentOptions,
 ): MessageDocument {
   const { clean, styles } = cleanMessage(html);
   const cleanBody = clean.firstElementChild;
@@ -170,6 +196,7 @@ export function messageDocument(
     }
   }
 
+  if (folded && cleanBody) foldHistory(cleanBody);
   const css = styles.trim() ? `<style>${options ? adaptStyleSheet(styles, options) : styles}</style>` : "";
   return {
     page: messagePage(css + serialize(clean), { remoteImages, target: "frame", colors, fontSize }),

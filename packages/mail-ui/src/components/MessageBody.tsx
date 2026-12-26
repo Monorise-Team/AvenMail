@@ -114,10 +114,12 @@ function MessageFrame({
 export function MessageBody({
   html,
   originalColors,
+  foldHistory,
   onMailto,
 }: {
   html: string;
   originalColors: boolean;
+  foldHistory?: boolean;
   onMailto?: (href: string) => void;
 }) {
   const { appearance, resolvedMode: mode } = useTheme();
@@ -135,8 +137,9 @@ export function MessageBody({
       remoteImages,
       colors: originalColors ? null : card,
       fontSize: Math.round(FONT_SIZE * fontScale[scale]),
+      foldHistory,
     });
-  }, [html, remoteImages, originalColors, mode, theme, scale]);
+  }, [html, remoteImages, originalColors, mode, theme, scale, foldHistory]);
 
   return (
     <div className="flex flex-col gap-4">
