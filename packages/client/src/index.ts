@@ -9,6 +9,8 @@ import {
   type ApiErrorBody,
   type ApiResponse,
   type Capabilities,
+  type DraftRequest,
+  type DraftResult,
   type ErrorCode,
   type FlagsRequest,
   type Folder,
@@ -18,6 +20,7 @@ import {
   type Me,
   type Message,
   type MessagePage,
+  type MessageRef,
   type MoveRequest,
   type SendRequest,
   type SendResult,
@@ -94,6 +97,13 @@ export function createClient({ baseUrl = "", getToken, mobileVersion, fetch: fet
   const account = (id: string) => `/accounts/${encodeURIComponent(id)}`;
   const message = (id: string, folder: string, uid: number) =>
     `${account(id)}/messages/${uid}?folder=${encodeURIComponent(folder)}`;
+  const composedBody = (input: SendRequest | DraftRequest, files: readonly Blob[]) => {
+    if (!files.length) return input;
+    const form = new FormData();
+    form.append("message", JSON.stringify(input));
+    for (const file of files) form.append("files", file);
+    return form;
+  };
 
   return {
     /** Stan serwera; za stara aplikacja na telefon dostaje tu `CLIENT_VERSION_UNSUPPORTED` jeszcze przed logowaniem. */
@@ -152,13 +162,14 @@ export function createClient({ baseUrl = "", getToken, mobileVersion, fetch: fet
         });
       },
       /** Wysyła wiadomość; `files` to nowe pliki z urządzenia, a pliki ze skrzynki są w `input.attachments`. */
-      send: (id: string, input: SendRequest, files: readonly Blob[] = []) => {
-        if (!files.length) return request<SendResult>("POST", `${account(id)}/send`, input);
-        const form = new FormData();
-        form.append("message", JSON.stringify(input));
-        for (const file of files) form.append("files", file);
-        return request<SendResult>("POST", `${account(id)}/send`, form);
-      },
+      send: (id: string, input: SendRequest, files: readonly Blob[] = []) =>
+        request<SendResult>("POST", `${account(id)}/send`, composedBody(input, files)),
+      /** Zapisuje wersję roboczą na serwerze poczty (IMAP); `files` to nowe pliki z urządzenia. */
+      saveDraft: (id: string, input: DraftRequest, files: readonly Blob[] = []) =>
+        request<DraftResult>("POST", `${account(id)}/drafts`, composedBody(input, files)),
+      /** Usuwa zapisaną wersję roboczą z folderu wersji roboczych. */
+      deleteDraft: (id: string, ref: MessageRef) =>
+        request<null>("DELETE", `${account(id)}/drafts/${ref.uid}?folder=${encodeURIComponent(ref.folder)}`),
     },
   };
 }
@@ -166,12 +177,15 @@ export function createClient({ baseUrl = "", getToken, mobileVersion, fetch: fet
 export type {
   Attachment,
   Capabilities,
+  DraftRequest,
+  DraftResult,
   Folder,
   MailAccount,
   MailAccountInput,
   Me,
   Message,
   MessagePage,
+  MessageRef,
   MessageSummary,
   SupportMailbox,
 } from "@aven/contracts";

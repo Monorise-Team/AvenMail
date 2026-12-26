@@ -13,6 +13,8 @@ export function listDate(iso: string, now = new Date()): string {
   return full.format(date);
 }
 
+export const formatTime = (date: Date): string => time.format(date);
+
 export const readerDate = (iso: string): string => long.format(new Date(iso));
 
 export const displayName = (address: Address | null | undefined): string =>
