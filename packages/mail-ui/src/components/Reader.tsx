@@ -11,6 +11,7 @@ import {
   EmptyState,
   Menu,
   MenuContent,
+  MenuItem,
   MenuTrigger,
   Separator,
   Skeleton,
@@ -22,8 +23,10 @@ import {
   ArrowLeft,
   FolderInput,
   Forward,
+  Info,
   Mail,
   MailOpen,
+  MoreHorizontal,
   Palette,
   Pencil,
   Reply,
@@ -34,10 +37,15 @@ import {
 import { useState } from "react";
 import { MessageAttachments } from "./Attachments.js";
 import { MessageBody } from "./MessageBody.js";
+import { MessageDetailsDialog } from "./MessageDetailsDialog.js";
 import { MoveMenuItems } from "./MessageMenu.js";
 
 /** Szersza lista nie ściska treści poniżej wygodnej szerokości; w wąskim oknie karta zajmuje całe miejsce. */
 const CARD = "flex min-w-70 flex-1 flex-col max-[900px]:min-w-0 min-[1100px]:min-w-90";
+
+/** W wąskim oknie rzadsze działania są w menu „Więcej”, żeby pasek się zmieścił. */
+const WIDE = "max-[520px]:hidden";
+const NARROW = "min-[521px]:hidden";
 
 export interface ReaderActions {
   /** Zamyka wiadomość; w wąskim oknie to powrót do listy. */
@@ -81,6 +89,7 @@ export function Reader({
 }) {
   // Tylko dla tej wiadomości; następna znów pokazuje się w kolorach aplikacji
   const [originalColorsUid, setOriginalColorsUid] = useState<number | null>(null);
+  const [detailsUid, setDetailsUid] = useState<number | null>(null);
   const back = (
     <Button
       iconOnly
@@ -146,12 +155,24 @@ export function Reader({
                 </Button>
               </Tooltip>
               <Tooltip content="Odpowiedz wszystkim" shortcut="A">
-                <Button iconOnly variant="ghost" aria-label="Odpowiedz wszystkim" onClick={actions.onReplyAll}>
+                <Button
+                  iconOnly
+                  variant="ghost"
+                  aria-label="Odpowiedz wszystkim"
+                  className={WIDE}
+                  onClick={actions.onReplyAll}
+                >
                   <ReplyAll />
                 </Button>
               </Tooltip>
               <Tooltip content="Przekaż dalej" shortcut="F">
-                <Button iconOnly variant="ghost" aria-label="Przekaż dalej" onClick={actions.onForward}>
+                <Button
+                  iconOnly
+                  variant="ghost"
+                  aria-label="Przekaż dalej"
+                  className={WIDE}
+                  onClick={actions.onForward}
+                >
                   <Forward />
                 </Button>
               </Tooltip>
@@ -170,7 +191,13 @@ export function Reader({
             </Button>
           </Tooltip>
           <Tooltip content="Oznacz jako nieprzeczytane" shortcut="U">
-            <Button iconOnly variant="ghost" aria-label="Oznacz jako nieprzeczytane" onClick={actions.onMarkUnread}>
+            <Button
+              iconOnly
+              variant="ghost"
+              aria-label="Oznacz jako nieprzeczytane"
+              className={WIDE}
+              onClick={actions.onMarkUnread}
+            >
               <Mail />
             </Button>
           </Tooltip>
@@ -199,22 +226,39 @@ export function Reader({
               <Trash2 />
             </Button>
           </Tooltip>
-          {message.html ? (
-            <>
-              <Separator vertical />
-              <Tooltip content={originalColors ? "Kolory aplikacji" : "Oryginalne kolory"}>
-                <Button
-                  iconOnly
-                  variant="ghost"
-                  aria-label="Oryginalne kolory"
-                  aria-pressed={originalColors}
-                  onClick={() => setOriginalColorsUid(originalColors ? null : message.uid)}
-                >
-                  <Palette />
+          <Separator vertical />
+          <Menu>
+            <Tooltip content="Więcej">
+              <MenuTrigger asChild>
+                <Button iconOnly variant="ghost" aria-label="Więcej działań">
+                  <MoreHorizontal />
                 </Button>
-              </Tooltip>
-            </>
-          ) : null}
+              </MenuTrigger>
+            </Tooltip>
+            <MenuContent align="end">
+              {message.draft ? null : (
+                <>
+                  <MenuItem icon={<ReplyAll />} className={NARROW} onSelect={actions.onReplyAll}>
+                    Odpowiedz wszystkim
+                  </MenuItem>
+                  <MenuItem icon={<Forward />} className={NARROW} onSelect={actions.onForward}>
+                    Przekaż dalej
+                  </MenuItem>
+                </>
+              )}
+              <MenuItem icon={<Mail />} className={NARROW} onSelect={actions.onMarkUnread}>
+                Oznacz jako nieprzeczytane
+              </MenuItem>
+              {message.html ? (
+                <MenuItem icon={<Palette />} onSelect={() => setOriginalColorsUid(originalColors ? null : message.uid)}>
+                  {originalColors ? "Kolory aplikacji" : "Oryginalne kolory"}
+                </MenuItem>
+              ) : null}
+              <MenuItem icon={<Info />} onSelect={() => setDetailsUid(message.uid)}>
+                Szczegóły wiadomości
+              </MenuItem>
+            </MenuContent>
+          </Menu>
         </Toolbar>
       </CardHeader>
       <article className="mr-enter flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6" key={message.uid}>
@@ -256,6 +300,19 @@ export function Reader({
         )}
         <MessageAttachments accountId={accountId} folder={folder} message={message} />
       </article>
+      {detailsUid === message.uid ? (
+        <MessageDetailsDialog
+          key={`details-${message.uid}`}
+          open
+          onOpenChange={(next) => {
+            if (!next) setDetailsUid(null);
+          }}
+          accountId={accountId}
+          folder={folder}
+          uid={message.uid}
+          subject={message.subject}
+        />
+      ) : null}
     </Card>
   );
 }

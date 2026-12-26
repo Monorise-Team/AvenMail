@@ -4,6 +4,7 @@
  */
 export * from "./access.js";
 export * from "./actions.js";
+export * from "./details.js";
 export * from "./drafts.js";
 export * from "./errors.js";
 export * from "./files.js";

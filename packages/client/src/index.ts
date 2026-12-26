@@ -21,6 +21,7 @@ import {
   type MailAccountInput,
   type Me,
   type Message,
+  type MessageDetails,
   type MessagePage,
   type MessageRef,
   type MoveRequest,
@@ -148,6 +149,18 @@ export function createClient({ baseUrl = "", getToken, mobileVersion, fetch: fet
       search: (id: string, folder: string, query: string, page = 1, pageSize = 50) =>
         request<MessagePage>("POST", `${account(id)}/messages/search`, { folder, query, page, pageSize }),
       message: (id: string, folder: string, uid: number) => request<Message>("GET", message(id, folder, uid)),
+      /** Szczegóły nagłówków i wynik sprawdzenia nadawcy (bez treści wiadomości). */
+      messageDetails: (id: string, folder: string, uid: number) =>
+        request<MessageDetails>("GET", `${account(id)}/messages/${uid}/details?folder=${encodeURIComponent(folder)}`),
+      /** Surowe źródło wiadomości (.eml) jako bajty. */
+      messageSource: async (id: string, folder: string, uid: number): Promise<ArrayBuffer> => {
+        const path = `${account(id)}/messages/${uid}/source?folder=${encodeURIComponent(folder)}`;
+        const response = await call("GET", path, "*/*");
+        if (!response.ok) return unwrap<never>(response);
+        return response.arrayBuffer().catch(() => {
+          throw noConnection();
+        });
+      },
       /** Jedno działanie na wielu wiadomościach z folderu; najwyżej `MAX_BATCH` naraz. */
       change: (id: string, input: BatchRequest) => request<BatchResult>("POST", `${account(id)}/messages/batch`, input),
       setFlags: (id: string, folder: string, uid: number, flags: FlagsRequest) =>
@@ -180,6 +193,8 @@ export function createClient({ baseUrl = "", getToken, mobileVersion, fetch: fet
 
 export type {
   Attachment,
+  AuthenticationCheck,
+  AuthenticationStatus,
   Capabilities,
   DraftRequest,
   DraftResult,
@@ -188,6 +203,8 @@ export type {
   MailAccountInput,
   Me,
   Message,
+  MessageAuthentication,
+  MessageDetails,
   MessagePage,
   MessageRef,
   MessageSummary,

@@ -8,6 +8,8 @@ import * as accountMessages from "@/app/api/v1/accounts/[id]/messages/route";
 import * as accountMessagesBatch from "@/app/api/v1/accounts/[id]/messages/batch/route";
 import * as accountMessagesSearch from "@/app/api/v1/accounts/[id]/messages/search/route";
 import * as accountMessageByUid from "@/app/api/v1/accounts/[id]/messages/[uid]/route";
+import * as accountMessageDetails from "@/app/api/v1/accounts/[id]/messages/[uid]/details/route";
+import * as accountMessageSource from "@/app/api/v1/accounts/[id]/messages/[uid]/source/route";
 import * as accountAttachment from "@/app/api/v1/accounts/[id]/messages/[uid]/attachments/[attachmentId]/route";
 import * as accountMessageMove from "@/app/api/v1/accounts/[id]/messages/[uid]/move/route";
 import * as accountSend from "@/app/api/v1/accounts/[id]/send/route";
@@ -62,6 +64,8 @@ export const ROUTE_HANDLERS: Readonly<Record<string, AnyNextRouteHandler>> = {
   "GET /api/v1/accounts/{id}/messages/{uid}": adapt(accountMessageByUid.GET),
   "PATCH /api/v1/accounts/{id}/messages/{uid}": adapt(accountMessageByUid.PATCH),
   "DELETE /api/v1/accounts/{id}/messages/{uid}": adapt(accountMessageByUid.DELETE),
+  "GET /api/v1/accounts/{id}/messages/{uid}/details": adapt(accountMessageDetails.GET),
+  "GET /api/v1/accounts/{id}/messages/{uid}/source": adapt(accountMessageSource.GET),
   "GET /api/v1/accounts/{id}/messages/{uid}/attachments/{attachmentId}": adapt(accountAttachment.GET),
   "POST /api/v1/accounts/{id}/messages/{uid}/move": adapt(accountMessageMove.POST),
   "POST /api/v1/accounts/{id}/drafts": adapt(accountDrafts.POST),

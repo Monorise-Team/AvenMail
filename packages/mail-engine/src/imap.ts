@@ -11,17 +11,12 @@ import type {
   MessageRef,
   MessageSummary,
 } from "@aven/contracts";
-import {
-  ImapFlow,
-  type FetchMessageObject,
-  type ListResponse,
-  type MessageStructureObject,
-  type SearchObject,
-} from "imapflow";
+import { ImapFlow, type FetchMessageObject, type ListResponse, type MessageStructureObject } from "imapflow";
 import { simpleParser, type AddressObject, type Attachment as ParsedAttachment, type ParsedMail } from "mailparser";
 import { composeMessage, type ComposableMessage } from "./compose.js";
 import { MailError, toMailError } from "./errors.js";
 import { resolveMailHost, type HostPolicy } from "./hosts.js";
+import { searchQuery } from "./search.js";
 import { parseMessage, previewText } from "./text.js";
 import type { AttachmentContent, MailboxConfig } from "./types.js";
 
@@ -30,8 +25,6 @@ const TIMEOUT_MS = 20_000;
 const PREVIEW_BYTES = 6_144;
 /** Obrazy z załączników wstawiamy w HTML tylko do tej łącznej wielkości. */
 const INLINE_IMAGES_LIMIT = 4 * 1024 * 1024;
-/** Najwyżej tyle słów przekazujemy do IMAP SEARCH w jednym zapytaniu. */
-const MAX_SEARCH_WORDS = 8;
 
 const SUMMARY_FIELDS = {
   uid: true,
@@ -224,30 +217,6 @@ async function fetchSummaries(
   );
   // Serwer układa folder według dodania, więc przeniesiona albo cofnięta starsza wiadomość byłaby na górze strony
   return summaries.sort((a, b) => Date.parse(b.date) - Date.parse(a.date) || b.uid - a.uid);
-}
-
-/**
- * Buduje kryterium IMAP SEARCH dla słów z `text`: wszystkie muszą wystąpić w dowolnej kolejności
- * (nagłówki albo treść). `imapflow` przyjmuje jeden klucz `text` na poziom, więc kolejne słowa łączymy
- * przez jednoelementowe `or`, które kompilator traktuje jako zwykły warunek AND.
- */
-export function searchQuery(text: string): SearchObject | null {
-  const seen = new Set<string>();
-  const words: string[] = [];
-  for (const word of text.trim().split(/\s+/)) {
-    if (!word) continue;
-    const key = word.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    words.push(word);
-    if (words.length === MAX_SEARCH_WORDS) break;
-  }
-  if (words.length === 0) return null;
-  let query: SearchObject = { text: words[words.length - 1]! };
-  for (let i = words.length - 2; i >= 0; i--) {
-    query = { text: words[i]!, or: [query] };
-  }
-  return query;
 }
 
 /** Strona wiadomości w folderze: ostatnio dodane na serwerze, w kolejności od najnowszej daty. */

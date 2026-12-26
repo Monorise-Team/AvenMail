@@ -19,7 +19,7 @@ Telefon nie uruchamia w wiadomości skryptów, więc nie da się policzyć gotow
 | `island`     | kolor marki, ciemne tło, obraz w tle | nic nie zmieniamy, także w środku                                                          |
 
 - Szare tło dookoła treści (`isBackdrop`: `<body>` i tabela na całą szerokość) znika razem z białą kartką.
-- Reguły z arkusza dopasowujemy osobno, bo nie wiemy, na czym leży ich element. Gdy nadawca ma ciemne tło w klasie, a jasne w `style`, wynik bywa nieczytelny. Od tego jest przycisk „Oryginalne kolory”, który pokazuje wiadomość na białej kartce bez zmian.
+- Reguły z arkusza dopasowujemy osobno, bo nie wiemy, na czym leży ich element. Gdy nadawca ma ciemne tło w klasie, a jasne w `style`, wynik bywa nieczytelny. Od tego jest „Oryginalne kolory” w menu „Więcej” na karcie wiadomości, który pokazuje wiadomość na białej kartce bez zmian.
 - Nasze style ustępują stylom nadawcy (`:where(…)`). `!important` pilnuje tylko rozmiaru strony.
 
 ## Ramka w przeglądarce i na komputerze (`MessageBody.tsx`)

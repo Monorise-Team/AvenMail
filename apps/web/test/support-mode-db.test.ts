@@ -29,6 +29,8 @@ const mailEngine = vi.hoisted(() => ({
   verifyMailbox: vi.fn(),
   sendMessage: vi.fn(),
   searchMessages: vi.fn(),
+  getMessageDetails: vi.fn(),
+  getMessageSource: vi.fn(),
   saveDraft: vi.fn(),
   deleteDraft: vi.fn(),
 }));

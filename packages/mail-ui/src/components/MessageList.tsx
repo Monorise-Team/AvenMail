@@ -6,7 +6,6 @@ import {
   listPerson,
   SEARCH_EMPTY_DESCRIPTION,
   SEARCH_EMPTY_TITLE,
-  SEARCH_MAX_LENGTH,
   searchCountLabel,
   searchPlaceholder,
 } from "@aven/client/display";
@@ -28,7 +27,6 @@ import {
   MenuSeparator,
   MenuTrigger,
   ResizeHandle,
-  SearchField,
   Skeleton,
   Tooltip,
   useResizablePanel,
@@ -53,6 +51,7 @@ import { useState, type RefObject, type SyntheticEvent } from "react";
 import type { MessageActions } from "../lib/message-actions.js";
 import { startMessageDrag } from "../lib/message-drag.js";
 import { MessageMenuItems, MoveMenuItems, type WriteActions } from "./MessageMenu.js";
+import { SearchHints } from "./SearchHints.js";
 
 export interface MessageListProps {
   folder: string;
@@ -260,28 +259,16 @@ export function MessageList({
         )}
         {allowRead ? (
           <div className="border-b border-border-secondary px-3 py-2">
-            <SearchField
-              ref={searchRef}
+            <SearchHints
+              inputRef={searchRef}
               value={searchInput}
               placeholder={placeholder}
-              aria-label={placeholder}
-              maxLength={SEARCH_MAX_LENGTH}
-              shortcut="/"
-              onChange={(event) => {
-                const next = event.target.value;
+              onChange={(next) => {
                 onSearchInputChange(next);
                 if (next.trim() === "") onSearchClear();
               }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  onSearchSubmit();
-                } else if (event.key === "Escape") {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  onSearchClear();
-                }
-              }}
+              onSubmit={onSearchSubmit}
+              onClear={onSearchClear}
             />
           </div>
         ) : null}

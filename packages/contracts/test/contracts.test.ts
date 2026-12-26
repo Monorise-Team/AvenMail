@@ -15,6 +15,7 @@ import {
   MailAccountInput,
   Me,
   Message,
+  MessageDetails,
   MessageSummary,
   PageQuery,
   PROVIDER_PRESETS,
@@ -186,6 +187,49 @@ describe("schematy", () => {
       support: null,
     });
     expect(me.capabilities.readMail).toBe(true);
+  });
+
+  it("waliduje MessageDetails z wynikiem uwierzytelnienia oraz bez niego", () => {
+    const base = {
+      from: { name: "Bank", address: "noreply@bank.test" },
+      sender: { name: "System", address: "mailer@vendor.test" },
+      replyTo: [{ name: "Pomoc", address: "pomoc@bank.test" }],
+      returnPath: "bounce@bank.test",
+      to: [{ name: "Piotr", address: "piotr@acme.test" }],
+      cc: [],
+      date: "2026-12-20T10:00:00.000Z",
+      receivedAt: "2026-12-20T10:00:05.000Z",
+      messageId: "<msg-1@bank.test>",
+      size: 2048,
+      mailer: "AvenMail",
+    };
+
+    expect(
+      MessageDetails.parse({
+        ...base,
+        authentication: {
+          spf: { result: "pass", domain: "bank.test" },
+          dkim: { result: "pass", domain: "bank.test" },
+          dmarc: { result: "pass", domain: "bank.test" },
+          server: "mx.acme.test",
+          trusted: true,
+        },
+      }).authentication?.dmarc?.result,
+    ).toBe("pass");
+
+    expect(MessageDetails.parse({ ...base, authentication: null }).authentication).toBeNull();
+    expect(
+      MessageDetails.safeParse({
+        ...base,
+        authentication: {
+          spf: { result: "bestguesspass", domain: "bank.test" },
+          dkim: null,
+          dmarc: null,
+          server: null,
+          trusted: false,
+        },
+      }).success,
+    ).toBe(false);
   });
 });
 

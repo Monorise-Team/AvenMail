@@ -63,10 +63,11 @@ describe("treść z formatowaniem", () => {
     );
   });
 
-  it("nie zawiesza się na uszkodzonym HTML", () => {
+  // Zwykle poniżej 0,1 s, ale obciążona maszyna CI potrzebuje kilku; kod o czasie kwadratowym zajmuje ponad 20 s
+  it("nie zawiesza się na uszkodzonym HTML", { timeout: 30_000 }, () => {
     const started = performance.now();
     htmlToText("<a href='".repeat(50_000) + '<img "'.repeat(50_000));
-    htmlToText('<a href="https://acme.com">link</a>'.repeat(50_000));
-    expect(performance.now() - started).toBeLessThan(2_000);
+    htmlToText('<a href="https://acme.com">link</a>'.repeat(100_000));
+    expect(performance.now() - started).toBeLessThan(10_000);
   });
 });
