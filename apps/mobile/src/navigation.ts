@@ -12,6 +12,7 @@ export interface MessageRef {
 export type RootStackParams = {
   Tabs: undefined;
   Message: MessageRef;
+  Search: { accountId: string; folder: string };
   Compose: { accountId: string; draft: Draft };
   AddAccount: undefined;
 };

@@ -8,3 +8,4 @@ export * from "./errors.js";
 export * from "./format.js";
 export * from "./links.js";
 export * from "./message-page.js";
+export * from "./search.js";

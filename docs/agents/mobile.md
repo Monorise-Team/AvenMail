@@ -18,18 +18,19 @@ AvenMail na telefonie to ta sama poczta co w przeglądarce i na komputerze. Przy
 | `src/message-html.ts`       | czyszczenie HTML wiadomości i decyzja, co zrobić z dotkniętym adresem                                                                  |
 | `src/parts/HtmlMessage.tsx` | odizolowany widok strony z treścią HTML                                                                                                |
 | `src/parts/`                | wiersze folderów i list, pola formularzy, pasek działań, przełączanie skrzynek                                                         |
-| `src/screens/`              | zakładki `Messages`, `Folders` i `Settings` (`Tabs`) oraz ekrany nad nimi: `MessageView`, `Compose` i `AddAccount`                     |
+| `src/screens/`              | zakładki `Messages`, `Folders` i `Settings` (`Tabs`) oraz ekrany nad nimi: `MessageView`, `Search`, `Compose` i `AddAccount`           |
 
 ## Ekrany
 
-- **Wiadomości:** lista otwartego folderu, starsze doczytują się przy przewijaniu, pociągnięcie odświeża. „Napisz” w nagłówku.
+- **Wiadomości:** lista otwartego folderu, starsze doczytują się przy przewijaniu, pociągnięcie odświeża. „Napisz” i wyszukiwanie w nagłówku.
+- **Szukanie:** wyszukiwanie w otwartym folderze na serwerze poczty, bez zapisywania historii.
 - **Foldery:** odpowiednik paska bocznego: skrzynka z przełącznikiem i foldery z licznikami.
 - **Wiadomość:** gwiazdka, nieprzeczytane, odpowiedź, odpowiedź wszystkim, przekazanie, przeniesienie i usunięcie. Dotknięty załącznik otwiera się w podglądzie iPhone'a albo w aplikacji, którą wskaże Android. Usunięcie na stałe (z Kosza albo bez Kosza) wymaga potwierdzenia.
 - **Pisanie:** zwykły tekst, pliki, zdjęcia z galerii i z aparatu, razem do 25 MB; szkiców nie zapisujemy, więc wyjście w połowie pisania wymaga potwierdzenia.
 - **Dodawanie skrzynki:** te same podpowiedzi serwerów co w przeglądarce (`detectProvider`, `guessServers`).
 - **Ustawienia:** wygląd, skrzynki, konto z wersją aplikacji i wylogowanie.
 
-Poza zakresem, tak jak w przeglądarce: szukanie, wersje robocze i odłączanie skrzynki. Powiadomień push o nowej poczcie nie ma, bo serwer nie czyta skrzynek w tle.
+Poza zakresem, tak jak w przeglądarce: wersje robocze i odłączanie skrzynki. Powiadomień push o nowej poczcie nie ma, bo serwer nie czyta skrzynek w tle.
 
 ## Zasady
 

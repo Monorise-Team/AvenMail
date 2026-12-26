@@ -24,7 +24,12 @@ import { SUPPORT_ONLY_MESSAGE } from "@/server/support-mailboxes";
 import { dispatchNextRoute } from "./helpers/api-routes";
 
 /** Każde użycie silnika poczty przez operatora byłoby błędem, więc test liczy wywołania. */
-const mailEngine = vi.hoisted(() => ({ withImap: vi.fn(), verifyMailbox: vi.fn(), sendMessage: vi.fn() }));
+const mailEngine = vi.hoisted(() => ({
+  withImap: vi.fn(),
+  verifyMailbox: vi.fn(),
+  sendMessage: vi.fn(),
+  searchMessages: vi.fn(),
+}));
 vi.mock("@aven/mail-engine", async (original) => ({ ...(await original<typeof MailEngine>()), ...mailEngine }));
 
 const API = "http://aven.localhost:3000";

@@ -132,6 +132,9 @@ export function createClient({ baseUrl = "", getToken, mobileVersion, fetch: fet
           "GET",
           `${account(id)}/messages?folder=${encodeURIComponent(folder)}&page=${page}&pageSize=${pageSize}`,
         ),
+      /** Wyszukuje wiadomości w folderze; POST, żeby szukany tekst nie trafiał do adresu URL ani logów. */
+      search: (id: string, folder: string, query: string, page = 1, pageSize = 50) =>
+        request<MessagePage>("POST", `${account(id)}/messages/search`, { folder, query, page, pageSize }),
       message: (id: string, folder: string, uid: number) => request<Message>("GET", message(id, folder, uid)),
       setFlags: (id: string, folder: string, uid: number, flags: FlagsRequest) =>
         request<null>("PATCH", message(id, folder, uid), flags),

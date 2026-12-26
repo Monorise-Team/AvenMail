@@ -25,6 +25,8 @@ type Pages = InfiniteData<MessagePage, number>;
 const foldersKey = (accountId: string | undefined) => ["folders", accountId] as const;
 const messagesKey = (accountId: string | undefined, folder?: string) =>
   folder === undefined ? (["messages", accountId] as const) : (["messages", accountId, folder] as const);
+const searchKey = (accountId: string, folder: string, query: string) =>
+  ["messages", accountId, folder, "search", query] as const;
 const messageKey = ({ accountId, folder, uid }: MessageRef) => ["message", accountId, folder, uid] as const;
 
 export const useAccounts = () => useQuery({ queryKey: ["accounts"], queryFn: () => client.accounts.list() });
@@ -75,6 +77,19 @@ export function useMessages(accountId: string, folder: string) {
   return { ...query, messages, refresh };
 }
 
+export function useSearch(accountId: string, folder: string, query: string | null) {
+  const result = useInfiniteQuery({
+    queryKey: searchKey(accountId, folder, query ?? ""),
+    queryFn: ({ pageParam }) => client.mail.search(accountId, folder, query!, pageParam, PAGE_SIZE),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
+    enabled: query !== null,
+  });
+  const messages = useMemo(() => (result.data ? uniqueMessages(result.data.pages) : null), [result.data]);
+  const total = result.data?.pages[0]?.total ?? 0;
+  return { ...result, messages, total };
+}
+
 export const useMessage = (ref: MessageRef) =>
   useQuery({
     queryKey: messageKey(ref),
@@ -89,13 +104,13 @@ async function refreshLists(queryClient: QueryClient, accountId: string): Promis
   ]);
 }
 
-/** Zmienia wiadomości wczytanej listy, zanim odpowie serwer poczty. */
+/** Zmienia wiadomości we wczytanych listach folderu i wynikach wyszukiwania, zanim odpowie serwer poczty. */
 function changeList(
   queryClient: QueryClient,
   { accountId, folder }: MessageRef,
   change: (messages: MessageSummary[]) => MessageSummary[],
 ): void {
-  queryClient.setQueryData<Pages>(messagesKey(accountId, folder), (data) =>
+  queryClient.setQueriesData<Pages>({ queryKey: messagesKey(accountId, folder) }, (data) =>
     data ? { ...data, pages: data.pages.map((page) => ({ ...page, messages: change(page.messages) })) } : data,
   );
 }

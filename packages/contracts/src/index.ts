@@ -278,6 +278,19 @@ export const PageQuery = z.object({
 });
 export type PageQuery = z.infer<typeof PageQuery>;
 
+export const SearchRequest = z.object({
+  folder: z.string().min(1).max(1000).default("INBOX"),
+  query: z
+    .string()
+    .trim()
+    .min(2, "Wpisz co najmniej 2 znaki")
+    .max(200)
+    .refine((value) => !/\p{Cc}/u.test(value), "Zapytanie nie może zawierać znaków sterujących"),
+  page: z.number().int().min(1).max(100000).default(1),
+  pageSize: z.number().int().min(1).max(100).default(50),
+});
+export type SearchRequest = z.input<typeof SearchRequest>;
+
 export const FlagsRequest = z
   .object({ seen: z.boolean().optional(), flagged: z.boolean().optional() })
   .refine((value) => value.seen !== undefined || value.flagged !== undefined, "Podaj seen albo flagged");

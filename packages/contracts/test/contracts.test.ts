@@ -14,6 +14,7 @@ import {
   Me,
   PageQuery,
   PROVIDER_PRESETS,
+  SearchRequest,
   SendRequest,
 } from "../src/index.js";
 
@@ -51,6 +52,22 @@ describe("schematy", () => {
 
   it("strona wiadomości ma domyślnie INBOX i 50 pozycji", () => {
     expect(PageQuery.parse({})).toEqual({ folder: "INBOX", page: 1, pageSize: 50 });
+  });
+
+  it("wyszukiwanie przycina frazę, używa domyślnego folderu i nie zamienia napisów na liczby", () => {
+    expect(SearchRequest.parse({ query: "  faktura  " })).toEqual({
+      folder: "INBOX",
+      query: "faktura",
+      page: 1,
+      pageSize: 50,
+    });
+    expect(SearchRequest.safeParse({ query: " a " }).success).toBe(false);
+    expect(SearchRequest.safeParse({ query: "a".repeat(201) }).success).toBe(false);
+    expect(SearchRequest.safeParse({ query: "ab\ncd" }).success).toBe(false);
+    expect(SearchRequest.safeParse({ query: "ab\rcd" }).success).toBe(false);
+    expect(SearchRequest.safeParse({ query: "ab\u0000cd" }).success).toBe(false);
+    expect(SearchRequest.safeParse({ query: "faktura", page: "1" }).success).toBe(false);
+    expect(SearchRequest.safeParse({ query: "faktura", pageSize: "20" }).success).toBe(false);
   });
 
   it("wiadomość wymaga co najmniej jednego odbiorcy", () => {
