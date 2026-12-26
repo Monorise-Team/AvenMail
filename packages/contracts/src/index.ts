@@ -328,6 +328,10 @@ export const Attachment = z.object({
 });
 export type Attachment = z.infer<typeof Attachment>;
 
+/** Plik ze spisu plików skrzynki. Rozmiar jest przybliżony, bo spis nie pobiera zawartości. */
+export const StoredFile = Attachment.omit({ inline: true });
+export type StoredFile = z.infer<typeof StoredFile>;
+
 /** Wskazanie wiadomości w skrzynce: folder i numer UID. */
 export const MessageRef = z.object({
   folder: z.string().min(1).max(1000),
@@ -420,6 +424,36 @@ export const PageQuery = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(50),
 });
 export type PageQuery = z.infer<typeof PageQuery>;
+
+/** Spis plików skrzynki: bez `folder` z Odebranych, Wysłanych i Archiwum razem. */
+export const FilesQuery = z.object({
+  folder: z.string().min(1).max(1000).optional(),
+  /** Tylko wiadomości od tego dnia. */
+  since: z.iso.date().optional(),
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+  /** Liczba wiadomości, a nie plików. */
+  pageSize: z.coerce.number().int().min(1).max(100).default(100),
+});
+export type FilesQuery = z.infer<typeof FilesQuery>;
+
+/** Wiadomość z plikami w spisie. */
+export const MessageFiles = MessageRef.extend({
+  subject: z.string(),
+  from: Address.nullable(),
+  to: z.array(Address),
+  date: z.string(),
+  files: z.array(StoredFile),
+});
+export type MessageFiles = z.infer<typeof MessageFiles>;
+
+/** Strona spisu plików, od najnowszych. `total` to liczba przejrzanych wiadomości z załącznikami, a nie plików. */
+export const FilesPage = z.object({
+  messages: z.array(MessageFiles),
+  total: z.number().int(),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+});
+export type FilesPage = z.infer<typeof FilesPage>;
 
 export const SearchRequest = z.object({
   folder: z.string().min(1).max(1000).default("INBOX"),

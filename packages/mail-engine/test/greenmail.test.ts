@@ -17,8 +17,10 @@ import {
   getMessageDetails,
   getMessageSource,
   getThread,
+  listFiles,
   listFolders,
   listMessages,
+  MailError,
   saveDraft,
   searchMessages,
   sendMessage,
@@ -250,6 +252,84 @@ describe.skipIf(!host)("silnik na serwerze GreenMail", () => {
         lock.release();
       }
     });
+  });
+
+  it("spisuje pliki z głównych folderów razem, od najnowszych, bez pobierania ich", { timeout: 60_000 }, async () => {
+    const mailbox = { ...config, email: `pliki-${randomUUID().slice(0, 8)}@acme.test` };
+    const day = (number: number) => new Date(Date.UTC(2026, 11, number, 12));
+    const withFiles = (subject: string, date: Date, ...parts: string[]) => {
+      // Wiadomość w wiadomości musi mieć inną granicę części niż ta, w której jest
+      const boundary = `X${date.getTime()}`;
+      return [
+        `Subject: ${subject}`,
+        "From: Ewa Nowak <ewa@acme.test>",
+        "To: anna@acme.test",
+        `Date: ${date.toUTCString()}`,
+        "MIME-Version: 1.0",
+        `Content-Type: multipart/mixed; boundary=${boundary}`,
+        "",
+        ...["Content-Type: text/plain\r\n\r\nTreść", ...parts].map((part) => `--${boundary}\r\n${part}`),
+        `--${boundary}--`,
+        "",
+      ].join("\r\n");
+    };
+    const base64 = (type: string, disposition: string, size: number) =>
+      [
+        `Content-Type: ${type}`,
+        "Content-Transfer-Encoding: base64",
+        `Content-Disposition: ${disposition}`,
+        "",
+        Buffer.alloc(size, "a").toString("base64").replace(/.{76}/g, "$&\r\n"),
+      ].join("\r\n");
+    const pdf = base64("application/pdf", "attachment; filename*=UTF-8''Umowa%20%C5%BC%C3%B3%C5%82ta.pdf", 5_700);
+    const photo = base64("image/jpeg", "inline; filename=budowa.jpg", 300);
+    await withImap(mailbox, policy, async (client) => {
+      for (const folder of ["Sent", "Archive", "Klienci", "Trash"]) await client.mailboxCreate(folder);
+      await client.append("INBOX", withFiles("Umowa", day(10), pdf, photo), [], day(10));
+      // Później dodana, ale starsza: kolejność jest według daty, a nie numeru
+      await client.append("INBOX", withFiles("Stara", day(1), pdf), [], day(1));
+      await client.append("INBOX", "Subject: Bez pliku\r\nFrom: ewa@acme.test\r\n\r\nTreść", [], day(11));
+      await client.append("INBOX", withFiles("Sam tekst", day(9)), [], day(9));
+      await client.append("Sent", withFiles("Moja", day(12), pdf), [], day(12));
+      await client.append(
+        "Archive",
+        withFiles("Przekazana", day(5), `Content-Type: message/rfc822\r\n\r\n${withFiles("Oryginalna", day(4), pdf)}`),
+        [],
+        day(5),
+      );
+      await client.append("Klienci", withFiles("Od klienta", day(13), pdf), [], day(13));
+      await client.append("Trash", withFiles("Usunięta", day(14), pdf), [], day(14));
+    });
+    const files = (query: { folder?: string; since?: string; page?: number; pageSize?: number } = {}) =>
+      listFiles(mailbox, policy, { page: 1, pageSize: 100, ...query });
+    const subjects = async (query?: Parameters<typeof files>[0]) =>
+      (await files(query)).messages.map(({ folder, subject }) => `${folder}: ${subject}`);
+
+    expect(await subjects()).toEqual(["Sent: Moja", "INBOX: Umowa", "Archive: Przekazana", "INBOX: Stara"]);
+    expect(await subjects({ folder: "Klienci" })).toEqual(["Klienci: Od klienta"]);
+    expect(await subjects({ since: "2026-12-05" })).toEqual(["Sent: Moja", "INBOX: Umowa", "Archive: Przekazana"]);
+    expect(await subjects({ pageSize: 2 })).toEqual(["Sent: Moja", "INBOX: Umowa"]);
+    expect(await subjects({ pageSize: 2, page: 2 })).toEqual(["Archive: Przekazana"]);
+    await expect(files({ folder: "Nie ma takiego" })).rejects.toBeInstanceOf(MailError);
+
+    const { total, messages } = await files();
+    expect(total).toBe(5);
+    expect(messages[1]).toMatchObject({
+      from: { name: "Ewa Nowak", address: "ewa@acme.test" },
+      to: [{ name: null, address: "anna@acme.test" }],
+      date: day(10).toISOString(),
+      files: [
+        { id: "2", filename: "Umowa żółta.pdf", contentType: "application/pdf" },
+        { id: "3", filename: "budowa.jpg", contentType: "image/jpeg" },
+      ],
+    });
+    expect(Math.abs(messages[1]!.files[0]!.size - 5_700)).toBeLessThan(20);
+    expect(messages[2]!.files).toMatchObject([{ id: "2", filename: "wiadomość.eml", contentType: "message/rfc822" }]);
+
+    const { folder, uid, files: listed } = messages[1]!;
+    const [content] = await getAttachments(mailbox, policy, { folder, uid, ids: [listed[0]!.id] });
+    expect(content).toMatchObject({ filename: "Umowa żółta.pdf", contentType: "application/pdf" });
+    expect(content!.content).toHaveLength(5_700);
   });
 
   it(

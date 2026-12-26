@@ -3,6 +3,7 @@
 import {
   ALL_MAILBOXES_LABEL,
   ALL_MAILBOXES_SEARCH,
+  FILES_LABEL,
   folderLabel,
   folderNodes,
   moveTargets,
@@ -18,6 +19,7 @@ import {
   Keyboard,
   Mails,
   Palette,
+  Paperclip,
   PenSquare,
   Printer,
   RefreshCw,
@@ -26,7 +28,7 @@ import {
   Users,
 } from "lucide-react";
 import type { MessageActions } from "../lib/message-actions.js";
-import { APPEARANCE_SECTION, MAIL_SECTION, MAILBOXES_SECTION, openHash } from "../lib/views.js";
+import { APPEARANCE_SECTION, MAIL_SECTION, MAILBOXES_SECTION, openHash, VIEW_HASHES } from "../lib/views.js";
 import { FOLDER_ICONS } from "./FolderIcon.js";
 import { messageEntries, type WriteActions } from "./MessageMenu.js";
 
@@ -195,6 +197,13 @@ function commandGroups({
         icon: <RefreshCw aria-hidden />,
         keywords: ["odśwież"],
         onSelect: onRefresh,
+      },
+      {
+        id: "files",
+        label: FILES_LABEL,
+        icon: <Paperclip aria-hidden />,
+        keywords: ["pliki", "zdjęcia", "dokumenty"],
+        onSelect: () => openHash(VIEW_HASHES.files),
       },
     );
   }

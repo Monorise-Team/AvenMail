@@ -6,6 +6,7 @@ import * as accountDrafts from "@/app/api/v1/accounts/[id]/drafts/route";
 import * as accountDraftByUid from "@/app/api/v1/accounts/[id]/drafts/[uid]/route";
 import * as accountFolders from "@/app/api/v1/accounts/[id]/folders/route";
 import * as accountFolderMessages from "@/app/api/v1/accounts/[id]/folders/messages/route";
+import * as accountFiles from "@/app/api/v1/accounts/[id]/attachments/route";
 import * as accountMessages from "@/app/api/v1/accounts/[id]/messages/route";
 import * as accountMessagesBatch from "@/app/api/v1/accounts/[id]/messages/batch/route";
 import * as accountMessagesSearch from "@/app/api/v1/accounts/[id]/messages/search/route";
@@ -68,6 +69,7 @@ export const ROUTE_HANDLERS: Readonly<Record<string, AnyNextRouteHandler>> = {
   "PATCH /api/v1/accounts/{id}/folders": adapt(accountFolders.PATCH),
   "DELETE /api/v1/accounts/{id}/folders": adapt(accountFolders.DELETE),
   "POST /api/v1/accounts/{id}/folders/messages": adapt(accountFolderMessages.POST),
+  "GET /api/v1/accounts/{id}/attachments": adapt(accountFiles.GET),
   "GET /api/v1/accounts/{id}/messages": adapt(accountMessages.GET),
   "POST /api/v1/accounts/{id}/messages/search": adapt(accountMessagesSearch.POST),
   "POST /api/v1/accounts/{id}/messages/batch": adapt(accountMessagesBatch.POST),

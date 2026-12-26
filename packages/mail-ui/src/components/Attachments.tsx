@@ -3,7 +3,6 @@
 import {
   attachmentsLabel,
   draftFiles,
-  errorMessage,
   fileDetails,
   formatSize,
   messageFiles,
@@ -14,42 +13,52 @@ import {
 } from "@aven/client/display";
 import type { Message } from "@aven/contracts";
 import { Button, cn, Skeleton } from "@monorise-team/ui";
-import { useMutation } from "@tanstack/react-query";
 import { Download, X } from "lucide-react";
-import { useState } from "react";
-import { useFileContent, useFileSource, useReadFile, useSeen } from "../lib/attachments.js";
-import { useMailClient } from "../lib/context.js";
+import { useState, type ReactNode, type Ref } from "react";
+import { useDownload, useFileContent, useFileSource, useSeen } from "../lib/attachments.js";
 import { AttachmentPreview } from "./AttachmentPreview.js";
 import { FileIcon } from "./FileIcon.js";
 
 /** Miniatury jednej wiadomości pobierają się same, dopóki zdjęcia mają razem najwyżej tyle. */
 const THUMBNAILS_LIMIT = 40 * 1024 * 1024;
 
-/** Zapis plików na urządzeniu i komunikat o wyniku. */
-function useDownload(accountId: string) {
-  const { saveFile } = useMailClient();
-  const readFile = useReadFile(accountId);
-  const { mutate, isPending, variables, data, error } = useMutation({
-    mutationFn: async (files: readonly MailFile[]) => {
-      const saved: (string | null)[] = [];
-      for (const file of files) saved.push(await saveFile(file.name, await readFile(file)));
-      return saved;
-    },
-  });
-  const names = data?.filter((name) => name !== null) ?? [];
-  const text = error
-    ? errorMessage(error)
-    : names.length
-      ? `Zapisano w folderze Pobrane: ${names.length === 1 ? names[0] : attachmentsLabel(names.length)}`
-      : null;
-  return {
-    download: mutate,
-    pending: isPending ? variables : [],
-    status: text ? { text, failed: Boolean(error) } : null,
-  };
+/** Okładka pliku: miniatura zdjęcia, a dla innych plików i do czasu pobrania ikona rodzaju. */
+export function FileCover({
+  file,
+  frame,
+  image,
+  loading,
+  iconClass,
+}: {
+  file: MailFile;
+  /** Element, po którym widać, że okładka jest już na ekranie (`useSeen`). */
+  frame: Ref<HTMLSpanElement>;
+  /** Wstawia miniaturę do `<img>`; bez niej zostaje ikona. */
+  image: ((element: HTMLImageElement | null) => (() => void) | undefined) | undefined;
+  loading: boolean;
+  iconClass?: string;
+}) {
+  const [broken, setBroken] = useState(false);
+  return (
+    <span ref={frame} className="relative grid size-full place-items-center overflow-hidden">
+      {image && !broken ? (
+        // Nazwa pliku jest na przycisku obok, więc czytnik ekranu nie powtarza jej przy miniaturze
+        <img
+          ref={image}
+          alt=""
+          draggable={false}
+          className="mr-enter absolute inset-0 size-full object-cover"
+          onError={() => setBroken(true)}
+        />
+      ) : loading ? (
+        <Skeleton className="size-full rounded-none" />
+      ) : (
+        <FileIcon file={file} className={iconClass} />
+      )}
+    </span>
+  );
 }
 
-/** Miniatura zdjęcia, a dla innych plików i do czasu pobrania ikona rodzaju. */
 function Thumbnail({
   accountId,
   file,
@@ -62,28 +71,63 @@ function Thumbnail({
   iconClass?: string;
 }) {
   const { ref, seen } = useSeen<HTMLSpanElement>();
-  const [broken, setBroken] = useState(false);
   const { data, isFetching } = useFileContent(accountId, file, enabled && seen);
   const source = useFileSource(file, data);
   return (
-    <span ref={ref} className="relative grid size-full place-items-center overflow-hidden">
-      {enabled && data && !broken ? (
-        // Nazwa pliku jest na przycisku obok, więc czytnik ekranu nie powtarza jej przy miniaturze
-        <img
-          ref={source}
-          alt=""
-          draggable={false}
-          className="mr-enter absolute inset-0 size-full object-cover"
-          onError={() => setBroken(true)}
-        />
-      ) : isFetching ? (
-        <Skeleton className="size-full rounded-none" />
-      ) : (
-        <FileIcon file={file} className={iconClass} />
-      )}
-    </span>
+    <FileCover
+      file={file}
+      frame={ref}
+      image={enabled && data ? source : undefined}
+      loading={isFetching}
+      iconClass={iconClass}
+    />
   );
 }
+
+/** Kafelek pliku: okładka, nazwa i opis, a w rogu przycisk widoczny po najechaniu. */
+export function FileTile({
+  file,
+  cover,
+  label,
+  disabled,
+  corner,
+  onOpen,
+  children,
+}: {
+  file: MailFile;
+  cover: ReactNode;
+  label: string;
+  disabled: boolean;
+  corner?: ReactNode;
+  onOpen: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <li className="group relative">
+      <button
+        type="button"
+        title={file.name}
+        className="mr-card mr-strong flex w-full flex-col overflow-hidden text-left transition-colors hover:bg-bg-hover focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+        aria-label={label}
+        disabled={disabled}
+        onClick={onOpen}
+      >
+        <span className="aspect-[3/2] w-full bg-bg-tertiary">{cover}</span>
+        <span className="flex w-full flex-col gap-0.5 px-3 py-2">
+          <span className="truncate text-sm">{file.name}</span>
+          {children}
+        </span>
+      </button>
+      {corner}
+    </li>
+  );
+}
+
+/** Siatka kafelków; w wąskim oknie dwa obok siebie. */
+export const FILE_GRID = "grid grid-cols-[repeat(auto-fill,minmax(min(10.5rem,45%),1fr))] gap-3";
+/** Przycisk w rogu kafelka; na ekranie dotykowym widać go zawsze. */
+export const FILE_CORNER =
+  "mr-menu absolute top-2 right-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100";
 
 /** Pliki pod wiadomością: kafelki z miniaturą albo ikoną. Kliknięcie otwiera podgląd, a bez podglądu pobiera plik. */
 export function MessageAttachments({
@@ -97,7 +141,7 @@ export function MessageAttachments({
 }) {
   const files = messageFiles(message, folder);
   const [preview, setPreview] = useState<string | null>(null);
-  const { download, pending, status } = useDownload(accountId);
+  const { download, pending, status } = useDownload(() => accountId);
   if (!files.length) return null;
   const thumbnails = pictureThumbnails(files, THUMBNAILS_LIMIT);
   const previewed = files.find(({ key }) => key === preview);
@@ -117,42 +161,38 @@ export function MessageAttachments({
           </Button>
         ) : null}
       </div>
-      <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(10.5rem,45%),1fr))] gap-3" aria-label="Załączniki">
+      <ul className={FILE_GRID} aria-label="Załączniki">
         {files.map((file) => {
           const shown = previewType(file) !== null;
           return (
-            <li key={file.key} className="group relative">
-              <button
-                type="button"
-                title={file.name}
-                className="mr-card mr-strong flex w-full flex-col overflow-hidden text-left transition-colors hover:bg-bg-hover focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
-                aria-label={`${shown ? "Pokaż" : "Pobierz"} ${file.name}, ${formatSize(file.size)}`}
-                disabled={!shown && busy}
-                onClick={() => (shown ? setPreview(file.key) : download([file]))}
-              >
-                <span className="aspect-[3/2] w-full bg-bg-tertiary">
-                  <Thumbnail accountId={accountId} file={file} enabled={thumbnails.has(file.key)} iconClass="size-14" />
-                </span>
-                <span className="flex w-full flex-col gap-0.5 px-3 py-2">
-                  <span className="truncate text-sm">{file.name}</span>
-                  <span className="truncate text-xs text-text-tertiary">
-                    {pending.includes(file) ? "Pobieranie…" : fileDetails(file)}
-                  </span>
-                </span>
-              </button>
-              {shown ? (
-                <Button
-                  iconOnly
-                  size="sm"
-                  className="mr-menu absolute top-2 right-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
-                  aria-label={`Pobierz ${file.name}`}
-                  disabled={busy}
-                  onClick={() => download([file])}
-                >
-                  <Download />
-                </Button>
-              ) : null}
-            </li>
+            <FileTile
+              key={file.key}
+              file={file}
+              cover={
+                <Thumbnail accountId={accountId} file={file} enabled={thumbnails.has(file.key)} iconClass="size-14" />
+              }
+              label={`${shown ? "Pokaż" : "Pobierz"} ${file.name}, ${formatSize(file.size)}`}
+              disabled={!shown && busy}
+              onOpen={() => (shown ? setPreview(file.key) : download([file]))}
+              corner={
+                shown ? (
+                  <Button
+                    iconOnly
+                    size="sm"
+                    className={FILE_CORNER}
+                    aria-label={`Pobierz ${file.name}`}
+                    disabled={busy}
+                    onClick={() => download([file])}
+                  >
+                    <Download />
+                  </Button>
+                ) : null
+              }
+            >
+              <span className="truncate text-xs text-text-tertiary">
+                {pending.includes(file) ? "Pobieranie…" : fileDetails(file)}
+              </span>
+            </FileTile>
           );
         })}
       </ul>
@@ -188,7 +228,7 @@ export function DraftAttachments({
   onRemove: (attachment: DraftAttachment) => void;
 }) {
   const [preview, setPreview] = useState<string | null>(null);
-  const { download, pending, status } = useDownload(accountId);
+  const { download, pending, status } = useDownload(() => accountId);
   if (!attachments.length) return null;
   const files = draftFiles(attachments);
   const thumbnails = pictureThumbnails(files, THUMBNAILS_LIMIT);

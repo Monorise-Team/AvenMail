@@ -44,16 +44,19 @@ const renumber = (thread: Thread, number: (uid: number) => number): Thread => {
 export const threadInMailbox = (thread: Thread): Thread =>
   thread.latest.uid < UID_RANGE ? thread : renumber(thread, (row) => rowSource(row).uid);
 
+/** To, co ze strony wiadomości albo spisu plików potrzebne jest do pobierania kolejnych. */
+type AnyPage = Pick<MessagePage, "page" | "pageSize" | "total">;
+
 /** Strona jednej skrzynki albo powód, dla którego jej nie ma. */
-export interface MailboxPart {
+export interface MailboxPart<P extends AnyPage = MessagePage> {
   accountId: string;
-  page: MessagePage | null;
+  page: P | null;
   error: string | null;
 }
 
 /** Jedna strona wspólnej listy: po stronie z każdej skrzynki, która ma jeszcze wiadomości. */
-export interface MailboxesPage {
-  parts: readonly MailboxPart[];
+export interface MailboxesPage<P extends AnyPage = MessagePage> {
+  parts: readonly MailboxPart<P>[];
 }
 
 export interface MailboxesPageParam {
@@ -61,12 +64,12 @@ export interface MailboxesPageParam {
   accountIds: readonly string[];
 }
 
-const hasMore = (page: MessagePage | null | undefined): page is MessagePage =>
+export const hasMorePages = <P extends AnyPage>(page: P | null | undefined): page is P =>
   Boolean(page && page.page * page.pageSize < page.total);
 
 /** Następna strona obejmuje już tylko skrzynki, w których zostały starsze wiadomości. */
-export function nextMailboxesPage({ parts }: MailboxesPage): MailboxesPageParam | undefined {
-  const left = parts.filter(({ page }) => hasMore(page));
+export function nextMailboxesPage<P extends AnyPage>({ parts }: MailboxesPage<P>): MailboxesPageParam | undefined {
+  const left = parts.filter(({ page }) => hasMorePages(page));
   return left.length
     ? { page: left[0]!.page!.page + 1, accountIds: left.map(({ accountId }) => accountId) }
     : undefined;
@@ -76,14 +79,14 @@ export function nextMailboxesPage({ parts }: MailboxesPage): MailboxesPageParam 
  * Pobiera jedną stronę ze wszystkich skrzynek naraz. Błąd pojedynczej skrzynki trafia do jej części,
  * a wyjątek leci dopiero wtedy, gdy nie odpowiedziała żadna.
  */
-export async function loadMailboxesPage(
+export async function loadMailboxesPage<P extends AnyPage>(
   param: MailboxesPageParam,
-  load: (accountId: string, page: number) => Promise<MessagePage>,
+  load: (accountId: string, page: number) => Promise<P>,
   describe: (error: unknown) => string = errorMessage,
-): Promise<MailboxesPage> {
+): Promise<MailboxesPage<P>> {
   const errors: unknown[] = [];
   const parts = await Promise.all(
-    param.accountIds.map(async (accountId): Promise<MailboxPart> => {
+    param.accountIds.map(async (accountId): Promise<MailboxPart<P>> => {
       try {
         return { accountId, page: await load(accountId, param.page), error: null };
       } catch (error) {
@@ -130,7 +133,7 @@ export function mergeMailboxes(
     total += parts[0]?.page?.total ?? 0;
     const last = parts.at(-1);
     if (last?.error) failed.push({ accountId, error: last.error });
-    if (hasMore(last?.page) && messages.length) {
+    if (hasMorePages(last?.page) && messages.length) {
       horizon = Math.max(
         horizon,
         messages.reduce((oldest, { date }) => Math.min(oldest, timeOf(date)), Infinity),

@@ -20,6 +20,10 @@ export type MarkReadMode = (typeof MARK_READ_MODES)[number];
 export const DEFAULT_REPLIES = ["sender", "all"] as const;
 export type DefaultReply = (typeof DEFAULT_REPLIES)[number];
 
+/** Układ widoku „Załączniki”: kafelki z miniaturami albo zwarta lista. */
+export const FILES_LAYOUTS = ["grid", "list"] as const;
+export type FilesLayout = (typeof FILES_LAYOUTS)[number];
+
 /** Ustawienia poczty tej osoby na tym urządzeniu. Nie ma w nich nic ze skrzynki, więc serwer ich nie zna. */
 export interface Preferences {
   undoSeconds: UndoSeconds;
@@ -31,6 +35,7 @@ export interface Preferences {
   listGrouping: ListGrouping;
   /** Ostatnio wybrana lista to „Wszystkie skrzynki”, więc od niej zaczyna się następnym razem. */
   allMailboxes: boolean;
+  filesLayout: FilesLayout;
 }
 
 const STORAGE_KEY = "avenmail.preferences";
@@ -43,6 +48,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   groupThreads: true,
   listGrouping: DEFAULT_LIST_GROUPING,
   allMailboxes: false,
+  filesLayout: "grid",
 };
 
 function oneOf<T>(values: readonly T[], candidate: unknown, fallback: T): T {
@@ -64,6 +70,7 @@ function parse(raw: string | null): Preferences {
       groupThreads: typeof stored.groupThreads === "boolean" ? stored.groupThreads : DEFAULT_PREFERENCES.groupThreads,
       listGrouping: oneOf(LIST_GROUPINGS, stored.listGrouping, DEFAULT_PREFERENCES.listGrouping),
       allMailboxes: stored.allMailboxes === true,
+      filesLayout: oneOf(FILES_LAYOUTS, stored.filesLayout, DEFAULT_PREFERENCES.filesLayout),
     };
   } catch {
     return DEFAULT_PREFERENCES;

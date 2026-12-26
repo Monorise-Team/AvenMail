@@ -16,6 +16,7 @@ import {
   type DraftRequest,
   type DraftResult,
   type ErrorCode,
+  type FilesPage,
   type FlagsRequest,
   type Folder,
   type FolderMessagesRequest,
@@ -168,6 +169,11 @@ export function createClient({ baseUrl = "", getToken, mobileVersion, fetch: fet
       /** Wyszukuje wiadomości w folderze; POST, żeby szukany tekst nie trafiał do adresu URL ani logów. */
       search: (id: string, folder: string, query: string, page = 1, pageSize = 50) =>
         request<MessagePage>("POST", `${account(id)}/messages/search`, { folder, query, page, pageSize }),
+      /** Strona spisu plików; bez `folder` z Odebranych, Wysłanych i Archiwum razem. */
+      files: (id: string, { folder, since, page = 1 }: { folder?: string; since?: string; page?: number } = {}) => {
+        const query = new URLSearchParams({ page: String(page), ...(folder && { folder }), ...(since && { since }) });
+        return request<FilesPage>("GET", `${account(id)}/attachments?${query.toString()}`);
+      },
       message: (id: string, folder: string, uid: number) => request<Message>("GET", message(id, folder, uid)),
       /** Wiadomości tej samej rozmowy ze skrzynki, od najstarszej do najnowszej. */
       thread: (id: string, folder: string, uid: number) =>

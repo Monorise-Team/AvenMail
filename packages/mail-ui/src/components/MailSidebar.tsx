@@ -1,6 +1,6 @@
 "use client";
 
-import { ALL_MAILBOXES_LABEL, errorMessage, folderTree, moveTargets } from "@aven/client/display";
+import { ALL_MAILBOXES_LABEL, errorMessage, FILES_LABEL, folderTree, moveTargets } from "@aven/client/display";
 import type { Folder, MailAccount, Me } from "@aven/contracts";
 import {
   Avatar,
@@ -21,10 +21,10 @@ import {
   cn,
   useSidebar,
 } from "@monorise-team/ui";
-import { ChevronsUpDown, Mails, PenSquare, Plus } from "lucide-react";
+import { ChevronsUpDown, Mails, Paperclip, PenSquare, Plus } from "lucide-react";
 import type { FolderActions } from "../lib/folder-actions.js";
 import type { DraggedMessages } from "../lib/message-drag.js";
-import type { AppView } from "../lib/views.js";
+import { openHash, VIEW_HASHES, type AppView } from "../lib/views.js";
 import { AppSidebarFooter, AppSidebarHeader } from "./AppSidebar.js";
 import { FOLDER_ICONS } from "./FolderIcon.js";
 import { FolderRows } from "./FolderRows.js";
@@ -101,6 +101,14 @@ function MailNavigation({
     onOpen: onOpenFolder,
     onDropMessages,
   };
+  const files = (
+    <SidebarItem
+      icon={<Paperclip />}
+      label={FILES_LABEL}
+      active={view === "files"}
+      onClick={() => openHash(VIEW_HASHES.files)}
+    />
+  );
 
   return (
     <>
@@ -197,6 +205,7 @@ function MailNavigation({
                 active={view === "mail"}
                 onClick={onOpenAll}
               />
+              {files}
             </SidebarSection>
             <SidebarSection title="Skrzynki">
               {accounts.map(({ id, email, displayName }) => (
@@ -222,6 +231,7 @@ function MailNavigation({
           <>
             <SidebarSection>
               <FolderRows nodes={system} {...rows} />
+              {files}
             </SidebarSection>
             <SidebarSection
               title="Foldery"

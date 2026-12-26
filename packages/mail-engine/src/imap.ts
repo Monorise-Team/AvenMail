@@ -10,10 +10,11 @@ import {
   type MessageRef,
   type MessageSummary,
 } from "@aven/contracts";
-import { ImapFlow, type FetchMessageObject, type FetchQueryObject, type MessageStructureObject } from "imapflow";
+import { ImapFlow, type FetchMessageObject, type FetchQueryObject } from "imapflow";
 import { simpleParser, type AddressObject, type Attachment as ParsedAttachment, type ParsedMail } from "mailparser";
 import { composeMessage, type ComposableMessage } from "./compose.js";
 import { MailError, toMailError } from "./errors.js";
+import { attachmentFilename, fileParts } from "./files.js";
 import { resolveMailHost, type HostPolicy } from "./hosts.js";
 import { findFolder } from "./roles.js";
 import { searchQuery } from "./search.js";
@@ -85,20 +86,10 @@ export async function withImap<T>(
 
 // ── Wiadomości ──────────────────────────────────────────────────────────────
 
-function addresses(list: { name?: string; address?: string }[] | undefined): Address[] {
+export function addresses(list: { name?: string; address?: string }[] | undefined): Address[] {
   return (list ?? [])
     .filter((entry) => entry.address)
     .map((entry) => ({ name: entry.name?.trim() || null, address: entry.address! }));
-}
-
-/** Czy wiadomość ma pliki; obraz wstawiony w treść (część `multipart/related` z Content-ID) nim nie jest. */
-function hasAttachments(node: MessageStructureObject | undefined, parent = ""): boolean {
-  if (!node) return false;
-  if (node.disposition === "attachment") return true;
-  const type = node.type?.toLowerCase() ?? "";
-  if (node.childNodes?.length) return node.childNodes.some((child) => hasAttachments(child, type));
-  if (parent === "multipart/related" && node.id && type.startsWith("image/")) return false;
-  return Boolean(node.dispositionParameters?.filename || node.parameters?.name) && !type.startsWith("text/");
 }
 
 /** Wiadomość z początku źródła, które mogło się uciąć w dowolnym miejscu; błąd parsowania daje `null`. */
@@ -128,7 +119,7 @@ function repairedAddresses(list: Address[], source: AddressObject | AddressObjec
 }
 
 /** Data od nadawcy, a gdy jest uszkodzona, data przyjęcia przez serwer. Jedna zła data nie może zepsuć całej listy. */
-function firstDate(...values: (Date | string | undefined)[]): Date {
+export function firstDate(...values: (Date | string | undefined)[]): Date {
   const dates = values.map((value) => new Date(value ?? NaN));
   return dates.find((date) => !Number.isNaN(date.getTime())) ?? new Date(0);
 }
@@ -152,7 +143,7 @@ function toSummary(message: FetchMessageObject, parsed: ParsedMail | null): Mess
     flagged: flags.has("\\Flagged"),
     answered: flags.has("\\Answered"),
     draft: flags.has("\\Draft"),
-    hasAttachments: hasAttachments(message.bodyStructure),
+    hasAttachments: fileParts(message.bodyStructure).length > 0,
     preview: preview(parsed),
     size: message.size ?? 0,
   };
@@ -256,10 +247,6 @@ function inlineImages({ html, attachments }: ParsedMail): { html: string | null;
 
 /** Numer części z plikiem; wiadomość, która cała jest plikiem, ma jedną część. */
 const attachmentId = (attachment: ParsedAttachment): string => attachment.partId ?? "1";
-
-/** Wiadomość dołączona do wiadomości zwykle nie ma nazwy pliku, a bez końcówki `.eml` trudno ją otworzyć. */
-const attachmentFilename = ({ filename, contentType }: ParsedAttachment): string | null =>
-  filename ?? (contentType === "message/rfc822" ? "wiadomość.eml" : null);
 
 /** Lista załączników z wiadomości sparsowanej przez `mailparser`, z numerami części jak w IMAP. */
 function parsedAttachmentsList(parsed: ParsedMail, shown: ReadonlySet<ParsedAttachment> = new Set()): Attachment[] {

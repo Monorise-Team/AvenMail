@@ -18,6 +18,7 @@ export * from "./link-check.js";
 export * from "./links.js";
 export * from "./list-view.js";
 export * from "./mailbox.js";
+export * from "./mailbox-files.js";
 export * from "./mailto.js";
 export * from "./unsubscribe.js";
 export * from "./message-clean.js";

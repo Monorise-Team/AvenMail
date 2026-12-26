@@ -18,6 +18,7 @@ import {
   groupList,
   groupThreads,
   isInside,
+  isStored,
   mailboxNames,
   mayHaveThread,
   mergeMailboxes,
@@ -32,6 +33,7 @@ import {
   threadInMailbox,
   visibleThreads,
   type Draft,
+  type LibraryFile,
   type ListFilter,
   type Thread,
 } from "@aven/client/display";
@@ -66,6 +68,7 @@ import { ALL_MAILBOXES, allMailboxesQuery, INBOX_PATH } from "../lib/all-mailbox
 import { MailContext, useMailClient, type MailContextValue, type Platform } from "../lib/context.js";
 import { downloadInBrowser } from "../lib/files.js";
 import { useFolderActions } from "../lib/folder-actions.js";
+import { forgetFiles, refreshFiles } from "../lib/mailbox-files.js";
 import { useMessageActions } from "../lib/message-actions.js";
 import {
   foldersQuery,
@@ -87,6 +90,7 @@ import { AccountDialog } from "./AccountDialog.js";
 import { useSettingsHotkeys } from "./AppSidebar.js";
 import { ComposerDock } from "./ComposerDock.js";
 import { ContactCardProvider } from "./ContactCard.js";
+import { DEFAULT_FILES_CHOICE, FilesView } from "./FilesView.js";
 import { FolderDialogs } from "./FolderDialogs.js";
 import { MailCommands } from "./MailCommands.js";
 import { MailPreferences } from "./MailPreferences.js";
@@ -246,6 +250,9 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   const [accountDialog, setAccountDialog] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const palette = useCommandPalette();
+  /** Wybór i miejsce w „Załącznikach”; folder jest wspólny z `account`, bo w innej skrzynce może go nie być. */
+  const [filesChoice, setFilesChoice] = useState({ ...DEFAULT_FILES_CHOICE, folderOf: "" });
+  const [filesScroll, setFilesScroll] = useState({ list: "", top: 0 });
 
   const clearSearch = useCallback(() => {
     setSearchInput("");
@@ -321,6 +328,13 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     [rows, preferences.listGrouping, folderRole],
   );
   const names = useMemo(() => mailboxNames(accounts.data ?? NO_ACCOUNTS), [accounts.data]);
+  const fileAccounts = useMemo(
+    () =>
+      (accounts.data ?? NO_ACCOUNTS)
+        .filter(({ id }) => mailboxIds.includes(id))
+        .map(({ id, email }) => ({ id, email, name: names.get(id) ?? email })),
+    [accounts.data, mailboxIds, names],
+  );
   const emailOf = (id: string): string | undefined => accounts.data?.find((item) => item.id === id)?.email;
   const mailboxOf = (row: number) => {
     const id = mailboxIds[rowSource(row).mailbox];
@@ -439,6 +453,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
         const taken = new Set(uids.map((uid) => rowNumber(mailbox, uid)));
         return { ...current, rows: new Set([...current.rows].filter((row) => !taken.has(row))) };
       });
+      forgetFiles(queryClient);
     },
   });
   const setFlags = (numbers: readonly number[], flags: { seen?: boolean; flagged?: boolean }) => {
@@ -670,6 +685,17 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     clearSearch();
     openHash(VIEW_HASHES.mail);
   };
+  const openFileMessage = ({ accountId: from, message: { folder, uid } }: LibraryFile) => {
+    // Wspólna lista ma tylko Odebrane; wiadomość z innego folderu otwieramy w jej skrzynce
+    if (folder !== INBOX_PATH) setAllWanted(false);
+    setAccountId(from);
+    showFolder(folder, uid);
+  };
+  const sendFile = ({ accountId: from, file: { name, size, source } }: LibraryFile) => {
+    const own = accounts.data?.find(({ id }) => id === from);
+    if (!own || !isStored(source)) return;
+    openWriting({ accountId: from, draft: richNew(own, { attachments: [{ name, size, ref: source }] }) });
+  };
   const folderActions = useFolderActions(activeId, {
     onMoved: (account, folder, path) => {
       if (account !== activeIdRef.current) return;
@@ -828,6 +854,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     ) : undefined;
 
   let content: ReactNode;
+  const filesList = mailboxIds.join();
   const openedNumbers = openedRow?.messages.map(({ uid }) => uid) ?? [];
   const commandThreads: readonly Thread[] =
     view !== "mail" ? [] : checkedRows.length ? checkedRows : openedRow ? [openedRow] : [];
@@ -897,6 +924,26 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
           }
         />
       </Card>
+    );
+  } else if (view === "files" && allowRead) {
+    content = (
+      <FilesView
+        key={filesList}
+        accounts={fileAccounts}
+        folders={all ? NO_FOLDERS : (folders.data ?? NO_FOLDERS)}
+        choice={{ ...filesChoice, folder: !all && filesChoice.folderOf === activeId ? filesChoice.folder : null }}
+        onChoose={(change) =>
+          setFilesChoice((current) => ({
+            ...current,
+            ...change,
+            ...("folder" in change && { folderOf: activeId ?? "" }),
+          }))
+        }
+        savedScroll={filesScroll.list === filesList ? filesScroll.top : 0}
+        onLeave={(top) => setFilesScroll({ list: filesList, top })}
+        onOpenMessage={openFileMessage}
+        onSend={allowSend ? sendFile : undefined}
+      />
     );
   } else {
     content = (
@@ -1093,7 +1140,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
           // Zamykana paleta oddaje jeszcze fokus temu, co miało go wcześniej
           else setTimeout(focusSearch, 50);
         }}
-        onRefresh={() => void refreshLists()}
+        onRefresh={() => void (view === "files" ? refreshFiles(queryClient) : refreshLists())}
         onNewFolder={() => folderActions.ask({ kind: "create", parent: null })}
         onOpenFolder={(path) => openFolder(path)}
         onOpenAccount={chooseAccount}
