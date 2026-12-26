@@ -15,6 +15,13 @@ export type { ArchiveTarget as ArchiveSource };
 /** Napis „Wysyłanie…” tylko przy wolnym wysyłaniu, np. z dużymi plikami. */
 const SLOW_SENDING_MS = 800;
 
+/** Na co odpowiada pisana wiadomość. */
+export interface ReplyOrigin extends MessageRef {
+  kind: "reply" | "replyAll" | "forward";
+  /** Otwarta w czytniku wiadomość, pod którą stoi odpowiedź. */
+  opened?: MessageRef;
+}
+
 /** Wiadomość po zapisaniu wersji roboczej. */
 export interface PreparedDraft {
   draft: Draft;
@@ -29,6 +36,7 @@ export interface OutgoingMessage {
   prepared: Promise<PreparedDraft>;
   /** Oryginalna wiadomość/rozmowa do zarchiwizowania po udanym wysłaniu. */
   source?: ArchiveTarget;
+  origin?: ReplyOrigin;
   /** Zastępuje domyślny komunikat „Wysłano”, gdy po wysłaniu ma się wykonać np. archiwizacja. */
   onSent?: () => Promise<void> | void;
 }
@@ -36,6 +44,7 @@ export interface OutgoingMessage {
 export interface ReturnedMessage extends PreparedDraft {
   accountId: string;
   source?: ArchiveTarget;
+  origin?: ReplyOrigin;
   /** Powód, dla którego wiadomość nie wyszła; brak po „Cofnij”. */
   problem?: string;
 }
@@ -72,7 +81,8 @@ export function useOutbox({
     return () => window.removeEventListener("beforeunload", warn);
   }, []);
 
-  const deliver = async ({ accountId, subject, prepared, source, onSent }: OutgoingMessage): Promise<boolean> => {
+  const deliver = async (message: OutgoingMessage): Promise<boolean> => {
+    const { accountId, subject, prepared, source, origin, onSent } = message;
     let slowToast: string | undefined;
     const slow = setTimeout(() => {
       slowToast = toast({ title: "Wysyłanie…", description: subject || undefined, duration: Infinity });
@@ -81,12 +91,12 @@ export function useOutbox({
     try {
       const ready = draftToSend(draft);
       if ("problem" in ready) {
-        onReturned({ accountId, draft, unsaved, source, problem: ready.problem });
+        onReturned({ accountId, draft, unsaved, source, origin, problem: ready.problem });
         return false;
       }
       await client.mail.send(accountId, ready.input, ready.files);
     } catch (error) {
-      onReturned({ accountId, draft, unsaved, source, problem: errorMessage(error) });
+      onReturned({ accountId, draft, unsaved, source, origin, problem: errorMessage(error) });
       return false;
     } finally {
       clearTimeout(slow);
@@ -139,7 +149,12 @@ export function useOutbox({
           onClick: () => {
             const undone = take(id);
             void undone?.prepared.then((prepared) =>
-              onReturned({ accountId: undone.accountId, source: undone.source, ...prepared }),
+              onReturned({
+                accountId: undone.accountId,
+                source: undone.source,
+                origin: undone.origin,
+                ...prepared,
+              }),
             );
           },
         },

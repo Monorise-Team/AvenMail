@@ -142,8 +142,9 @@ describe("załączniki", () => {
     changePreferences({ undoSeconds: 0 });
     renderApp();
     fireEvent.click(await screen.findByText("Umowa"));
-    fireEvent.click(await screen.findByRole("button", { name: "Przekaż dalej" }));
-    const dialog = await screen.findByRole("dialog");
+    const toolbar = await screen.findByRole("toolbar", { name: "Działania na wiadomości" });
+    fireEvent.click(within(toolbar).getByRole("button", { name: "Przekaż dalej" }));
+    const dialog = await screen.findByRole("region", { name: "Fwd: Umowa" });
     fireEvent.change(within(dialog).getByLabelText("Do"), { target: { value: "ewa@acme.test" } });
 
     const added = new File(["nowy"], "nowy.txt");

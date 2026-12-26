@@ -379,16 +379,31 @@ export function RichText({
   editor,
   onPickImages,
   className,
+  fill,
 }: {
   editor: Editor;
   /** Brak ukrywa przycisk „Wstaw obraz”. */
   onPickImages?: (files: File[]) => void;
-  /** Wysokość pola. */
+  /** Wysokość pola; `fill` zajmuje całe wolne miejsce. */
   className?: string;
+  fill?: boolean;
 }) {
   return (
-    <div className="flex flex-col rounded-control border border-border-primary bg-bg-tertiary text-sm transition-colors focus-within:border-accent">
-      <EditorContent editor={editor} className={cn("aven-editor overflow-y-auto", className)} />
+    <div
+      className={cn(
+        "flex flex-col rounded-control border border-border-primary bg-bg-tertiary text-sm transition-colors focus-within:border-accent",
+        fill && "min-h-52 flex-1",
+      )}
+    >
+      <EditorContent
+        editor={editor}
+        // Całe pole przyjmuje kliknięcie, nie tylko wiersze z tekstem
+        className={cn(
+          "aven-editor flex flex-col overflow-y-auto [&>.ProseMirror]:flex-1",
+          fill && "min-h-0 flex-1",
+          className,
+        )}
+      />
       <EditorToolbar editor={editor} onPickImages={onPickImages} />
     </div>
   );
