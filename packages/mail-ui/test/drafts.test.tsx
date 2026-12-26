@@ -204,6 +204,34 @@ describe("zapisywanie wersji roboczych w Composer", () => {
     expect(screen.getByRole("status")).toHaveTextContent(/Zapisano w wersjach roboczych/);
   });
 
+  it("zapisuje co 30 sekund, gdy ktoś pisze bez przerwy, i sam ponawia nieudany zapis", async () => {
+    vi.useFakeTimers();
+    const saveDraft = vi
+      .fn<AvenClient["mail"]["saveDraft"]>()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue({ folder: "Drafts", uid: 7, attachments: [] });
+    renderComposer({ saveDraft });
+
+    const type = async (second: number) => {
+      fireEvent.change(screen.getByLabelText("Treść"), { target: { value: `Tekst ${second}` } });
+      await act(async () => {
+        vi.advanceTimersByTime(2_000);
+      });
+    };
+    for (let second = 0; second < 28; second += 2) await type(second);
+    expect(saveDraft).not.toHaveBeenCalled();
+    await type(28);
+    expect(saveDraft).toHaveBeenCalledTimes(1);
+    await flush();
+
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+    await flush();
+    expect(saveDraft).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("status")).toHaveTextContent(/Zapisano w wersjach roboczych/);
+  });
+
   it("zamknięcie zapisuje zmiany, a przy błędzie zostawia okno otwarte; pustego nie zapisuje", async () => {
     const saveDraft = vi.fn<AvenClient["mail"]["saveDraft"]>();
     const onClose = vi.fn();

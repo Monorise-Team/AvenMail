@@ -15,6 +15,8 @@ import { useMailClient } from "./context.js";
 
 const AUTO_SAVE_MS = 5_000;
 const LARGE_AUTO_SAVE_MS = 30_000;
+/** Najdłużej tyle czeka niezapisany tekst, także gdy ktoś pisze bez przerwy, i tyle mija do ponownej próby. */
+const LONGEST_WAIT_MS = 30_000;
 const LARGE_ATTACHMENTS_BYTES = 1024 * 1024;
 
 export type DraftSaveStatus =
@@ -57,8 +59,9 @@ export function draftStatusText(status: DraftSaveStatus): string {
 }
 
 /**
- * Automatyczny zapis wersji roboczej na serwerze poczty (IMAP): po 5 s (lub 30 s przy plikach > 1 MB), bez nakładania
- * się żądań. Zmiana w trakcie zapisu uruchamia kolejny zapis od razu po zakończeniu poprzedniego.
+ * Automatyczny zapis wersji roboczej na serwerze poczty (IMAP): 5 s po ostatniej zmianie (30 s przy plikach > 1 MB),
+ * a przy pisaniu bez przerwy co 30 s, bez nakładania się żądań. Zmiana w trakcie zapisu uruchamia kolejny zapis od
+ * razu po zakończeniu poprzedniego, a nieudany zapis ponawia się po 30 s.
  */
 export function useDraftSaving({
   accountId,
@@ -82,9 +85,11 @@ export function useDraftSaving({
   const editVersionRef = useRef(0);
   const inFlightRef = useRef<Promise<boolean> | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const unsavedSinceRef = useRef<number | null>(null);
   const stoppedRef = useRef(false);
   const explicitSaveRef = useRef(false);
   const unmountedRef = useRef(false);
+  const planRef = useRef<(delay: number) => void>(() => undefined);
   const onDraftRemovedRef = useRef(onDraftRemoved);
   useEffect(() => {
     onDraftRemovedRef.current = onDraftRemoved;
@@ -149,15 +154,11 @@ export function useDraftSaving({
           return false;
         } finally {
           inFlightRef.current = null;
-          if (
-            succeeded &&
-            !explicitSaveRef.current &&
-            !stoppedRef.current &&
-            !unmountedRef.current &&
-            editVersionRef.current !== version &&
-            isDirty(latestRef.current)
-          ) {
-            void performSave("auto");
+          const changed = isDirty(latestRef.current);
+          unsavedSinceRef.current = changed ? Date.now() : null;
+          if (changed && !explicitSaveRef.current && !stoppedRef.current && !unmountedRef.current) {
+            if (!succeeded) planRef.current(LONGEST_WAIT_MS);
+            else if (editVersionRef.current !== version) void performSave("auto");
           }
         }
       })();
@@ -169,16 +170,33 @@ export function useDraftSaving({
     [accountId, clearTimer, client, isDirty, queryClient],
   );
 
+  const plan = useCallback(
+    (delay: number) => {
+      clearTimer();
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null;
+        if (!stoppedRef.current && !unmountedRef.current && isDirty(latestRef.current)) {
+          void performSave("auto");
+        }
+      }, delay);
+    },
+    [clearTimer, isDirty, performSave],
+  );
+  useEffect(() => {
+    planRef.current = plan;
+  }, [plan]);
+
   const schedule = useCallback(() => {
     clearTimer();
-    if (stoppedRef.current || inFlightRef.current || !isDirty(latestRef.current)) return;
-    timerRef.current = setTimeout(() => {
-      timerRef.current = null;
-      if (!stoppedRef.current && !unmountedRef.current && isDirty(latestRef.current)) {
-        void performSave("auto");
-      }
-    }, autoSaveDelay(latestRef.current));
-  }, [clearTimer, isDirty, performSave]);
+    if (stoppedRef.current || inFlightRef.current) return;
+    if (!isDirty(latestRef.current)) {
+      unsavedSinceRef.current = null;
+      return;
+    }
+    unsavedSinceRef.current ??= Date.now();
+    const left = unsavedSinceRef.current + LONGEST_WAIT_MS - Date.now();
+    plan(Math.max(0, Math.min(autoSaveDelay(latestRef.current), left)));
+  }, [clearTimer, isDirty, plan]);
 
   const update = useCallback(
     (nextOrFn: Draft | ((current: Draft) => Draft)) => {
