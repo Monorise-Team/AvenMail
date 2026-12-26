@@ -13,8 +13,8 @@ export interface AppState {
   readonly accountId: string | null;
   /** Ścieżka otwartego folderu, np. `INBOX`. */
   readonly folder: string;
-  /** Otwiera skrzynkę od Odebranych. */
-  readonly openAccount: (accountId: string) => void;
+  /** Otwiera skrzynkę od Odebranych; `null` wybiera pierwszą z listy. */
+  readonly openAccount: (accountId: string | null) => void;
   readonly openFolder: (folder: string | ((open: string) => string)) => void;
   readonly appearance: MobileAppearance;
   readonly changeAppearance: (appearance: MobileAppearance) => void;

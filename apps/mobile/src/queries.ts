@@ -50,6 +50,24 @@ const messageDetailsKey = ({ accountId, folder, uid }: MessageRef) =>
 
 export const useAccounts = () => useQuery({ queryKey: ["accounts"], queryFn: () => client.accounts.list() });
 
+const ACCOUNT_QUERY_KEYS = [
+  "folders",
+  "messages",
+  "message",
+  "thread",
+  "contacts",
+  "message-details",
+  "attachment",
+  "contact-search",
+] as const;
+
+/** Usuwa z pamięci wszystkie dane jednej skrzynki po jej odłączeniu. */
+export function removeAccountQueries(queryClient: QueryClient, accountId: string): void {
+  for (const key of ACCOUNT_QUERY_KEYS) {
+    queryClient.removeQueries({ queryKey: [key, accountId] });
+  }
+}
+
 /** Wybrana skrzynka albo pierwsza z listy. */
 export function useAccount(): MailAccount | undefined {
   const { accountId } = useAppState();
