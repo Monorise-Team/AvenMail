@@ -103,4 +103,56 @@ describe("wyszukiwanie wiadomości w folderze", () => {
     expect(input).toHaveValue("");
     expect(await screen.findByText("Powitanie")).toBeInTheDocument();
   });
+
+  it("pokazuje podpowiedzi warunków, wstawia je kliknięciem lub Enter i zamyka panel pierwszym Escape", async () => {
+    render(
+      <ThemeProvider>
+        <MailApp
+          client={
+            {
+              session: { me: () => Promise.resolve(anna) },
+              accounts: { list: () => Promise.resolve([account]) },
+              mail: {
+                folders: () =>
+                  Promise.resolve([
+                    { path: "INBOX", name: "INBOX", role: "inbox", unread: 0, total: 1, delimiter: "/" },
+                  ]),
+                messages: () => Promise.resolve(page([summary(1, "Powitanie")])),
+                search,
+              },
+            } as unknown as AvenClient
+          }
+          platform="web"
+        />
+      </ThemeProvider>,
+    );
+
+    expect(await screen.findByText("Powitanie")).toBeInTheDocument();
+    const input = screen.getByRole("searchbox", { name: "Szukaj w folderze Odebrane" });
+
+    fireEvent.focus(input);
+    const list = screen.getByRole("listbox", { name: "Warunki wyszukiwania" });
+    expect(list).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("option", { name: /od:/ }));
+    expect(input).toHaveValue("od:");
+    expect(input).toHaveFocus();
+
+    fireEvent.change(input, { target: { value: "ma:za" } });
+    expect(screen.getByRole("option", { name: /ma:załącznik/ })).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input).toHaveValue("ma:załącznik");
+    expect(input).toHaveFocus();
+    expect(search).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: "te" } });
+    expect(screen.getByRole("listbox", { name: "Warunki wyszukiwania" })).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByRole("listbox", { name: "Warunki wyszukiwania" })).toBeNull();
+    expect(input).toHaveValue("te");
+
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(input).toHaveValue("");
+  });
 });

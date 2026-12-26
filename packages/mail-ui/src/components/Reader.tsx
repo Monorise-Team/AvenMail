@@ -14,10 +14,11 @@ import {
   Toolbar,
   Tooltip,
 } from "@monorise-team/ui";
-import { ArrowLeft, Forward, MailOpen, Palette, Pencil, Reply, ReplyAll, Star, Trash2 } from "lucide-react";
+import { ArrowLeft, Forward, Info, MailOpen, Palette, Pencil, Reply, ReplyAll, Star, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { MessageAttachments } from "./Attachments.js";
 import { MessageBody } from "./MessageBody.js";
+import { MessageDetailsDialog } from "./MessageDetailsDialog.js";
 
 export interface ReaderActions {
   /** Zamyka wiadomość; w wąskim oknie to powrót do listy. */
@@ -51,6 +52,7 @@ export function Reader({
 }) {
   // Tylko dla tej wiadomości; następna znów pokazuje się w kolorach aplikacji
   const [originalColorsUid, setOriginalColorsUid] = useState<number | null>(null);
+  const [detailsOpenUid, setDetailsOpenUid] = useState<number | null>(null);
   const back = (
     <Button
       iconOnly
@@ -169,6 +171,17 @@ export function Reader({
               </Tooltip>
             </>
           ) : null}
+          <Separator vertical />
+          <Tooltip content="Szczegóły wiadomości">
+            <Button
+              iconOnly
+              variant="ghost"
+              aria-label="Szczegóły wiadomości"
+              onClick={() => setDetailsOpenUid(message.uid)}
+            >
+              <Info />
+            </Button>
+          </Tooltip>
         </Toolbar>
       </CardHeader>
       <article className="mr-enter flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6" key={message.uid}>
@@ -218,6 +231,19 @@ export function Reader({
           />
         ) : null}
       </article>
+      {detailsOpenUid === message.uid ? (
+        <MessageDetailsDialog
+          key={`details-${message.uid}`}
+          open
+          onOpenChange={(next) => {
+            if (!next) setDetailsOpenUid(null);
+          }}
+          accountId={accountId}
+          folder={folder}
+          uid={message.uid}
+          subject={message.subject}
+        />
+      ) : null}
     </Card>
   );
 }

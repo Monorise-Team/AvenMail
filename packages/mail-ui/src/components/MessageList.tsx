@@ -6,14 +6,14 @@ import {
   listPerson,
   SEARCH_EMPTY_DESCRIPTION,
   SEARCH_EMPTY_TITLE,
-  SEARCH_MAX_LENGTH,
   searchCountLabel,
   searchPlaceholder,
 } from "@aven/client/display";
 import type { FolderRole, MessageSummary } from "@aven/contracts";
-import { Button, Card, CardHeader, cn, EmptyState, ListItem, SearchField, Skeleton, Avatar } from "@monorise-team/ui";
+import { Avatar, Button, Card, CardHeader, cn, EmptyState, ListItem, Skeleton } from "@monorise-team/ui";
 import { Inbox, RefreshCw, SearchX, ShieldAlert } from "lucide-react";
 import type { RefObject } from "react";
+import { SearchHints } from "./SearchHints.js";
 
 export interface MessageListProps {
   folderName: string;
@@ -82,28 +82,16 @@ export function MessageList({
       </CardHeader>
       {allowRead ? (
         <div className="border-b border-border-secondary px-3 py-2">
-          <SearchField
-            ref={searchRef}
+          <SearchHints
+            inputRef={searchRef}
             value={searchInput}
             placeholder={placeholder}
-            aria-label={placeholder}
-            maxLength={SEARCH_MAX_LENGTH}
-            shortcut="/"
-            onChange={(event) => {
-              const next = event.target.value;
+            onChange={(next) => {
               onSearchInputChange(next);
               if (next.trim() === "") onSearchClear();
             }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                onSearchSubmit();
-              } else if (event.key === "Escape") {
-                event.preventDefault();
-                event.stopPropagation();
-                onSearchClear();
-              }
-            }}
+            onSubmit={onSearchSubmit}
+            onClear={onSearchClear}
           />
         </div>
       ) : null}
