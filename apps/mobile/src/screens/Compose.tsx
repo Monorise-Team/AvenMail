@@ -1,10 +1,11 @@
 import type { DraftRequest, SendRequest } from "@aven/contracts";
 import {
-  attachmentsProblem,
+  draftFiles,
   draftToSave,
   draftToSend,
   isEmptyDraft,
   sameDraft,
+  sizeProblem,
   type Draft,
 } from "@aven/client/display";
 import {
@@ -40,7 +41,7 @@ import {
 import { client, describeError } from "../api";
 import { makePhoto, pickFiles, pickPhotos, tooLargeMessage, type PickedFiles } from "../files";
 import type { RootStackParams } from "../navigation";
-import { AttachmentChip, AttachmentRow } from "../parts/AttachmentChip";
+import { Attachments } from "../parts/Attachments";
 import { HeaderField } from "../parts/FormField";
 import { ListBanner } from "../parts/ListStatus";
 import { useAccounts, useRefreshLists } from "../queries";
@@ -58,7 +59,7 @@ const SOURCES = [
   { icon: Camera, label: "Zrób zdjęcie", pick: makePhoto },
 ];
 
-/** Nowa wiadomość, odpowiedź albo przekazanie dalej; zwykły tekst, jak w przeglądarce. */
+/** Nowa wiadomość, odpowiedź albo przekazanie dalej zwykłym tekstem; formatowanie z komputera zostaje bez zmian. */
 export function Compose({ route, navigation }: NativeStackScreenProps<RootStackParams, "Compose">) {
   const { accountId, draft } = route.params;
   const { gap, colors } = useMobileTheme();
@@ -141,8 +142,7 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
   }, [finished, navigation]);
 
   const mutationError = send.error ?? saveDraft.error;
-  const error =
-    problem ?? attachmentsProblem(value.attachments) ?? (mutationError ? describeError(mutationError) : null);
+  const error = problem ?? sizeProblem(value) ?? (mutationError ? describeError(mutationError) : null);
   const from = account ? (account.displayName ? `${account.displayName} <${account.email}>` : account.email) : null;
   return (
     <Screen>
@@ -175,6 +175,15 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
           </ScreenHeader>
           <Card fill>
             {error ? <ListBanner tone="danger" message={error} /> : null}
+            {draft.html === undefined ? null : (
+              <ListBanner
+                message={
+                  value.html === undefined
+                    ? "Treść wyjdzie jako zwykły tekst, bez formatowania z komputera."
+                    : "Ta wiadomość ma formatowanie z komputera. Zmiana treści w telefonie je usunie."
+                }
+              />
+            )}
             <View style={styles.form}>
               <HeaderField
                 {...ADDRESS_INPUT}
@@ -220,20 +229,15 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
                 onChangeText={(subject) => change({ subject })}
               />
               {value.attachments.length > 0 ? (
-                <AttachmentRow>
-                  {value.attachments.map((attachment, index) => (
-                    <AttachmentChip
-                      key={`${index}-${attachment.name}`}
-                      name={attachment.name}
-                      size={attachment.size}
-                      disabled={busy}
-                      onRemove={() => {
-                        setProblem(null);
-                        change({ attachments: value.attachments.filter((item) => item !== attachment) });
-                      }}
-                    />
-                  ))}
-                </AttachmentRow>
+                <Attachments
+                  accountId={accountId}
+                  files={draftFiles(value.attachments)}
+                  disabled={busy}
+                  onRemove={(removed) => {
+                    setProblem(null);
+                    change({ attachments: value.attachments.filter((_, index) => index !== removed) });
+                  }}
+                />
               ) : null}
               <TextField
                 ref={body}
@@ -243,7 +247,8 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
                 autoFocus={Boolean(draft.to)}
                 disabled={busy}
                 value={value.text}
-                onChangeText={(text) => change({ text })}
+                // Pole nie zna formatowania z komputera, więc zmieniona treść jest już zwykłym tekstem
+                onChangeText={(text) => change({ text, html: undefined })}
                 onFocus={() => {
                   // Odpowiedź piszemy nad cytatem, a telefon stawia kursor na końcu tekstu
                   if (placedCursor.current) return;

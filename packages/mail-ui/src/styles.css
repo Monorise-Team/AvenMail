@@ -1,0 +1,100 @@
+/* Edytor treści z formatowaniem (RichText). Wygląd jak u odbiorcy: `emailHtml` w @aven/client/display. */
+@layer components {
+  .aven-editor .ProseMirror {
+    position: relative;
+    min-height: 100%;
+    padding: 10px 12px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    outline: none;
+  }
+
+  .aven-editor .ProseMirror > .is-editor-empty:first-child::before {
+    content: attr(data-placeholder) / "";
+    float: left;
+    height: 0;
+    color: var(--mr-text-tertiary);
+    pointer-events: none;
+  }
+
+  .aven-editor :is(h1, h2, h3) {
+    font-weight: 700;
+    line-height: 1.3;
+  }
+
+  .aven-editor h1 {
+    margin: 16px 0 8px;
+    font-size: 1.55em;
+  }
+
+  .aven-editor h2 {
+    margin: 14px 0 6px;
+    font-size: 1.3em;
+  }
+
+  .aven-editor h3 {
+    margin: 12px 0 4px;
+    font-size: 1.15em;
+  }
+
+  .aven-editor .ProseMirror > :first-child {
+    margin-top: 0;
+  }
+
+  .aven-editor :is(ul, ol) {
+    margin: 4px 0;
+    padding-left: 24px;
+  }
+
+  .aven-editor ul {
+    list-style: disc;
+  }
+
+  .aven-editor ol {
+    list-style: decimal;
+  }
+
+  .aven-editor blockquote {
+    margin: 8px 0;
+    padding-left: 12px;
+    border-left: 2px solid var(--mr-border-primary);
+  }
+
+  .aven-editor pre {
+    margin: 8px 0;
+    padding: 10px 12px;
+    border-radius: 6px;
+    background: var(--mr-bg-hover);
+    white-space: pre-wrap;
+  }
+
+  .aven-editor :is(code, pre) {
+    font-family: var(--mr-font-mono, monospace);
+    font-size: 0.95em;
+  }
+
+  .aven-editor a {
+    color: var(--mr-link);
+    text-decoration: underline;
+    cursor: text;
+  }
+
+  .aven-editor hr {
+    margin: 12px 0;
+    border: 0;
+    border-top: 1px solid var(--mr-border-primary);
+  }
+
+  .aven-editor img {
+    display: inline-block;
+    max-width: 100%;
+    height: auto;
+    border-radius: 4px;
+  }
+
+  .aven-editor :is(img, hr).ProseMirror-selectednode {
+    outline: 2px solid var(--mr-accent);
+    outline-offset: 2px;
+  }
+}

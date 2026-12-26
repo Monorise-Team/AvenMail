@@ -1,6 +1,8 @@
 import type {
   Address,
   Attachment,
+  BatchRequest,
+  BatchResult,
   DraftResult,
   Folder,
   FolderRole,
@@ -22,7 +24,7 @@ const TIMEOUT_MS = 20_000;
 /** Ile bajtów źródła pobrać na podgląd wiadomości w liście. */
 const PREVIEW_BYTES = 6_144;
 /** Obrazy z załączników wstawiamy w HTML tylko do tej łącznej wielkości. */
-const INLINE_IMAGES_LIMIT = 3 * 1024 * 1024;
+const INLINE_IMAGES_LIMIT = 4 * 1024 * 1024;
 
 const SUMMARY_FIELDS = {
   uid: true,
@@ -109,7 +111,7 @@ const ROLE_ORDER: FolderRole[] = ["inbox", "flagged", "drafts", "sent", "archive
 
 export async function listFolders(config: MailboxConfig, policy: HostPolicy): Promise<Folder[]> {
   return withImap(config, policy, async (client) => {
-    const list = await client.list({ statusQuery: { messages: true, unseen: true } });
+    const list = await client.list({ statusQuery: { messages: true, unseen: true, uidNext: true } });
     const folders = list
       .filter((folder) => !folder.flags.has("\\Noselect") && !folder.flags.has("\\NonExistent"))
       .map((folder): Folder => ({
@@ -119,6 +121,7 @@ export async function listFolders(config: MailboxConfig, policy: HostPolicy): Pr
         delimiter: folder.delimiter ?? null,
         total: folder.status?.messages ?? 0,
         unread: folder.status?.unseen ?? 0,
+        uidNext: folder.status?.uidNext,
       }));
     const rank = (folder: Folder) => (folder.role ? ROLE_ORDER.indexOf(folder.role) : ROLE_ORDER.length);
     return folders.sort((a, b) => rank(a) - rank(b) || a.path.localeCompare(b.path, "pl"));
@@ -138,11 +141,13 @@ function addresses(list: { name?: string; address?: string }[] | undefined): Add
     .map((entry) => ({ name: entry.name?.trim() || null, address: entry.address! }));
 }
 
-function hasAttachments(node: MessageStructureObject | undefined): boolean {
+/** Czy wiadomość ma pliki; obraz wstawiony w treść (część `multipart/related` z Content-ID) nim nie jest. */
+function hasAttachments(node: MessageStructureObject | undefined, parent = ""): boolean {
   if (!node) return false;
   if (node.disposition === "attachment") return true;
-  if (node.childNodes?.length) return node.childNodes.some(hasAttachments);
   const type = node.type?.toLowerCase() ?? "";
+  if (node.childNodes?.length) return node.childNodes.some((child) => hasAttachments(child, type));
+  if (parent === "multipart/related" && node.id && type.startsWith("image/")) return false;
   return Boolean(node.dispositionParameters?.filename || node.parameters?.name) && !type.startsWith("text/");
 }
 
@@ -172,6 +177,12 @@ function repairedAddresses(list: Address[], source: AddressObject | AddressObjec
   return repaired.length === list.length ? repaired : list;
 }
 
+/** Data od nadawcy, a gdy jest uszkodzona, data przyjęcia przez serwer. Jedna zła data nie może zepsuć całej listy. */
+function firstDate(...values: (Date | string | undefined)[]): Date {
+  const dates = values.map((value) => new Date(value ?? NaN));
+  return dates.find((date) => !Number.isNaN(date.getTime())) ?? new Date(0);
+}
+
 function toSummary(message: FetchMessageObject, parsed: ParsedMail | null): MessageSummary {
   const envelope = message.envelope;
   const flags = message.flags ?? new Set<string>();
@@ -181,7 +192,7 @@ function toSummary(message: FetchMessageObject, parsed: ParsedMail | null): Mess
     subject: (isDamaged(envelope?.subject) && parsed?.subject) || (envelope?.subject ?? ""),
     from: repairedAddresses(addresses(envelope?.from), parsed?.from)[0] ?? null,
     to: repairedAddresses(addresses(envelope?.to), parsed?.to),
-    date: new Date(envelope?.date ?? message.internalDate ?? 0).toISOString(),
+    date: firstDate(envelope?.date, message.internalDate).toISOString(),
     seen: flags.has("\\Seen"),
     flagged: flags.has("\\Flagged"),
     answered: flags.has("\\Answered"),
@@ -201,11 +212,14 @@ async function fetchSummaries(
   for await (const message of client.fetch(range, SUMMARY_FIELDS, options)) {
     fetched.push(message);
   }
-  fetched.sort((a, b) => (options?.uid ? b.uid - a.uid : b.seq - a.seq));
-  return Promise.all(fetched.map(async (message) => toSummary(message, await parseStart(message.source))));
+  const summaries = await Promise.all(
+    fetched.map(async (message) => toSummary(message, await parseStart(message.source))),
+  );
+  // Serwer układa folder według dodania, więc przeniesiona albo cofnięta starsza wiadomość byłaby na górze strony
+  return summaries.sort((a, b) => Date.parse(b.date) - Date.parse(a.date) || b.uid - a.uid);
 }
 
-/** Strona wiadomości w folderze, od najnowszych (według kolejności na serwerze). */
+/** Strona wiadomości w folderze: ostatnio dodane na serwerze, w kolejności od najnowszej daty. */
 export async function listMessages(
   config: MailboxConfig,
   policy: HostPolicy,
@@ -347,6 +361,40 @@ export async function getMessage(
   });
 }
 
+const toContent = (attachment: ParsedAttachment): AttachmentContent => ({
+  filename: attachmentFilename(attachment),
+  contentType: attachment.contentType,
+  content: attachment.content,
+});
+
+/**
+ * Pobiera z serwera tylko części z plikami, bo miniatura jednego zdjęcia nie powinna ściągać całej wiadomości z
+ * dziesięcioma. Nagłówki części czyta ten sam parser co całą wiadomość, więc nazwy i typy są identyczne. `null`, gdy
+ * którejś części nie da się tak odczytać, także gdy serwer odrzuca pytanie o nią.
+ */
+async function fetchParts(client: ImapFlow, uid: number, ids: readonly string[]): Promise<AttachmentContent[] | null> {
+  const message = await client
+    .fetchOne(
+      String(uid),
+      { uid: true, bodyParts: [...new Set(ids)].flatMap((id) => [`${id}.mime`, id]) },
+      { uid: true },
+    )
+    .catch((error: unknown) => {
+      if (error instanceof Error && "responseStatus" in error) return false as const;
+      throw error;
+    });
+  const files: AttachmentContent[] = [];
+  for (const id of ids) {
+    const headers = message && message.bodyParts?.get(`${id}.mime`)?.toString("latin1").trimEnd();
+    const body = message && message.bodyParts?.get(id);
+    if (!headers || !body || /^content-type:\s*multipart\//im.test(headers)) return null;
+    const { attachments } = await simpleParser(Buffer.concat([Buffer.from(`${headers}\r\n\r\n`, "latin1"), body]));
+    if (attachments.length !== 1) return null;
+    files.push(toContent(attachments[0]!));
+  }
+  return files;
+}
+
 /** Pliki z wiadomości w kolejności `ids`; brak któregoś to `NOT_FOUND`. */
 export async function getAttachments(
   config: MailboxConfig,
@@ -356,14 +404,15 @@ export async function getAttachments(
   return withImap(config, policy, async (client) => {
     const lock = await client.getMailboxLock(folder, { readOnly: true });
     try {
+      const parts = await fetchParts(client, uid, ids);
+      if (parts) return parts;
       const message = await client.fetchOne(String(uid), { uid: true, source: true }, { uid: true });
       if (!message || !message.source) throw new MailError("NOT_FOUND", `Nie ma wiadomości ${uid} w ${folder}`);
       const { attachments } = await simpleParser(message.source, { keepCidLinks: true });
       return ids.map((id) => {
         const attachment = attachments.find((item) => attachmentId(item) === id);
         if (!attachment) throw new MailError("NOT_FOUND", `Wiadomość ${uid} nie ma załącznika ${id}`);
-        const { contentType, content } = attachment;
-        return { filename: attachmentFilename(attachment), contentType, content };
+        return toContent(attachment);
       });
     } finally {
       lock.release();
@@ -371,57 +420,50 @@ export async function getAttachments(
   });
 }
 
-export async function setFlags(
-  config: MailboxConfig,
-  policy: HostPolicy,
-  { folder, uid, seen, flagged }: { folder: string; uid: number; seen?: boolean; flagged?: boolean },
-): Promise<void> {
-  await withImap(config, policy, async (client) => {
-    const lock = await client.getMailboxLock(folder);
-    try {
-      const range = String(uid);
-      if (seen === true) await client.messageFlagsAdd(range, ["\\Seen"], { uid: true });
-      if (seen === false) await client.messageFlagsRemove(range, ["\\Seen"], { uid: true });
-      if (flagged === true) await client.messageFlagsAdd(range, ["\\Flagged"], { uid: true });
-      if (flagged === false) await client.messageFlagsRemove(range, ["\\Flagged"], { uid: true });
-    } finally {
-      lock.release();
-    }
-  });
+/** Archiwum skrzynki, w Gmailu „Cała poczta”; gdy nie ma żadnego z nich, zakłada `Archive`. */
+async function resolveArchiveFolder(client: ImapFlow): Promise<string> {
+  const existing = (await findFolder(client, "archive")) ?? (await findFolder(client, "all"));
+  if (existing) return existing;
+  return (await client.mailboxCreate("Archive")).path || "Archive";
 }
 
-export async function moveMessage(
+/**
+ * Jedno działanie na wielu wiadomościach z folderu, w jednym połączeniu i jednym poleceniu IMAP. Usuwanie przenosi do
+ * kosza, a z kosza albo bez kosza usuwa na stałe.
+ */
+export async function changeMessages(
   config: MailboxConfig,
   policy: HostPolicy,
-  { folder, uid, to }: { folder: string; uid: number; to: string },
-): Promise<void> {
-  await withImap(config, policy, async (client) => {
-    const lock = await client.getMailboxLock(folder);
-    try {
-      const moved = await client.messageMove(String(uid), to, { uid: true });
-      if (!moved) throw new MailError("NOT_FOUND", `Nie udało się przenieść wiadomości ${uid} do ${to}`);
-    } finally {
-      lock.release();
-    }
-  });
-}
-
-/** Usuwa wiadomość: najpierw do kosza, a z kosza (albo bez kosza) na stałe. */
-export async function deleteMessage(
-  config: MailboxConfig,
-  policy: HostPolicy,
-  { folder, uid }: { folder: string; uid: number },
-): Promise<{ permanently: boolean }> {
+  { folder, uids, action }: BatchRequest,
+): Promise<BatchResult> {
+  const range = uids.join(",");
+  const byUid = { uid: true };
   return withImap(config, policy, async (client) => {
-    const trash = await findFolder(client, "trash");
+    let target: string | null = null;
+    if (action.type === "move") target = action.to;
+    else if (action.type === "archive") target = await resolveArchiveFolder(client);
+    else if (action.type === "delete") target = await findFolder(client, "trash");
+
     const lock = await client.getMailboxLock(folder);
     try {
-      if (trash && trash !== folder) {
-        await client.messageMove(String(uid), trash, { uid: true });
-        return { permanently: false };
+      if (action.type === "flags") {
+        const { seen, flagged } = action;
+        for (const [flag, on] of [["\\Seen", seen] as const, ["\\Flagged", flagged] as const]) {
+          if (on === true) await client.messageFlagsAdd(range, [flag], byUid);
+          if (on === false) await client.messageFlagsRemove(range, [flag], byUid);
+        }
+        return { moved: null, permanently: false };
       }
-      await client.messageDelete(String(uid), { uid: true });
-      return { permanently: true };
+      if (target && target !== folder) {
+        const moved = await client.messageMove(range, target, byUid);
+        if (!moved) throw new MailError("NOT_FOUND", `Nie udało się przenieść wiadomości ${range} do ${target}`);
+        return { moved: { folder: target, uids: [...(moved.uidMap?.values() ?? [])] }, permanently: false };
+      }
+      if (action.type !== "delete") return { moved: null, permanently: false };
+      if (!(await client.messageDelete(range, byUid))) {
+        throw new MailError("NOT_FOUND", `Nie udało się usunąć wiadomości ${range} z ${folder}`);
+      }
+      return { moved: null, permanently: true };
     } finally {
       lock.release();
     }
@@ -478,7 +520,8 @@ export async function saveDraft(
 ): Promise<DraftResult> {
   const { messageId, raw } = await composeMessage(config, request, attachments, { keepBcc: true });
   const parsed = await simpleParser(raw, { keepCidLinks: true });
-  const storedAttachments = parsedAttachmentsList(parsed);
+  // Aplikacja łączy zapisane pliki ze swoją listą po kolejności, a obrazów z treści na niej nie ma
+  const storedAttachments = parsedAttachmentsList(parsed, inlineImages(parsed).shown).filter(({ inline }) => !inline);
 
   return withImap(config, policy, async (client) => {
     const folder = await resolveDraftsFolder(client);

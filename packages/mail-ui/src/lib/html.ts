@@ -1,9 +1,11 @@
+import { MAX_HTML_LENGTH, type Message } from "@aven/contracts";
 import {
   adaptElement,
   adaptStyleSheet,
   bodyStyle,
   FILLED_BODY,
   cleanCss,
+  escapeHtml,
   hasRemoteCssImage,
   HIDDEN_IMAGE,
   isBackdrop,
@@ -13,6 +15,7 @@ import {
   isTrackingImage,
   messagePage,
   normalizeUrl,
+  QUOTE_CLASS,
   type ColorOptions,
   type ColorScope,
   type PageColors,
@@ -93,15 +96,8 @@ function adaptColors(element: Element, tag: string, options: ColorOptions & { sc
   return adapted.scope;
 }
 
-/**
- * HTML wiadomości do ramki bez skryptów: DOMPurify usuwa skrypty i obsługę zdarzeń, a polityka CSP w ramce
- * blokuje zewnętrzne zasoby. Obrazy z internetu (często piksele śledzące) ładują się dopiero po zgodzie.
- * Style nadawcy zostają, bo ramka oddziela je od aplikacji, a z `colors` pasują do jej trybu i motywu.
- */
-export function messageDocument(
-  html: string,
-  { remoteImages, colors, fontSize }: MessageDocumentOptions,
-): MessageDocument {
+/** Treść bez skryptów, formularzy i obsługi zdarzeń, w jednym elemencie w miejscu `<body>`, i osobno arkusz stylów. */
+function cleanMessage(html: string): { clean: DocumentFragment; styles: string } {
   const source = new DOMParser().parseFromString(html, "text/html");
   const styles = cleanCss([...source.querySelectorAll("style")].map((style) => style.textContent ?? "").join("\n"));
 
@@ -123,7 +119,26 @@ export function messageDocument(
     FORBID_ATTR: ["srcset", "sizes", "target", "ping"],
     RETURN_DOM_FRAGMENT: true,
   });
+  return { clean, styles };
+}
 
+/** Osobny dokument, bo w stronie aplikacji przeglądarka od razu pobrałaby obrazy z internetu. */
+function serialize(nodes: DocumentFragment): string {
+  const holder = document.implementation.createHTMLDocument("").createElement("div");
+  holder.append(nodes);
+  return holder.innerHTML;
+}
+
+/**
+ * HTML wiadomości do ramki bez skryptów: DOMPurify usuwa skrypty i obsługę zdarzeń, a polityka CSP w ramce
+ * blokuje zewnętrzne zasoby. Obrazy z internetu (często piksele śledzące) ładują się dopiero po zgodzie.
+ * Style nadawcy zostają, bo ramka oddziela je od aplikacji, a z `colors` pasują do jej trybu i motywu.
+ */
+export function messageDocument(
+  html: string,
+  { remoteImages, colors, fontSize }: MessageDocumentOptions,
+): MessageDocument {
+  const { clean, styles } = cleanMessage(html);
   const cleanBody = clean.firstElementChild;
   let hasRemoteImages = hasRemoteCssImage(styles);
   const options = colors && { mode: colors.mode, remoteImages };
@@ -149,11 +164,57 @@ export function messageDocument(
     }
   }
 
-  const holder = document.createElement("div");
-  holder.append(clean);
   const css = styles.trim() ? `<style>${options ? adaptStyleSheet(styles, options) : styles}</style>` : "";
   return {
-    page: messagePage(css + holder.innerHTML, { remoteImages, target: "frame", colors, fontSize }),
+    page: messagePage(css + serialize(clean), { remoteImages, target: "frame", colors, fontSize }),
     hasRemoteImages,
   };
+}
+
+/** Tyle znaków może mieć cytat, żeby nad nim zmieściła się jeszcze treść z obrazami. */
+const LONGEST_QUOTE = MAX_HTML_LENGTH * 0.75;
+const EMBEDDED_IMAGES = 'img[src^="data:"]';
+
+export interface QuotedMessage {
+  html: string;
+  /** Obrazy z treści były za duże, więc zamiast nich jest sam opis. */
+  withoutImages: boolean;
+}
+
+/**
+ * Cudza treść do wysłania w odpowiedzi albo przekazaniu dalej: bez skryptów i pikseli śledzących. Arkusz stylów
+ * nadawcy odpada, bo zmieniałby też wygląd tekstu nad cytatem; style zapisane przy elementach zostają.
+ */
+export function quotedMessage({ html, text }: Pick<Message, "html" | "text">): QuotedMessage {
+  if (html) {
+    const { clean } = cleanMessage(html);
+    for (const element of clean.querySelectorAll("*")) {
+      if (!cleanElement(element)) element.remove();
+      for (const name of ["id", "class"]) element.removeAttribute(name);
+    }
+    const withImages = serialize(clean.cloneNode(true) as DocumentFragment);
+    if (withImages.length <= LONGEST_QUOTE) return { html: withImages, withoutImages: false };
+    for (const image of clean.querySelectorAll(EMBEDDED_IMAGES)) hideImage(image);
+    const withoutImages = serialize(clean);
+    if (withoutImages.length <= LONGEST_QUOTE) return { html: withoutImages, withoutImages: true };
+  }
+  const plain = escapeHtml(text?.trimEnd() ?? "").replaceAll("\n", "<br>");
+  return { html: `<div>${plain}</div>`, withoutImages: Boolean(html) };
+}
+
+export interface SplitContent {
+  /** Treść do edytora. */
+  editor: string;
+  /** Cytat spod treści albo `null`. */
+  quote: string | null;
+}
+
+/** Rozdziela treść wersji roboczej na część do pisania i cytat, który edytor uprościłby i zepsuł jego wygląd. */
+export function splitContent(html: string): SplitContent {
+  const { body } = new DOMParser().parseFromString(html, "text/html");
+  const block = body.querySelector(`.${QUOTE_CLASS}`);
+  block?.remove();
+  // Pusty wiersz ma w wiadomości `<br>`, a w edytorze byłby to drugi wiersz w tym samym akapicie
+  const editor = body.innerHTML.replace(/<br[^>]*>\s*(?=<\/(?:p|div|li|h[1-6])>)/gi, "");
+  return { editor, quote: block ? quotedMessage({ html: block.innerHTML, text: null }).html : null };
 }

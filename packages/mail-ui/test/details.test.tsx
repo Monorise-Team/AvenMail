@@ -105,7 +105,8 @@ describe("szczegóły wiadomości", () => {
       renderApp();
 
       fireEvent.click(await screen.findByText("Wyciąg: 12/2026"));
-      fireEvent.click(await screen.findByRole("button", { name: "Szczegóły wiadomości" }));
+      fireEvent.keyDown(await screen.findByRole("button", { name: "Więcej działań" }), { key: "Enter" });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Szczegóły wiadomości" }));
 
       const dialog = await screen.findByRole("dialog", { name: "Szczegóły wiadomości" });
       expect(await within(dialog).findByText("Nie udało się pobrać szczegółów")).toBeInTheDocument();

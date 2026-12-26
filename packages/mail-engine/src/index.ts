@@ -13,17 +13,15 @@ export { MailError, toMailError } from "./errors.js";
 export { isPrivateAddress, resolveMailHost, type HostPolicy } from "./hosts.js";
 export {
   appendToSent,
+  changeMessages,
   deleteDraft,
-  deleteMessage,
   folderRole,
   getAttachments,
   getMessage,
   listFolders,
   listMessages,
-  moveMessage,
   saveDraft,
   searchMessages,
-  setFlags,
   withImap,
 } from "./imap.js";
 export { searchQuery } from "./search.js";

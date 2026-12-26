@@ -1,0 +1,212 @@
+"use client";
+
+import { folderLabel, moveTargets, normalizeSearch } from "@aven/client/display";
+import type { Folder, MailAccount, MessageSummary } from "@aven/contracts";
+import { CommandPalette, type CommandPaletteGroup, type CommandPaletteItem } from "@monorise-team/ui";
+import { FolderInput, Inbox, Keyboard, Palette, PenSquare, RefreshCw, Search, Settings, Users } from "lucide-react";
+import type { MessageActions } from "../lib/message-actions.js";
+import { APPEARANCE_SECTION, MAIL_SECTION, MAILBOXES_SECTION, openHash } from "../lib/views.js";
+import { FOLDER_ICONS } from "./FolderIcon.js";
+import { messageEntries, type WriteActions } from "./MessageMenu.js";
+
+export interface MailCommandsProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  accounts: readonly MailAccount[];
+  accountId: string | null;
+  folder: string;
+  folders: readonly Folder[];
+  /** Zaznaczone albo otwarta wiadomość; puste w „Ustawieniach”, gdzie poczty nie widać. */
+  messages: readonly MessageSummary[];
+  actions: MessageActions;
+  write?: WriteActions;
+  /** Brak, gdy rola nie pozwala wysyłać wiadomości. */
+  onCompose?: () => void;
+  onSearch: (query?: string) => void;
+  onRefresh: () => void;
+  onOpenFolder: (path: string) => void;
+  onOpenAccount: (id: string) => void;
+  onShowShortcuts: () => void;
+}
+
+/** Tekst bez wielkości liter i polskich znaków, tak samo jak porównuje go paleta. */
+const fold = (text: string): string =>
+  text
+    .replace(/[łŁ]/g, "l")
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase();
+
+const matches = ({ label, keywords = [] }: CommandPaletteItem, text: string): boolean =>
+  fold([label, ...keywords].join(" ")).includes(fold(text.trim()));
+
+/** Paleta pod Ctrl albo ⌘ i K: te same działania co w menu, foldery, skrzynki i ustawienia w jednym miejscu. */
+export function MailCommands({ open, onOpenChange, ...props }: MailCommandsProps) {
+  const { folder, folders, onSearch } = props;
+  const current = folders.find(({ path }) => path === folder);
+  const groups = open ? commandGroups(props) : [];
+  return (
+    <CommandPalette
+      open={open}
+      onOpenChange={onOpenChange}
+      groups={groups}
+      placeholder="Wpisz polecenie, folder albo szukany tekst…"
+      onSearch={
+        current
+          ? (text) => {
+              const query = normalizeSearch(text);
+              // Wyniki szukania są w palecie pierwsze, więc Enter wybierałby je zamiast pasującego polecenia
+              if (!query || groups.some(({ items }) => items.some((item) => matches(item, text)))) {
+                return Promise.resolve([]);
+              }
+              return Promise.resolve([
+                {
+                  id: "search-text",
+                  label: `Szukaj „${query}”`,
+                  description: `W folderze ${folderLabel(current)}`,
+                  icon: <Search aria-hidden />,
+                  onSelect: () => onSearch(query),
+                },
+              ]);
+            }
+          : undefined
+      }
+      searchResultsLabel="Wiadomości"
+    />
+  );
+}
+
+function commandGroups({
+  accounts,
+  accountId,
+  folder,
+  folders,
+  messages,
+  actions,
+  write,
+  onCompose,
+  onSearch,
+  onRefresh,
+  onOpenFolder,
+  onOpenAccount,
+  onShowShortcuts,
+}: Omit<MailCommandsProps, "open" | "onOpenChange">): CommandPaletteGroup[] {
+  const groups: CommandPaletteGroup[] = [];
+  const add = (id: string, label: string, items: CommandPaletteItem[]) => {
+    if (items.length) groups.push({ id, label, items });
+  };
+
+  if (messages.length) {
+    const { writing, marking, taking, removing } = messageEntries({ messages, folder, folders, actions, write });
+    add(
+      "messages",
+      messages.length === 1 ? "Ta wiadomość" : `Zaznaczone wiadomości: ${messages.length}`,
+      [...writing, ...marking, ...taking, removing].map(({ label, icon, shortcut, onSelect }) => ({
+        id: `message-${label}`,
+        label,
+        icon,
+        shortcut: shortcut?.toLowerCase(),
+        onSelect,
+      })),
+    );
+  }
+
+  const mail: CommandPaletteItem[] = [];
+  if (onCompose) {
+    mail.push({
+      id: "compose",
+      label: "Nowa wiadomość",
+      icon: <PenSquare aria-hidden />,
+      shortcut: "c",
+      keywords: ["napisz", "mail"],
+      onSelect: onCompose,
+    });
+  }
+  if (folders.length) {
+    mail.push(
+      {
+        id: "search",
+        label: "Szukaj w folderze",
+        icon: <Search aria-hidden />,
+        shortcut: "/",
+        onSelect: () => onSearch(),
+      },
+      {
+        id: "refresh",
+        label: "Sprawdź nową pocztę",
+        icon: <RefreshCw aria-hidden />,
+        keywords: ["odśwież"],
+        onSelect: onRefresh,
+      },
+    );
+  }
+  add("mail", "Poczta", mail);
+
+  add(
+    "folders",
+    "Przejdź do folderu",
+    folders.map((target) => ({
+      id: `folder-${target.path}`,
+      label: folderLabel(target),
+      icon: FOLDER_ICONS[target.role ?? "own"],
+      onSelect: () => onOpenFolder(target.path),
+    })),
+  );
+  if (messages.length) {
+    const uids = messages.map(({ uid }) => uid);
+    add(
+      "move",
+      "Przenieś do folderu",
+      moveTargets(folders, folder).map((target) => ({
+        id: `move-${target.path}`,
+        label: `Przenieś do: ${folderLabel(target)}`,
+        icon: <FolderInput aria-hidden />,
+        onSelect: () => actions.move(uids, target.path),
+      })),
+    );
+  }
+  add(
+    "accounts",
+    "Skrzynki",
+    accounts
+      .filter(({ id }) => id !== accountId)
+      .map(({ id, email }) => ({
+        id: `account-${id}`,
+        label: email,
+        icon: <Users aria-hidden />,
+        keywords: ["skrzynka", "konto"],
+        onSelect: () => onOpenAccount(id),
+      })),
+  );
+  add("app", "Aplikacja", [
+    {
+      id: "appearance",
+      label: "Wygląd",
+      icon: <Palette aria-hidden />,
+      shortcut: "g w",
+      keywords: ["ustawienia", "motyw", "ciemny", "jasny"],
+      onSelect: () => openHash(APPEARANCE_SECTION.href),
+    },
+    {
+      id: "mail-settings",
+      label: "Ustawienia poczty",
+      icon: <Settings aria-hidden />,
+      keywords: ["powiadomienia", "cofanie wysyłki"],
+      onSelect: () => openHash(MAIL_SECTION.href),
+    },
+    {
+      id: "mailbox-settings",
+      label: "Ustawienia skrzynek",
+      icon: <Inbox aria-hidden />,
+      onSelect: () => openHash(MAILBOXES_SECTION.href),
+    },
+    {
+      id: "shortcuts",
+      label: "Skróty klawiszowe",
+      icon: <Keyboard aria-hidden />,
+      shortcut: "?",
+      onSelect: onShowShortcuts,
+    },
+  ]);
+  return groups;
+}

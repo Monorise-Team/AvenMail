@@ -1,6 +1,7 @@
 import type { Folder, MailAccount, Message, MessagePage, MessageSummary } from "@aven/client";
-import { canReadMail } from "@aven/client/display";
+import { canReadMail, isStored, limitConcurrency, type MailFile } from "@aven/client/display";
 import {
+  queryOptions,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -156,3 +157,22 @@ export const useRefreshLists = () => {
   const queryClient = useQueryClient();
   return useCallback((accountId: string) => refreshLists(queryClient, accountId), [queryClient]);
 };
+
+/** Każde pobranie to osobne połączenie z serwerem poczty, a serwery wpuszczają ich najwyżej kilka naraz. */
+const inTurn = limitConcurrency(2);
+
+/** Zawartość pliku, pobierana raz na miniaturę i podgląd. Nowy plik z telefonu jest już w pamięci. */
+export const fileQuery = (accountId: string, file: MailFile) =>
+  queryOptions({
+    queryKey: ["attachment", accountId, file.key],
+    queryFn: async (): Promise<ArrayBuffer> => {
+      const { source } = file;
+      if (isStored(source)) {
+        return inTurn(() => client.mail.attachment(accountId, source.folder, source.uid, source.id));
+      }
+      return (await source.bytes()).buffer as ArrayBuffer;
+    },
+    staleTime: Infinity,
+    gcTime: isStored(file.source) ? 2 * 60_000 : 0,
+    retry: false,
+  });

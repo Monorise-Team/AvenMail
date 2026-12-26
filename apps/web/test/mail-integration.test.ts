@@ -12,6 +12,7 @@ import * as drafts from "@/app/api/v1/accounts/[id]/drafts/route";
 import * as draftByUid from "@/app/api/v1/accounts/[id]/drafts/[uid]/route";
 import * as folders from "@/app/api/v1/accounts/[id]/folders/route";
 import * as messages from "@/app/api/v1/accounts/[id]/messages/route";
+import * as batch from "@/app/api/v1/accounts/[id]/messages/batch/route";
 import * as attachment from "@/app/api/v1/accounts/[id]/messages/[uid]/attachments/[attachmentId]/route";
 import * as one from "@/app/api/v1/accounts/[id]/messages/[uid]/route";
 import * as mailbox from "@/app/api/v1/accounts/[id]/route";
@@ -206,6 +207,16 @@ describe.skipIf(!host)("API z prawdziwym serwerem poczty (GreenMail)", () => {
       { id, uid: String(uid) },
     );
     expect(flagged.status).toBe(200);
+
+    const change = (body: unknown, as = token) =>
+      call(batch.POST, `/accounts/${id}/messages/batch`, { method: "POST", token: as, body }, { id });
+    const starred = await change({ folder: "INBOX", uids: [uid], action: { type: "flags", flagged: false } });
+    expect(starred.body.data).toEqual({ moved: null, permanently: false });
+    const empty = await change({ folder: "INBOX", uids: [], action: { type: "archive" } });
+    expect(empty.status).toBe(422);
+    const { token: stranger } = await signInAsAdmin();
+    const foreign = await change({ folder: "INBOX", uids: [uid], action: { type: "delete" } }, stranger);
+    expect(foreign.status).toBe(404);
 
     const removed = await call(
       one.DELETE,

@@ -76,7 +76,7 @@ export const SEARCH_CONDITIONS: readonly SearchConditionHint[] = [
   {
     insert: "przed:",
     label: "przed:",
-    description: "Do dnia poprzedzającego datę",
+    description: "Przed wybranym dniem (np. 1.12.2026)",
     example: "przed:1.12.2026",
     aliases: ["przed:", "before:"],
   },

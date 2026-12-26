@@ -76,14 +76,9 @@ export function SearchHints({ inputRef, value, placeholder, onChange, onSubmit, 
           } else if (event.key === "Escape") {
             event.preventDefault();
             event.stopPropagation();
-            if (open) {
-              setDismissed(true);
-              setActiveIndex(-1);
-            } else {
-              onClear();
-              setDismissed(false);
-              setActiveIndex(-1);
-            }
+            if (!open) onClear();
+            setDismissed(true);
+            setActiveIndex(-1);
           }
         }}
       />
@@ -103,7 +98,7 @@ export function SearchHints({ inputRef, value, placeholder, onChange, onSubmit, 
                 role="option"
                 aria-selected={selected}
                 className={cn(
-                  "mr-row grid cursor-pointer grid-cols-[auto_1fr] items-baseline gap-x-3 px-2.5 py-1.5 text-xs transition-colors",
+                  "mr-row grid cursor-pointer grid-cols-[8.5rem_1fr] items-baseline gap-x-3 px-2.5 py-1.5 text-xs transition-colors",
                   selected
                     ? "bg-bg-selected text-text-primary"
                     : "text-text-secondary hover:bg-bg-hover hover:text-text-primary",

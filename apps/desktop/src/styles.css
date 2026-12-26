@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "@monorise-team/ui/styles.css";
+@import "@aven/mail-ui/styles.css";
 
 /* Ekrany poczty z paczki @aven/mail-ui (wspólne z przeglądarką) */
 @source "../../../packages/mail-ui/src";

@@ -23,7 +23,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost http://aven.localhost:3000 https://aven.monorise.studio; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; frame-src 'self' about: data:"
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost http://aven.localhost:3000 https://aven.monorise.studio; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; frame-src 'self' about: data: blob:"
     }
   },
   "bundle": {

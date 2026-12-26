@@ -1,6 +1,7 @@
 import type { PageColors } from "@aven/client/display";
 import { describe, expect, it } from "vitest";
 import { messageDocument } from "../src/index.js";
+import { quotedMessage, splitContent } from "../src/lib/html.js";
 
 const card: PageColors = { mode: "dark", text: "#eeeeee", link: "#88ccff", border: "#444444" };
 const open = (html: string, options: { remoteImages?: boolean; colors?: PageColors | null } = {}) => {
@@ -52,6 +53,34 @@ describe("bezpieczny HTML wiadomości", () => {
     expect(open('<p style="background:url(https://acme.test/t.png)">x</p>').hasRemoteImages).toBe(true);
     expect(open("<style>p{background:url(https://acme.test/t.png)}</style>").hasRemoteImages).toBe(true);
     expect(open("<p>x</p>").hasRemoteImages).toBe(false);
+  });
+});
+
+describe("cudza treść w odpowiedzi", () => {
+  it("nie ma skryptów, pikseli śledzących, arkuszy stylów ani klas nadawcy", () => {
+    const { html } = quotedMessage({
+      html: '<html><head><style>p{color:red}</style></head><body style="color:#333"><p id="a" class="aven-quote" style="margin:4px" onclick="x()">Cześć</p><script>1</script><img src="https://zle.test/p.gif" width="1" height="1"><img src="https://acme.test/logo.png" alt="Logo"></body></html>',
+      text: null,
+    });
+    expect(html).not.toMatch(/<style|<script|onclick|zle\.test|class=|id=/);
+    expect(html).toContain('<p style="margin:4px">Cześć</p>');
+    expect(html).toContain('src="https://acme.test/logo.png"');
+  });
+
+  it("sam tekst zachowuje wiersze, a znaczniki w nim zostają tekstem", () => {
+    expect(quotedMessage({ html: null, text: "a\n<b>\n\n" })).toEqual({
+      html: "<div>a<br>&lt;b&gt;</div>",
+      withoutImages: false,
+    });
+  });
+
+  it("wersja robocza rozdziela się na treść i oczyszczony cytat", () => {
+    const { editor, quote } = splitContent(
+      '<div><p>Tekst</p><p><br></p></div><div class="aven-quote"><p onclick="x()">Cytat</p></div>',
+    );
+    expect(editor).toBe("<div><p>Tekst</p><p></p></div>");
+    expect(quote).toBe("<div><p>Cytat</p></div>");
+    expect(splitContent("<p>Bez cytatu</p>")).toEqual({ editor: "<p>Bez cytatu</p>", quote: null });
   });
 });
 
