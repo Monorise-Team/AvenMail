@@ -10,6 +10,8 @@ import {
   deleteMessage,
   getAttachments,
   getMessage,
+  getMessageDetails,
+  getMessageSource,
   listFolders,
   listMessages,
   moveMessage,
@@ -262,6 +264,114 @@ describe.skipIf(!host)("silnik na serwerze GreenMail", () => {
       expect(page2.messages.map((message) => message.uid)).toEqual([uids[2]]);
     },
   );
+
+  it("szuka z warunkami oraz zwraca szczegóły nagłówków i źródło wiadomości", { timeout: 60_000 }, async () => {
+    const folder = `Warunki-${randomUUID().slice(0, 6)}`;
+    const makeRaw = ({
+      from,
+      to,
+      cc,
+      subject,
+      body,
+      withAttachment = false,
+    }: {
+      from: string;
+      to: string;
+      cc?: string;
+      subject: string;
+      body: string;
+      withAttachment?: boolean;
+    }) => {
+      const headers = [
+        `From: ${from}`,
+        `To: ${to}`,
+        ...(cc ? [`Cc: ${cc}`] : []),
+        `Subject: ${subject}`,
+        `Date: ${new Date("2026-12-15T10:00:00.000Z").toUTCString()}`,
+        "Message-ID: <warunek@bilans.test>",
+        "Authentication-Results: mx.acme.test; spf=pass smtp.mailfrom=bilans.test; dkim=pass header.d=bilans.test; dmarc=pass header.from=bilans.test",
+        "User-Agent: TestMailer/1.0",
+        "MIME-Version: 1.0",
+      ];
+      if (withAttachment) {
+        return [
+          ...headers,
+          "Content-Type: multipart/mixed; boundary=BOUND",
+          "",
+          "--BOUND",
+          "Content-Type: text/plain; charset=utf-8",
+          "",
+          body,
+          "--BOUND",
+          'Content-Type: text/plain; name="faktura.txt"',
+          'Content-Disposition: attachment; filename="faktura.txt"',
+          "",
+          "zalacznik",
+          "--BOUND--",
+          "",
+        ].join("\r\n");
+      }
+      return [...headers, "Content-Type: text/plain; charset=utf-8", "", body].join("\r\n");
+    };
+
+    const uids = await withImap(config, policy, async (client) => {
+      await client.mailboxCreate(folder);
+      const first = await client.append(
+        folder,
+        makeRaw({
+          from: "Biuro Bilans <biuro@bilans.test>",
+          to: user,
+          cc: "ksiegowosc@acme.test",
+          subject: "Faktura grudzień",
+          body: "W załączniku faktura za grudzień.",
+          withAttachment: true,
+        }),
+        ["\\Flagged"],
+      );
+      const second = await client.append(
+        folder,
+        makeRaw({
+          from: "Jan Nowak <jan@partner.test>",
+          to: user,
+          subject: "Spotkanie",
+          body: "Potwierdzam termin spotkania.",
+        }),
+        ["\\Seen"],
+      );
+      return [first ? first.uid! : 0, second ? second.uid! : 0] as const;
+    });
+
+    const byCond = await searchMessages(config, policy, {
+      folder,
+      query:
+        'od:biuro@bilans.test do:ksiegowosc@acme.test temat:"Faktura grudzień" ma:załącznik jest:gwiazdka jest:nieprzeczytane',
+      page: 1,
+      pageSize: 10,
+    });
+    expect(byCond.messages.map((m) => m.uid)).toEqual([uids[0]]);
+
+    const seenOnly = await searchMessages(config, policy, {
+      folder,
+      query: "is:read from:partner.test",
+      page: 1,
+      pageSize: 10,
+    });
+    expect(seenOnly.messages.map((m) => m.uid)).toEqual([uids[1]]);
+
+    const details = await getMessageDetails(config, policy, { folder, uid: uids[0] });
+    expect(details.from).toEqual({ name: "Biuro Bilans", address: "biuro@bilans.test" });
+    expect(details.cc).toEqual([{ name: null, address: "ksiegowosc@acme.test" }]);
+    expect(details.authentication).toEqual({
+      spf: { result: "pass", domain: "bilans.test" },
+      dkim: { result: "pass", domain: "bilans.test" },
+      dmarc: { result: "pass", domain: "bilans.test" },
+      server: "mx.acme.test",
+    });
+    expect(details.mailer).toBe("TestMailer/1.0");
+
+    const source = await getMessageSource(config, policy, { folder, uid: uids[0] });
+    expect(source.toString("utf8")).toContain("Faktura grudzień");
+  });
 
   it("zapisuje, zastępuje i bezpiecznie usuwa wersje robocze z Bcc i załącznikiem", { timeout: 60_000 }, async () => {
     const fileContent = Buffer.from("Oferta PDF");

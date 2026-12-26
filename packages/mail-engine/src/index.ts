@@ -8,6 +8,7 @@ import { verifySmtp } from "./smtp.js";
 import type { MailboxConfig } from "./types.js";
 
 export { composeMessage, type ComposableMessage } from "./compose.js";
+export { getMessageDetails, getMessageSource, parseAuthenticationResults } from "./details.js";
 export { MailError, toMailError } from "./errors.js";
 export { isPrivateAddress, resolveMailHost, type HostPolicy } from "./hosts.js";
 export {
@@ -22,10 +23,10 @@ export {
   moveMessage,
   saveDraft,
   searchMessages,
-  searchQuery,
   setFlags,
   withImap,
 } from "./imap.js";
+export { searchQuery } from "./search.js";
 export { sendMessage, verifySmtp } from "./smtp.js";
 export type { AttachmentContent, MailboxConfig } from "./types.js";
 
