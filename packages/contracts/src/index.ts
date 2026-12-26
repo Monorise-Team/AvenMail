@@ -156,6 +156,8 @@ export const MailAccount = z.object({
   id: z.string(),
   email: z.string(),
   displayName: z.string().nullable(),
+  /** Podpis z formatowaniem (HTML), wstawiany pod treścią nowej wiadomości. */
+  signature: z.string().nullable(),
   username: z.string().nullable(),
   imap: ServerSettings,
   smtp: ServerSettings,
@@ -163,11 +165,20 @@ export const MailAccount = z.object({
 });
 export type MailAccount = z.infer<typeof MailAccount>;
 
+export const MAX_SIGNATURE_LENGTH = 20_000;
+
+/** Nazwa nadawcy i podpis skrzynki. Pusty napis usuwa wartość, a pominięte pole zostaje bez zmian. */
+export const MailAccountUpdate = z.object({
+  displayName: z.string().trim().max(120).optional(),
+  signature: z.string().trim().max(MAX_SIGNATURE_LENGTH).optional(),
+});
+export type MailAccountUpdate = z.infer<typeof MailAccountUpdate>;
+
 export const MailAccountsList = z.array(MailAccount);
 export type MailAccountsList = z.infer<typeof MailAccountsList>;
 
-/** Skrzynka z firmy widziana w trybie wsparcia (ADR-0119): ustawienia bez hasła, folderów i wiadomości. */
-export const SupportMailbox = MailAccount.extend({
+/** Skrzynka z firmy widziana w trybie wsparcia (ADR-0119): ustawienia bez hasła, podpisu, folderów i wiadomości. */
+export const SupportMailbox = MailAccount.omit({ signature: true }).extend({
   /** Imię i nazwisko właściciela skrzynki; `null`, gdy katalog Core już go nie podaje. */
   ownerName: z.string().nullable(),
   updatedAt: z.string(),

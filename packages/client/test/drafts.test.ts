@@ -10,12 +10,13 @@ import {
   forwardDraft,
   isEmptyDraft,
   linkAddress,
+  newDraft,
   replyDraft,
   sameDraft,
   splitLinks,
 } from "../src/display/index.js";
 
-const jan = { email: "jan@acme.test" };
+const jan = { email: "jan@acme.test", signature: null };
 const message: Message = {
   uid: 7,
   subject: "Umowa",
@@ -63,7 +64,7 @@ describe("szkic odpowiedzi", () => {
   });
 
   it("przekazanie dalej zaczyna nowy wątek bez odbiorców", () => {
-    const draft = forwardDraft(message, "INBOX");
+    const draft = forwardDraft(message, "INBOX", jan);
     expect(draft).toMatchObject({ to: "", cc: "", subject: "Fwd: Umowa", attachments: [] });
     expect(draft.inReplyTo).toBeUndefined();
   });
@@ -75,7 +76,7 @@ describe("szkic odpowiedzi", () => {
       { ...file, id: "2", filename: "umowa.pdf" },
       { ...file, id: "3", filename: null },
     ];
-    const draft = forwardDraft({ ...message, attachments }, "INBOX/Umowy");
+    const draft = forwardDraft({ ...message, attachments }, "INBOX/Umowy", jan);
     expect(draft.attachments.map(({ name }) => name)).toEqual(["umowa.pdf", "załącznik"]);
     expect(replyDraft({ ...message, attachments }, jan, true).attachments).toEqual([]);
 
@@ -94,6 +95,20 @@ describe("szkic odpowiedzi", () => {
       },
       files: [added],
     });
+  });
+
+  it("podpis skrzynki stoi nad cytatem, a sam nie liczy się jako treść", () => {
+    const signed = { ...jan, signature: '<p>Jan Kowalski</p><p><a href="https://acme.test">Acme</a></p>' };
+    const signature = "\n\nJan Kowalski\nAcme (https://acme.test)";
+    expect(newDraft(signed)).toEqual({ ...emptyDraft, text: signature });
+    expect(newDraft(signed, { to: "anna@acme.test", text: "Dzień dobry" })).toMatchObject({
+      to: "anna@acme.test",
+      text: `Dzień dobry${signature}`,
+    });
+    expect(newDraft(jan)).toEqual(emptyDraft);
+    expect(isEmptyDraft(newDraft(signed), newDraft(signed))).toBe(true);
+    expect(replyDraft(message, signed, false).text).toMatch(/^\n\nJan Kowalski\n.*\n\n.*napisał\(a\):\n> Termin/);
+    expect(forwardDraft(message, "INBOX", signed).text.startsWith(`${signature}\n\n`)).toBe(true);
   });
 
   it("zatrzymuje pliki większe razem niż 25 MB", () => {

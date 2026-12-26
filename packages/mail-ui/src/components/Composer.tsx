@@ -87,7 +87,8 @@ export function Composer({
     content: initial.editor,
     label: "Treść",
     placeholder: "Treść wiadomości",
-    autoFocus: draft.to ? "end" : false,
+    // Nowa odpowiedź zaczyna się nad podpisem, a zaczęta wcześniej tam, gdzie kończy się tekst
+    autoFocus: draft.to ? (draft.saved || unsaved ? "end" : "start") : false,
     onImages: (images) => void addImages(images),
     onChange: (html) => changeContent(html, quote),
   });
@@ -98,7 +99,7 @@ export function Composer({
   function removeQuote() {
     setQuote(null);
     changeContent(editor.getHTML(), null);
-    editor.commands.focus("end");
+    editor.commands.focus();
   }
   /** Cytat jako zwykła treść, np. do odpowiadania pod każdym pytaniem; układ tabel się wtedy upraszcza. */
   function editQuote() {

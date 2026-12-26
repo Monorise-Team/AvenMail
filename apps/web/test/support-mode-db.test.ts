@@ -41,6 +41,7 @@ const API = "http://aven.localhost:3000";
 const FAKE_CORE_URL = "http://core.support.test";
 const CLIENT = { clientId: "avenmail-web", clientSecret: "sekret-klienta-tylko-do-testow" };
 const CIPHERTEXT = "v1.zaszyfrowane-haslo";
+const SIGNATURE = "<p>Podpis osoby</p>";
 
 let fakeCore: FakeCore;
 let acme: FakeOrganizationBuilder;
@@ -107,6 +108,7 @@ const addMailbox = async (actor: Actor, email: string) => {
         ...actor,
         email,
         displayName: "Biuro",
+        signatureHtml: SIGNATURE,
         imapHost: "imap.acme.test",
         imapPort: 993,
         imapSecurity: "ssl",
@@ -229,6 +231,7 @@ describe("tryb wsparcia w AvenMail", () => {
     );
     expect(data[1].smtp).toEqual({ host: "smtp.acme.test", port: 25, security: "starttls" });
     expect(JSON.stringify(data)).not.toContain(CIPHERTEXT);
+    expect(JSON.stringify(data)).not.toContain(SIGNATURE);
 
     expect(entriesOf(grant.id)).toMatchObject([
       {

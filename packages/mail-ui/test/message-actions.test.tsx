@@ -19,6 +19,7 @@ const account: MailAccount = {
   id: "box-1",
   email: "anna@acme.test",
   displayName: null,
+  signature: null,
   username: null,
   imap: { host: "imap.acme.test", port: 993, security: "ssl" },
   smtp: { host: "smtp.acme.test", port: 465, security: "ssl" },

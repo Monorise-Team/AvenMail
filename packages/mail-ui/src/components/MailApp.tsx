@@ -7,7 +7,6 @@ import {
   canSendMail,
   draftFromMailto,
   draftFromMessage,
-  emptyDraft,
   errorMessage,
   folderLabel,
   normalizeSearch,
@@ -46,7 +45,7 @@ import { downloadInBrowser } from "../lib/files.js";
 import { useMessageActions } from "../lib/message-actions.js";
 import { foldersQuery, useNewMail, useUnreadTitle, type NewMailTarget } from "../lib/new-mail.js";
 import { useOutbox, type ReturnedMessage } from "../lib/outbox.js";
-import { richDraft, richForward, richReply } from "../lib/rich-drafts.js";
+import { richDraft, richForward, richNew, richReply } from "../lib/rich-drafts.js";
 import { SHORTCUTS } from "../lib/shortcuts.js";
 import { openHash, parseView, useHash, VIEW_HASHES } from "../lib/views.js";
 import { AccountDialog } from "./AccountDialog.js";
@@ -341,6 +340,9 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   const startWriting = (draft: Draft) => {
     if (activeId) openWriting({ accountId: activeId, draft });
   };
+  const startNew = (start?: Partial<Draft>) => {
+    if (account) startWriting(richNew(account, start));
+  };
   // Skrzynka mogła zostać w tym czasie odłączona
   const writingNow = writing.find(({ accountId: id }) => accounts.data?.some((item) => item.id === id));
   const writingFrom = accounts.data?.find(({ id }) => id === writingNow?.accountId);
@@ -363,7 +365,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
       ? {
           onReply: (uid) => void writeFrom(uid, (source) => richReply(source, account, false)),
           onReplyAll: (uid) => void writeFrom(uid, (source) => richReply(source, account, true)),
-          onForward: (uid) => void writeFrom(uid, (source) => richForward(source, selection.folder)),
+          onForward: (uid) => void writeFrom(uid, (source) => richForward(source, selection.folder, account)),
           onContinueDraft: (uid) => void writeFrom(uid, (source) => draftFromMessage(source, selection.folder)),
         }
       : undefined;
@@ -446,7 +448,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
         if (allowRead) step(key === "j" ? 1 : -1);
         return allowRead;
       case "c":
-        if (allowSend) startWriting(emptyDraft);
+        if (allowSend) startNew();
         return allowSend;
       case "r":
       case "a":
@@ -514,7 +516,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const compose = allowSend ? () => startWriting(emptyDraft) : undefined;
+  const compose = allowSend ? () => startNew() : undefined;
   const titleBar =
     platform === "desktop" ? (
       <TitleBar insetStart={84} className="justify-center">
@@ -539,6 +541,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
             <MailboxSettings
               userName={userName}
               canManage={allowManageMailboxes}
+              canSend={allowSend}
               onAdd={() => setAccountDialog(true)}
               onRemoved={(id) => {
                 if (id !== activeId) return;
@@ -654,7 +657,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
             moving: moving && checkedMessages.length === 0,
             onMovingChange: setMoving,
             onDelete: () => opened && actions.remove([opened.uid]),
-            onMailto: allowSend ? (href) => startWriting(draftFromMailto(href)) : undefined,
+            onMailto: allowSend ? (href) => startNew(draftFromMailto(href)) : undefined,
           }}
         />
       </>

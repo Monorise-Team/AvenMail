@@ -19,6 +19,7 @@ const mailbox = (id: string, email: string): MailAccount => ({
   id,
   email,
   displayName: null,
+  signature: null,
   username: null,
   imap: { host: "imap.acme.test", port: 993, security: "ssl" },
   smtp: { host: "smtp.acme.test", port: 465, security: "ssl" },

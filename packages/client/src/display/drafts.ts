@@ -11,7 +11,7 @@ import {
   type SendRequest,
 } from "@aven/contracts";
 import { forwardHeader, formatAddresses, formatSize, parseAddresses, prefixSubject, quoteForReply } from "./format.js";
-import { htmlToText } from "./rich.js";
+import { editorText, htmlToText } from "./rich.js";
 
 /** Plik przy pisanej wiadomości: nowy z urządzenia (`file`) albo z innej wiadomości w skrzynce (`ref`). */
 export type DraftAttachment = {
@@ -40,8 +40,18 @@ export interface Draft {
 
 export const emptyDraft: Draft = { to: "", cc: "", bcc: "", subject: "", text: "", attachments: [] };
 
+/** Podpis skrzynki zwykłym tekstem, oddzielony od treści pustym wierszem. */
+const signatureText = ({ signature }: Pick<MailAccount, "signature">): string =>
+  signature ? `\n\n${editorText(signature)}` : "";
+
+/** Nowa wiadomość z podpisem skrzynki; `start` to np. odbiorca albo szkic z linku `mailto:`. */
+export function newDraft(account: Pick<MailAccount, "signature">, start: Partial<Draft> = {}): Draft {
+  const draft = { ...emptyDraft, ...start };
+  return { ...draft, text: draft.text + signatureText(account) };
+}
+
 /** Odpowiedź do nadawcy albo, z `all`, także do pozostałych odbiorców (bez własnej skrzynki). */
-export function replyDraft(message: Message, account: Pick<MailAccount, "email">, all: boolean): Draft {
+export function replyDraft(message: Message, account: Pick<MailAccount, "email" | "signature">, all: boolean): Draft {
   const others = all
     ? [...message.to, ...message.cc].filter((a) => a.address.toLowerCase() !== account.email.toLowerCase())
     : [];
@@ -51,7 +61,7 @@ export function replyDraft(message: Message, account: Pick<MailAccount, "email">
     cc: others.map((a) => a.address).join(", "),
     bcc: "",
     subject: prefixSubject("Re", message.subject),
-    text: quoteForReply(message),
+    text: signatureText(account) + quoteForReply(message),
     attachments: [],
     inReplyTo: message.messageId ?? undefined,
     references: [...message.references, ...(message.messageId ? [message.messageId] : [])],
@@ -79,11 +89,11 @@ export function draftFromMessage(message: Message, folder: string): Draft {
 }
 
 /** Przekazanie dalej razem z plikami; serwer bierze je prosto ze skrzynki, bez pobierania na urządzenie. */
-export function forwardDraft(message: Message, folder: string): Draft {
+export function forwardDraft(message: Message, folder: string, account: Pick<MailAccount, "signature">): Draft {
   return {
     ...emptyDraft,
     subject: prefixSubject("Fwd", message.subject),
-    text: `\n\n${forwardHeader(message)}\n\n${message.text ?? ""}`,
+    text: `${signatureText(account)}\n\n${forwardHeader(message)}\n\n${message.text ?? ""}`,
     attachments: listedAttachments(message).map((attachment) => ({
       name: attachmentName(attachment),
       size: attachment.size,

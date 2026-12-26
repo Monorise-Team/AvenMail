@@ -56,6 +56,8 @@ model MailAccount {
   userId             String       @map("user_id") @db.Uuid
   email              String
   displayName        String?      @map("display_name")
+  /// Podpis pod wiadomościami (HTML z edytora, bez obrazów).
+  signatureHtml      String?      @map("signature_html")
   username           String?
   imapHost           String       @map("imap_host")
   imapPort           Int          @map("imap_port")

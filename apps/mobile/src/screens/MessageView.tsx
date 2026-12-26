@@ -3,11 +3,11 @@ import {
   canSendMail,
   displayName,
   draftFromMessage,
-  emptyDraft,
   folderLabel,
   formatAddresses,
   forwardDraft,
   messageFiles,
+  newDraft,
   readerDate,
   replyDraft,
   splitLinks,
@@ -222,7 +222,7 @@ export function MessageView({ route, navigation }: NativeStackScreenProps<RootSt
                     icon: Forward,
                     label: "Przekaż",
                     description: "Przekaż dalej",
-                    onPress: () => write(forwardDraft(message, ref.folder)),
+                    onPress: () => write(forwardDraft(message, ref.folder, account)),
                   },
                 ]
             : []),
@@ -271,7 +271,7 @@ export function MessageView({ route, navigation }: NativeStackScreenProps<RootSt
               message={message}
               messageRef={ref}
               originalColors={originalColors}
-              onWriteTo={canSend ? (to) => write({ ...emptyDraft, to }) : undefined}
+              onWriteTo={canSend ? (to) => write(newDraft(account, { to })) : undefined}
             />
           ) : error ? (
             <EmptyState icon={MailOpen} title="Nie udało się otworzyć wiadomości" description={describeError(error)} />

@@ -1,5 +1,5 @@
 import type { MailAccount } from "@aven/client";
-import { canManageMailboxes, canReadMail, canSendMail, emptyDraft, folderLabel } from "@aven/client/display";
+import { canManageMailboxes, canReadMail, canSendMail, folderLabel, newDraft } from "@aven/client/display";
 import { Button, Card, EmptyState, IconButton, ProductIcon, ScreenHeader } from "@monorise-team/mobile/ui";
 import { useNavigation } from "@react-navigation/native";
 import InboxIcon from "lucide-react-native/icons/inbox";
@@ -111,7 +111,7 @@ export function Messages() {
             size="sm"
             icon={PenSquare}
             label="Napisz"
-            onPress={() => navigation.navigate("Compose", { accountId: account.id, draft: emptyDraft })}
+            onPress={() => navigation.navigate("Compose", { accountId: account.id, draft: newDraft(account) })}
           />
         ) : null}
       </ScreenHeader>

@@ -23,7 +23,7 @@ Przykład: Acme usuwa w Core dane Jana. AvenMail od razu kasuje jego skrzynki ra
 
 ## Zawartość eksportu
 
-Jedna tabela `skrzynki` w CSV i JSON: właściciel, adres, nazwa nadawcy, login, serwery IMAP i SMTP oraz daty. **Hasła w niej nie ma, także zaszyfrowanego**, a odczyt pomija tę kolumnę (`omit`). Imiona i nazwiska pochodzą z katalogu Core. Gdy firma nie ma już dostępu do AvenMail, zostają same identyfikatory kont, które łączą się z częścią Core.
+Jedna tabela `skrzynki` w CSV i JSON: właściciel, adres, nazwa nadawcy, podpis, login, serwery IMAP i SMTP oraz daty. **Hasła w niej nie ma, także zaszyfrowanego**, a odczyt pomija tę kolumnę (`omit`). Imiona i nazwiska pochodzą z katalogu Core. Gdy firma nie ma już dostępu do AvenMail, zostają same identyfikatory kont, które łączą się z częścią Core.
 
 ## Zasady
 

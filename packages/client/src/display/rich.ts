@@ -236,3 +236,6 @@ export function htmlToText(html: string): string {
   }
   return out.toString();
 }
+
+/** Zwykły tekst tego, co jest w edytorze: akapity są tam bez odstępów, tak jak w wysłanej wiadomości. */
+export const editorText = (editorHtml: string): string => htmlToText(emailHtml(editorHtml));

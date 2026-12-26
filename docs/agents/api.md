@@ -17,6 +17,7 @@ Każda chroniona trasa poza `GET /api/v1/me` i `GET /api/v1/me/capabilities` wym
 
 - Lista skrzynek (`GET /api/v1/accounts`): dostęp do produktu i co najmniej jedno uprawnienie z zestawu `avenmail.*`.
 - Dodawanie, testowanie i usuwanie skrzynek (`POST /api/v1/accounts`, `POST /api/v1/accounts/test`, `DELETE /api/v1/accounts/{id}`): `avenmail.mailboxes.manage`.
+- Nazwa nadawcy i podpis skrzynki (`PATCH /api/v1/accounts/{id}`): `avenmail.mail.send`, bo połączenie i hasło się nie zmieniają. Trasa jest zamknięta w trybie wsparcia.
 - Foldery i operacje na wiadomościach (`GET /folders`, `GET /messages`, `POST /messages/search`, `GET/PATCH/DELETE /messages/{uid}`, `GET /messages/{uid}/details`, `GET /messages/{uid}/source`, `POST /messages/{uid}/move`, `POST /messages/batch`) i pobranie załącznika: `avenmail.mail.read`.
 - Wysyłka wiadomości (`POST /api/v1/accounts/{id}/send`): `avenmail.mail.send`, a z plikami ze skrzynki albo z `draft` także `avenmail.mail.read`.
 - Wersje robocze (`POST /api/v1/accounts/{id}/drafts`, `DELETE /api/v1/accounts/{id}/drafts/{uid}`): `avenmail.mail.send`; zapis z plikami ze skrzynki albo z `replaces` oraz usuwanie wymagają także `avenmail.mail.read`. Obie trasy są zamknięte w trybie wsparcia.
@@ -53,6 +54,7 @@ Trasy logowania BFF (poza `/api/v1`, bez koperty JSON): `GET /api/auth/sign-in`,
 | `GET /api/v1/accounts`         | `user`           | dowolne `avenmail.*`        | Lista podłączonych skrzynek zalogowanej osoby w jej firmie (bez haseł).         |
 | `POST /api/v1/accounts`        | `user`           | `avenmail.mailboxes.manage` | Weryfikuje połączenie IMAP/SMTP, szyfruje hasło i zapisuje skrzynkę (`201`).    |
 | `POST /api/v1/accounts/test`   | `user`           | `avenmail.mailboxes.manage` | Sprawdza logowanie do IMAP i SMTP bez zapisywania danych w bazie.               |
+| `PATCH /api/v1/accounts/{id}`  | `user`           | `avenmail.mail.send`        | Zmienia nazwę nadawcy i podpis (HTML do 20 000 znaków). Pusty napis usuwa.      |
 | `DELETE /api/v1/accounts/{id}` | `user`           | `avenmail.mailboxes.manage` | Usuwa konfigurację skrzynki z AvenMail (u dostawcy poczty pozostaje bez zmian). |
 
 ### Foldery, wiadomości i wysyłka
@@ -148,4 +150,4 @@ Testy wymagające PostgreSQL (i GreenMail dla poczty):
 - `apps/web/test/data-requests-db.test.ts`: usunięcie danych osoby, eksport i usunięcie danych firmy (K-26) z atrapą Core, bez GreenMail.
 - `apps/web/test/support-mode-db.test.ts`: tryb wsparcia (K-24) na prawdziwych trasach, z atrapą Core, bez GreenMail.
 - `apps/web/test/tenant-isolation.test.ts`: separacja skrzynek między firmami (`checkTenantIsolation` z `@monorise-team/testing`).
-- `apps/web/test/mail-integration.test.ts` i `packages/mail-engine/test/greenmail.test.ts`: testy IMAP/SMTP (w tym `searchMessages`) i pełnego cyklu skrzynek z GreenMail (`AVEN_TEST_IMAP_HOST=127.0.0.1`).
+- `apps/web/test/mail-integration.test.ts` i `packages/mail-engine/test/greenmail.test.ts`: testy nazwy nadawcy i podpisu na bazie oraz IMAP/SMTP (w tym `searchMessages`) i pełnego cyklu skrzynek z GreenMail (`AVEN_TEST_IMAP_HOST=127.0.0.1`).

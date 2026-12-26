@@ -20,6 +20,7 @@ import {
   type Health,
   type MailAccount,
   type MailAccountInput,
+  type MailAccountUpdate,
   type Me,
   type Message,
   type MessageDetails,
@@ -137,6 +138,8 @@ export function createClient({ baseUrl = "", getToken, mobileVersion, fetch: fet
       list: () => request<MailAccount[]>("GET", "/accounts"),
       test: (input: MailAccountInput) => request<{ ok: true }>("POST", "/accounts/test", input),
       create: (input: MailAccountInput) => request<MailAccount>("POST", "/accounts", input),
+      /** Nazwa nadawcy i podpis; hasło i serwery zostają. */
+      update: (id: string, input: MailAccountUpdate) => request<MailAccount>("PATCH", account(id), input),
       remove: (id: string) => request<null>("DELETE", account(id)),
     },
     mail: {
@@ -205,6 +208,7 @@ export type {
   Folder,
   MailAccount,
   MailAccountInput,
+  MailAccountUpdate,
   Me,
   Message,
   MessageAuthentication,

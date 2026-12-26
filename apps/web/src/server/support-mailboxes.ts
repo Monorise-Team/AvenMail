@@ -5,14 +5,14 @@ import type { Caller } from "./auth";
 import { loadPeople, readCompanyMailboxes } from "./company-mailboxes";
 import { getMachineCoreClient } from "./core";
 import { getDb } from "./db";
-import { toAccount } from "./mailboxes";
+import { toMailboxSettings } from "./mailboxes";
 import { assertPermission } from "./permissions";
 
 export const SUPPORT_ONLY_MESSAGE = "Ten widok jest tylko dla trybu wsparcia Monorise";
 
 /**
- * Podłączone skrzynki całej firmy dla operatora w trybie wsparcia (ADR-0119): same ustawienia, bez haseł, folderów
- * i wiadomości, i bez łączenia z serwerem poczty. Osoba z firmy ich nie dostanie, także z uprawnieniem w roli.
+ * Podłączone skrzynki całej firmy dla operatora w trybie wsparcia (ADR-0119): same ustawienia, bez haseł, podpisów,
+ * folderów i wiadomości, i bez łączenia z serwerem poczty. Osoba z firmy ich nie dostanie, także z uprawnieniem w roli.
  */
 export async function listSupportMailboxes(caller: Caller): Promise<SupportMailbox[]> {
   if (!caller.support) throw new ApiFailure(403, "PERMISSION_DENIED", SUPPORT_ONLY_MESSAGE);
@@ -21,7 +21,7 @@ export async function listSupportMailboxes(caller: Caller): Promise<SupportMailb
   const mailboxes: SupportMailbox[] = [];
   for await (const row of readCompanyMailboxes(getDb(), caller.organizationId)) {
     mailboxes.push({
-      ...toAccount(row),
+      ...toMailboxSettings(row),
       ownerName: people.get(row.userId)?.name || null,
       updatedAt: row.updatedAt.toISOString(),
     });

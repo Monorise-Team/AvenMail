@@ -4,7 +4,8 @@
  * Część z GreenMail pomija się bez zmiennej `AVEN_TEST_IMAP_HOST`.
  */
 import { randomUUID } from "node:crypto";
-import { AVENMAIL_PERMISSIONS } from "@aven/contracts";
+import { AVENMAIL_PERMISSIONS, MAX_SIGNATURE_LENGTH } from "@aven/contracts";
+import { uuidv7, withUser } from "@aven/db";
 import { createFakeCore, type FakeCore, type FakeOrganizationBuilder } from "@monorise-team/testing";
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -140,6 +141,60 @@ describe("API z PostgreSQL (skrzynki i RLS)", () => {
     const list = await call(accounts.GET, "/accounts", { token });
     expect(list.status).toBe(200);
     expect(list.body.data).toEqual([]);
+  });
+
+  it("nazwę nadawcy i podpis zmienia tylko osoba, do której należy skrzynka, i tylko z prawem pisania", async () => {
+    const anna = await signInAsAdmin();
+    const jan = await signInAsAdmin();
+    const id = uuidv7();
+    await withUser(getDb(), { organizationId: acme.id, userId: anna.accountId }, (tx) =>
+      tx.mailAccount.create({
+        data: {
+          id,
+          organizationId: acme.id,
+          userId: anna.accountId,
+          email: `anna-${id}@acme.test`,
+          displayName: "Ana Nowak",
+          imapHost: "imap.acme.test",
+          imapPort: 993,
+          imapSecurity: "ssl",
+          smtpHost: "smtp.acme.test",
+          smtpPort: 465,
+          smtpSecurity: "ssl",
+          passwordCiphertext: "v1.zaszyfrowane",
+        },
+      }),
+    );
+    const change = (token: string, body: unknown, mailboxId = id) =>
+      call(mailbox.PATCH, `/accounts/${mailboxId}`, { method: "PATCH", token, body }, { id: mailboxId });
+
+    const signature = "<p>Anna Nowak</p><p><strong>Acme</strong></p>";
+    const signed = await change(anna.token, { displayName: " Anna Nowak ", signature });
+    expect(signed.status).toBe(200);
+    expect(signed.body.data).toMatchObject({ id, displayName: "Anna Nowak", signature });
+    expect(JSON.stringify(signed.body)).not.toMatch(/password|zaszyfrowane/i);
+
+    // Pominięte pole zostaje, a puste usuwa wartość
+    expect((await change(anna.token, { signature: " " })).body.data).toMatchObject({
+      displayName: "Anna Nowak",
+      signature: null,
+    });
+    expect((await change(anna.token, { signature: "a".repeat(MAX_SIGNATURE_LENGTH + 1) })).status).toBe(422);
+
+    expect((await change(jan.token, { signature })).status).toBe(404);
+    expect((await change(jan.token, { signature }, "nie-uuid")).status).toBe(404);
+
+    const reader = acme.addEmployee({ firstName: "Ewa", lastName: "Maj", products: ["avenmail"] });
+    const { id: roleId } = acme.addRole({
+      name: "Tylko odczyt",
+      product: "avenmail",
+      permissions: [AVENMAIL_PERMISSIONS.keys["mail.read"]],
+    });
+    acme.assignRole({ accountId: reader.accountId, roleId, scope: { type: "ORGANIZATION" } });
+    const readerToken = await acme.signUserToken(reader.accountId, { audience: API });
+    expect((await change(readerToken, { signature })).body.error).toMatchObject({ code: "PERMISSION_DENIED" });
+
+    await call(mailbox.DELETE, `/accounts/${id}`, { method: "DELETE", token: anna.token }, { id });
   });
 });
 
