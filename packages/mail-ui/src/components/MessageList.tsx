@@ -542,8 +542,8 @@ export function MessageList({
                           type="button"
                           aria-expanded={!isCollapsed}
                           onClick={() => onToggleGroup(group.id)}
-                          // Kryjące tło z tokenu karty (`--mr-bg-primary`), żeby przewijane wiersze nie prześwitywały.
-                          className="mr-no-text-shadow sticky top-0 z-10 -mx-2 flex items-center gap-2 border-b border-border-secondary bg-bg-primary px-4 py-1.5 text-left text-xs font-medium text-text-secondary backdrop-blur-md outline-none hover:text-text-primary focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset"
+                          // Samo rozmycie zamiast tła: karta zostaje szklana, a wiersze pod nagłówkiem nie przeszkadzają
+                          className="sticky top-0 z-10 -mx-2 flex items-center gap-2 px-4 py-1.5 text-left text-xs font-semibold text-text-secondary backdrop-blur-xl outline-none hover:text-text-primary focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset"
                         >
                           <ChevronDown
                             aria-hidden

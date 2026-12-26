@@ -190,6 +190,19 @@ describe("widok listy w mail-ui", () => {
     expect(await screen.findByText("Treść: Raport Piotra")).toBeInTheDocument();
   });
 
+  it("po zmianie filtru J zaczyna od początku listy, choć otwartej wiadomości już na niej nie ma", async () => {
+    search.mockResolvedValue(page("INBOX", [inboxMessages[3]!]));
+    renderApp();
+    fireEvent.click(await screen.findByText("Pierwsza od Jana"));
+    expect(await screen.findByText("Treść: Pierwsza od Jana")).toBeInTheDocument();
+
+    const menu = await openViewMenu();
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "Przeczytane" }));
+    expect(await screen.findByText("Raport Piotra")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "j" });
+    expect(await screen.findByText("Treść: Raport Piotra")).toBeInTheDocument();
+  });
+
   it("zaznacza zakres z Shift oraz Ctrl+A w kolejności na ekranie bez zwiniętych grup", async () => {
     changePreferences({ listGrouping: "sender" });
     renderApp();

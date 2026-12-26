@@ -335,10 +335,9 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
       else next.add(id);
       return { listKey, ids: next };
     });
-  const visibleRows = useMemo(
-    () => visibleThreads(groups, (group) => group.title !== "" && collapsed.has(group.id)),
-    [groups, collapsed],
-  );
+  /** Wiersze w kolejności z ekranu: wszystkie i bez tych ze zwiniętych grup. */
+  const orderedRows = useMemo(() => visibleThreads(groups, () => false), [groups]);
+  const visibleRows = useMemo(() => visibleThreads(groups, ({ id }) => collapsed.has(id)), [groups, collapsed]);
   const [remoteImagesKey, setRemoteImagesKey] = useState<string | null>(null);
   const activeIdRef = useRef<string | null>(activeId);
   useEffect(() => {
@@ -439,29 +438,17 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   /** Ostatnio otwarty wiersz i jego miejsce na liście, żeby J i K szły dalej także po jego zamknięciu. */
   const lastOpened = useRef({ listKey, uid: 0, index: 0 });
   useEffect(() => {
-    const index = visibleRows.findIndex((row) => row.latest.uid === selectedRowUid);
+    const index = orderedRows.findIndex((row) => row.latest.uid === selectedRowUid);
     if (selectedRowUid && index >= 0) lastOpened.current = { listKey, uid: selectedRowUid, index };
-  }, [visibleRows, listKey, selectedRowUid]);
+  }, [orderedRows, listKey, selectedRowUid]);
   const step = (by: 1 | -1) => {
     const last = lastOpened.current.listKey === listKey ? lastOpened.current : null;
-    const at = visibleRows.findIndex((row) => row.latest.uid === (selectedRowUid ?? last?.uid));
-    let next: number;
-    if (at >= 0) {
-      next = at + by;
-    } else if (selectedRowUid !== null) {
-      // Gdy otwarta wiadomość leży w zwiniętej grupie, J idzie do pierwszego widocznego wiersza za tą grupą.
-      let slot = 0;
-      for (const group of groups) {
-        if (group.threads.some((row) => row.latest.uid === selectedRowUid)) break;
-        if (group.title === "" || !collapsed.has(group.id)) slot += group.threads.length;
-      }
-      next = slot + Math.min(by, 0);
-      if (next < 0 || next >= visibleRows.length) return;
-    } else {
-      // Na miejscu wiadomości zabranej z listy jest już następna
-      next = (last?.index ?? 0) + Math.min(by, 0);
-    }
-    const item = visibleRows[Math.max(0, Math.min(visibleRows.length - 1, next))];
+    const at = orderedRows.findIndex((row) => row.latest.uid === (selectedRowUid ?? last?.uid));
+    // Na miejscu wiadomości zabranej z listy jest już następna
+    let next = at >= 0 ? at + by : (last?.index ?? 0) + Math.min(by, 0);
+    next = Math.max(0, Math.min(orderedRows.length - 1, next));
+    let item = orderedRows[next];
+    while (item && !visibleRows.includes(item)) item = orderedRows[(next += by)];
     if (item) openMessage(item.latest.uid);
   };
 

@@ -19,6 +19,8 @@ import {
   type IconComponent,
 } from "@monorise-team/mobile/ui";
 import { useNavigation } from "@react-navigation/native";
+import Paperclip from "lucide-react-native/icons/paperclip";
+import Star from "lucide-react-native/icons/star";
 import { useMemo, useState, type ReactElement } from "react";
 import { Keyboard, RefreshControl, SectionList, StyleSheet, View } from "react-native";
 import { describeError } from "../api";
@@ -46,6 +48,8 @@ export function MessageRow({ thread, role, selected, onPress, onLongPress }: Mes
   const count = thread.messages.length;
   const person = listPerson(message, role);
   const unread = thread.messages.some((item) => !item.seen);
+  const hasFiles = thread.messages.some((item) => item.hasAttachments);
+  const hasStar = thread.messages.some((item) => item.flagged);
   return (
     <ListItem
       title={threadSenders(thread, role)}
@@ -75,6 +79,16 @@ export function MessageRow({ thread, role, selected, onPress, onLongPress }: Mes
         >
           {message.subject || "(bez tematu)"}
         </AppText>
+        {hasFiles ? (
+          <View accessible aria-label="Ma załączniki">
+            <Paperclip size={16} color={colors.textMuted} />
+          </View>
+        ) : null}
+        {hasStar ? (
+          <View accessible aria-label="Z gwiazdką">
+            <Star size={16} color={colors.warning} fill={colors.warning} />
+          </View>
+        ) : null}
         {count > 1 ? (
           <View accessible aria-label={searchCountLabel(count)}>
             <Badge label={String(count)} />
@@ -113,7 +127,7 @@ export interface MessageListProps {
   keyboardShouldPersistTaps?: "always" | "never" | "handled";
 }
 
-/** Lista wiadomości folderu albo wyników wyszukiwania z przyklejonymi nagłówkami grup i doczytywaniem starszych stron. */
+/** Lista wiadomości folderu albo wyników wyszukiwania z nagłówkami grup i doczytywaniem starszych stron. */
 export function MessageList({
   accountId,
   folder,
@@ -156,12 +170,11 @@ export function MessageList({
       <SectionList
         sections={sections}
         keyExtractor={(thread) => String(thread.latest.uid)}
-        stickySectionHeadersEnabled
+        // Przyklejony nagłówek potrzebuje kryjącego tła, a biały pas na szklanej karcie wygląda źle
+        stickySectionHeadersEnabled={false}
         renderSectionHeader={({ section }) =>
           section.title ? (
-            <View
-              style={[styles.sectionHeader, { backgroundColor: colors.sheet, borderBottomColor: colors.separator }]}
-            >
+            <View style={styles.sectionHeader}>
               <AppText variant="caption" accessibilityRole="header" numberOfLines={1} style={styles.sectionTitle}>
                 {section.title}
               </AppText>
@@ -235,8 +248,8 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 8,
     paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingTop: 14,
+    paddingBottom: 6,
   },
   sectionTitle: { flex: 1 },
   sectionUnread: { fontVariant: ["tabular-nums"] },
