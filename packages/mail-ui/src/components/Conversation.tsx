@@ -22,6 +22,23 @@ export interface ConversationWriteActions {
   onForward: (uid: number, folder: string) => void;
 }
 
+/** Odpowiedź bez przewijania z powrotem do paska na górze. */
+function ReplyButtons({ write, uid, folder }: { write: ConversationWriteActions; uid: number; folder: string }) {
+  return (
+    <div className="flex flex-wrap gap-1 pt-1">
+      <Button variant="ghost" size="xs" icon={<Reply />} onClick={() => write.onReply(uid, folder)}>
+        Odpowiedz
+      </Button>
+      <Button variant="ghost" size="xs" icon={<ReplyAll />} onClick={() => write.onReplyAll(uid, folder)}>
+        Odpowiedz wszystkim
+      </Button>
+      <Button variant="ghost" size="xs" icon={<Forward />} onClick={() => write.onForward(uid, folder)}>
+        Przekaż dalej
+      </Button>
+    </div>
+  );
+}
+
 const itemKey = (folder: string, uid: number) => `${folder}\0${uid}`;
 
 function folderHint(folders: readonly Folder[], path: string, openedFolder: string): string | null {
@@ -189,21 +206,6 @@ function ExpandedThreadMessage({
     </Menu>
   );
 
-  const footerActions =
-    write && !loaded.draft ? (
-      <div className="flex flex-wrap gap-1 pt-1">
-        <Button variant="ghost" size="xs" icon={<Reply />} onClick={() => write.onReply(loaded.uid, item.folder)}>
-          Odpowiedz
-        </Button>
-        <Button variant="ghost" size="xs" icon={<ReplyAll />} onClick={() => write.onReplyAll(loaded.uid, item.folder)}>
-          Odpowiedz wszystkim
-        </Button>
-        <Button variant="ghost" size="xs" icon={<Forward />} onClick={() => write.onForward(loaded.uid, item.folder)}>
-          Przekaż dalej
-        </Button>
-      </div>
-    ) : null;
-
   return (
     <section className="rounded-row border border-border-secondary p-4">
       <MessageContent
@@ -217,7 +219,9 @@ function ExpandedThreadMessage({
         folderBadge={folderBadge}
         onCollapse={onCollapse}
         headerActions={headerActions}
-        footerActions={footerActions}
+        footerActions={
+          write && !loaded.draft ? <ReplyButtons write={write} uid={loaded.uid} folder={item.folder} /> : null
+        }
       />
       {detailsOpen ? (
         <MessageDetailsDialog
@@ -413,6 +417,9 @@ export function Conversation({
           remoteImages={remoteImages}
           onShowRemoteImages={onShowRemoteImages}
           onMailto={onMailto}
+          footerActions={
+            write && !message.draft ? <ReplyButtons write={write} uid={message.uid} folder={folder} /> : null
+          }
         />
       </div>
       {after.length > 0 ? renderList(after, "after") : null}

@@ -256,7 +256,7 @@ describe("ustawienia czytania i filtr nieprzeczytanych", () => {
     expect(replyAll.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     fireEvent.keyDown(window, { key: "r" });
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("region", { name: "Re: Stare notatki" });
     expect(within(dialog).getByRole("button", { name: "Usuń adres jan@acme.test" })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Usuń adres piotr@acme.test" })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Usuń adres kasia@acme.test" })).toBeInTheDocument();

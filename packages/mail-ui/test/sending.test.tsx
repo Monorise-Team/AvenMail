@@ -15,7 +15,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MailApp } from "../src/index.js";
 import { changePreferences, DEFAULT_PREFERENCES } from "../src/lib/preferences.js";
-import { writeContent } from "./editor.js";
+import { openedComposer, toolbarButton, writeContent } from "./editor.js";
 
 const anna: Me = {
   account: { id: "acc-1", email: "anna@acme.test" },
@@ -277,9 +277,9 @@ describe("Wyślij i archiwizuj", () => {
   async function openInboxReply() {
     fireEvent.click(screen.getByText("Re: Dostawa"));
     await settle(100);
-    fireEvent.click(screen.getByRole("button", { name: "Odpowiedz" }));
+    fireEvent.click(toolbarButton("Odpowiedz"));
     await settle(100);
-    return screen.getByRole("dialog");
+    return openedComposer();
   }
 
   it("archiwizuje wszystkie wiadomości rozmowy po wysłaniu, pokazuje jeden komunikat i pozwala cofnąć przeniesienie", async () => {
@@ -334,7 +334,7 @@ describe("Wyślij i archiwizuj", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Cofnij" }));
     await settle();
-    const reopened = screen.getByRole("dialog");
+    const reopened = openedComposer();
     expect(within(reopened).getByRole("button", { name: "Wyślij i archiwizuj" })).toBeInTheDocument();
     await settle(10_000);
     expect(send).not.toHaveBeenCalled();
@@ -352,7 +352,7 @@ describe("Wyślij i archiwizuj", () => {
 
     expect(send).toHaveBeenCalledTimes(1);
     expect(change).not.toHaveBeenCalled();
-    const reopened = screen.getByRole("dialog");
+    const reopened = openedComposer();
     expect(within(reopened).getByRole("alert")).toHaveTextContent("Serwer poczty odrzucił wiadomość.");
     expect(within(reopened).getByRole("button", { name: "Wyślij i archiwizuj" })).toBeInTheDocument();
   });
@@ -378,17 +378,17 @@ describe("Wyślij i archiwizuj", () => {
 
     // Nowa wiadomość
     fireEvent.click(screen.getByRole("button", { name: "Napisz" }));
-    expect(within(screen.getByRole("dialog")).queryByRole("button", { name: "Wyślij i archiwizuj" })).toBeNull();
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(within(openedComposer()).queryByRole("button", { name: "Wyślij i archiwizuj" })).toBeNull();
+    fireEvent.keyDown(openedComposer(), { key: "Escape" });
     await settle();
 
     // Przekazanie dalej
     fireEvent.click(screen.getByText("Re: Dostawa"));
     await settle(100);
-    fireEvent.click(screen.getByRole("button", { name: "Przekaż dalej" }));
+    fireEvent.click(toolbarButton("Przekaż dalej"));
     await settle(100);
-    expect(within(screen.getByRole("dialog")).queryByRole("button", { name: "Wyślij i archiwizuj" })).toBeNull();
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(within(openedComposer()).queryByRole("button", { name: "Wyślij i archiwizuj" })).toBeNull();
+    fireEvent.keyDown(openedComposer(), { key: "Escape" });
     await settle();
 
     // Otwarty szkic
@@ -398,8 +398,8 @@ describe("Wyślij i archiwizuj", () => {
     await settle(100);
     fireEvent.click(screen.getByRole("button", { name: "Pisz dalej" }));
     await settle(100);
-    expect(within(screen.getByRole("dialog")).queryByRole("button", { name: "Wyślij i archiwizuj" })).toBeNull();
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(within(openedComposer()).queryByRole("button", { name: "Wyślij i archiwizuj" })).toBeNull();
+    fireEvent.keyDown(openedComposer(), { key: "Escape" });
     await settle();
 
     // Odpowiedź w Archiwum
@@ -407,10 +407,10 @@ describe("Wyślij i archiwizuj", () => {
     await settle(100);
     fireEvent.click(screen.getByText("Stara sprawa"));
     await settle(100);
-    fireEvent.click(screen.getByRole("button", { name: "Odpowiedz" }));
+    fireEvent.click(toolbarButton("Odpowiedz"));
     await settle(100);
-    expect(within(screen.getByRole("dialog")).queryByRole("button", { name: "Wyślij i archiwizuj" })).toBeNull();
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(within(openedComposer()).queryByRole("button", { name: "Wyślij i archiwizuj" })).toBeNull();
+    fireEvent.keyDown(openedComposer(), { key: "Escape" });
     await settle();
 
     // Odpowiedź w Wysłanych
@@ -418,9 +418,9 @@ describe("Wyślij i archiwizuj", () => {
     await settle(100);
     fireEvent.click(screen.getByText("Wysłane pismo"));
     await settle(100);
-    fireEvent.click(screen.getByRole("button", { name: "Odpowiedz" }));
+    fireEvent.click(toolbarButton("Odpowiedz"));
     await settle(100);
-    expect(within(screen.getByRole("dialog")).queryByRole("button", { name: "Wyślij i archiwizuj" })).toBeNull();
+    expect(within(openedComposer()).queryByRole("button", { name: "Wyślij i archiwizuj" })).toBeNull();
   });
 
   it("archiwizuje z pierwotnego folderu, nawet gdy osoba przełączyła się na inny", async () => {

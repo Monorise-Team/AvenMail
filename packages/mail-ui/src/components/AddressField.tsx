@@ -49,6 +49,11 @@ export function AddressField({ label, defaultValue, onChange, contacts, placehol
   const open = focused && !dismissed && suggestions.length > 0;
   const active = chosen ?? defaultSuggestion(entry, suggestions);
 
+  // Okno pisania trafia na stronę dopiero po narysowaniu, a atrybut `autoFocus` działa wcześniej
+  useEffect(() => {
+    if (autoFocus) input.current?.focus();
+  }, [autoFocus]);
+
   function change(next: AddressEntry) {
     setEntry(next);
     setChosen(null);
@@ -159,7 +164,6 @@ export function AddressField({ label, defaultValue, onChange, contacts, placehol
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
-          autoFocus={autoFocus}
           placeholder={entry.chips.length ? undefined : placeholder}
           value={entry.typing}
           aria-expanded={open}
