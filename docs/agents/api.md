@@ -84,6 +84,7 @@ Przykład: Ewa z biura rachunkowego przysyła Annie fakturę w PDF, Anna ją otw
 - **Numer pliku** (`Attachment.id`) to numer części wiadomości z IMAP, np. `2` albo `1.2`. `inline` mają tylko obrazy, które naprawdę widać w treści; reszta jest na liście plików, także PDF, który Apple Mail oznacza jako wstawiony.
 - **Pliki są w pamięci tylko na czas żądania.** Nie zapisuj ich w bazie, w magazynie plików ani w logach. Nazwa pliku to też treść maila.
 - **Pobieranie** zawsze jako `Content-Disposition: attachment` z `sandbox` w CSP, bo HTML albo SVG od obcej osoby nie może otworzyć się pod adresem AvenMail.
+- **Tylko potrzebne części:** `getAttachments` prosi serwer poczty o same części z plikami (`BODY.PEEK[2.MIME]` i `BODY.PEEK[2]`), więc miniatura jednego zdjęcia nie ściąga całej wiadomości. Gdy serwer albo budowa wiadomości na to nie pozwala, czyta całą.
 - **Wysyłanie:** `POST /send` przyjmuje JSON albo `multipart/form-data` z polem `message` (ten sam JSON) i plikami `files`. Pliki, które już są w skrzynce, podaje się w `message.attachments` jako `{ folder, uid, id }` i serwer bierze je prosto z IMAP, więc „Przekaż dalej” niczego nie pobiera na urządzenie.
 - **Limit** to 25 MB razem (`MAX_ATTACHMENTS_BYTES`), potem `413 PAYLOAD_TOO_LARGE`. `proxyClientMaxBodySize` w `next.config.ts` musi być większe, bo inaczej Next.js ucina treść bez błędu.
 - **Nazwy z telefonu** Expo zapisuje przez `encodeURIComponent`, więc `readSendRequest` odczytuje je tylko dla klienta `avenmail-mobile`.

@@ -378,6 +378,40 @@ export async function getMessage(
   });
 }
 
+const toContent = (attachment: ParsedAttachment): AttachmentContent => ({
+  filename: attachmentFilename(attachment),
+  contentType: attachment.contentType,
+  content: attachment.content,
+});
+
+/**
+ * Pobiera z serwera tylko części z plikami, bo miniatura jednego zdjęcia nie powinna ściągać całej wiadomości z
+ * dziesięcioma. Nagłówki części czyta ten sam parser co całą wiadomość, więc nazwy i typy są identyczne. `null`, gdy
+ * którejś części nie da się tak odczytać, także gdy serwer odrzuca pytanie o nią.
+ */
+async function fetchParts(client: ImapFlow, uid: number, ids: readonly string[]): Promise<AttachmentContent[] | null> {
+  const message = await client
+    .fetchOne(
+      String(uid),
+      { uid: true, bodyParts: [...new Set(ids)].flatMap((id) => [`${id}.mime`, id]) },
+      { uid: true },
+    )
+    .catch((error: unknown) => {
+      if (error instanceof Error && "responseStatus" in error) return false as const;
+      throw error;
+    });
+  const files: AttachmentContent[] = [];
+  for (const id of ids) {
+    const headers = message && message.bodyParts?.get(`${id}.mime`)?.toString("latin1").trimEnd();
+    const body = message && message.bodyParts?.get(id);
+    if (!headers || !body || /^content-type:\s*multipart\//im.test(headers)) return null;
+    const { attachments } = await simpleParser(Buffer.concat([Buffer.from(`${headers}\r\n\r\n`, "latin1"), body]));
+    if (attachments.length !== 1) return null;
+    files.push(toContent(attachments[0]!));
+  }
+  return files;
+}
+
 /** Pliki z wiadomości w kolejności `ids`; brak któregoś to `NOT_FOUND`. */
 export async function getAttachments(
   config: MailboxConfig,
@@ -387,14 +421,15 @@ export async function getAttachments(
   return withImap(config, policy, async (client) => {
     const lock = await client.getMailboxLock(folder, { readOnly: true });
     try {
+      const parts = await fetchParts(client, uid, ids);
+      if (parts) return parts;
       const message = await client.fetchOne(String(uid), { uid: true, source: true }, { uid: true });
       if (!message || !message.source) throw new MailError("NOT_FOUND", `Nie ma wiadomości ${uid} w ${folder}`);
       const { attachments } = await simpleParser(message.source, { keepCidLinks: true });
       return ids.map((id) => {
         const attachment = attachments.find((item) => attachmentId(item) === id);
         if (!attachment) throw new MailError("NOT_FOUND", `Wiadomość ${uid} nie ma załącznika ${id}`);
-        const { contentType, content } = attachment;
-        return { filename: attachmentFilename(attachment), contentType, content };
+        return toContent(attachment);
       });
     } finally {
       lock.release();
