@@ -78,8 +78,7 @@ function renderComposer({
         <QueryClientProvider client={queryClient}>
           <TooltipProvider>
             <Composer
-              accountId="box"
-              from="Anna Nowak <anna@acme.test>"
+              account={{ id: "box", email: "anna@acme.test", displayName: "Anna Nowak", signature: null }}
               draft={initial}
               onSend={onSend}
               onClose={onClose}
