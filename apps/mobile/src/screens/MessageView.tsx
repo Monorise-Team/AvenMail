@@ -36,7 +36,7 @@ import Reply from "lucide-react-native/icons/reply";
 import ReplyAll from "lucide-react-native/icons/reply-all";
 import Star from "lucide-react-native/icons/star";
 import Trash2 from "lucide-react-native/icons/trash-2";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Alert, Linking, ScrollView, StyleSheet, View } from "react-native";
 import { describeError } from "../api";
 import { useAppState } from "../app-state";
@@ -46,6 +46,7 @@ import { Attachments } from "../parts/Attachments";
 import { FolderIcon } from "../parts/FolderIcon";
 import { HtmlMessage } from "../parts/HtmlMessage";
 import { ListBanner, ListSkeleton } from "../parts/ListStatus";
+import { Unsubscribe } from "../parts/Unsubscribe";
 import { useAccounts, useFolders, useMessage, useSetFlags, useTakeAway } from "../queries";
 
 /** Wypełniona gwiazdka oznaczonej wiadomości, w tym samym kolorze co w przeglądarce. */
@@ -54,8 +55,8 @@ const FilledStar: IconComponent = ({ size }) => {
   return <Star size={size} color={colors.warning} fill={colors.warning} />;
 };
 
-/** Temat, nadawca, odbiorcy i data. */
-function MessageHead({ message }: { message: Message }) {
+/** Temat, nadawca, odbiorcy i data, a pod nimi `children`. */
+function MessageHead({ message, children }: { message: Message; children?: ReactNode }) {
   const sender = displayName(message.from);
   const recipients = [
     message.to.length > 0 ? `Do: ${formatAddresses(message.to)}` : null,
@@ -84,6 +85,7 @@ function MessageHead({ message }: { message: Message }) {
             </AppText>
           ))}
           <AppText variant="muted">{readerDate(message.date)}</AppText>
+          {children}
         </View>
       </View>
     </View>
@@ -117,17 +119,23 @@ interface MessageContentProps {
   message: Message;
   messageRef: MessageRef;
   originalColors: boolean;
+  /** Brak, gdy z tej skrzynki nie można wysyłać. */
   onWriteTo?: (address: string) => void;
 }
 
 function MessageContent({ message, messageRef, originalColors, onWriteTo }: MessageContentProps) {
   const files = useMemo(() => messageFiles(message, messageRef.folder), [message, messageRef.folder]);
+  const head = (
+    <MessageHead message={message}>
+      <Unsubscribe message={message} messageRef={messageRef} canSend={onWriteTo !== undefined} />
+    </MessageHead>
+  );
   if (message.html) {
     // Strona z treścią przewija się sama, więc długi temat i lista odbiorców nie mogą zabrać jej całego ekranu
     return (
       <>
         <ScrollView style={styles.htmlHead} alwaysBounceVertical={false}>
-          <MessageHead message={message} />
+          {head}
         </ScrollView>
         <HtmlMessage html={message.html} originalColors={originalColors} onWriteTo={onWriteTo} />
         <Attachments accountId={messageRef.accountId} files={files} inset={16} />
@@ -137,7 +145,7 @@ function MessageContent({ message, messageRef, originalColors, onWriteTo }: Mess
   return (
     <>
       <ScrollView style={styles.fill}>
-        <MessageHead message={message} />
+        {head}
         {message.text ? (
           <TextMessage text={message.text} />
         ) : (

@@ -19,6 +19,7 @@ import { resolveMailHost, type HostPolicy } from "./hosts.js";
 import { searchQuery } from "./search.js";
 import { parseMessage, previewText } from "./text.js";
 import type { AttachmentContent, MailboxConfig } from "./types.js";
+import { isJunk, unsubscribeOptions } from "./unsubscribe.js";
 
 const TIMEOUT_MS = 20_000;
 /** Ile bajtów źródła pobrać na podgląd wiadomości w liście. */
@@ -342,6 +343,8 @@ export async function getMessage(
       const { html, shown } = inlineImages(parsed);
       const attachments = parsedAttachmentsList(parsed, shown);
       const text = parsed.text?.trim() ? parsed.text : null;
+      const rawHeaders = parsed.headerLines.map(({ line }) => line).join("\r\n");
+      const unsubscribe = unsubscribeOptions(rawHeaders, config.imap.host, policy);
       return {
         ...summary,
         subject: parsed.subject ?? summary.subject,
@@ -354,6 +357,7 @@ export async function getMessage(
         html,
         text,
         attachments,
+        ...(unsubscribe.length > 0 && !(await isJunk(client, folder)) ? { unsubscribe } : {}),
       };
     } finally {
       lock.release();

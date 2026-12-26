@@ -1,5 +1,5 @@
 import type { Folder, MailAccount, Message, MessagePage, MessageSummary } from "@aven/client";
-import { canReadMail, isStored, limitConcurrency, type MailFile } from "@aven/client/display";
+import { canReadMail, isStored, limitConcurrency, type MailFile, type UnsubscribeStep } from "@aven/client/display";
 import {
   queryOptions,
   useInfiniteQuery,
@@ -165,6 +165,24 @@ export function useTakeAway(ref: MessageRef) {
       changeList(queryClient, ref, (messages) => messages.filter((message) => message.uid !== ref.uid));
       // Listy odświeżają się w tle, a osoba od razu wraca do folderu
       void refreshLists(queryClient, ref.accountId);
+    },
+  });
+}
+
+/** Prośba o wypisanie albo wiadomość na adres listy; po udanej przycisk znika z tej wiadomości. */
+export function useUnsubscribe(ref: MessageRef) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (step: Exclude<UnsubscribeStep, { type: "page" }>) => {
+      if (step.type === "request") await client.mail.unsubscribe(ref.accountId, ref.folder, ref.uid);
+      else await client.mail.send(ref.accountId, step.input);
+    },
+    onSuccess: (_, step) => {
+      queryClient.setQueryData<Message>(
+        messageKey(ref),
+        (message) => message && { ...message, unsubscribe: undefined },
+      );
+      if (step.type === "mail") void refreshLists(queryClient, ref.accountId);
     },
   });
 }

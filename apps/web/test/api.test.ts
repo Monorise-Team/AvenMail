@@ -19,6 +19,7 @@ import * as drafts from "@/app/api/v1/accounts/[id]/drafts/route";
 import * as draftByUid from "@/app/api/v1/accounts/[id]/drafts/[uid]/route";
 import * as folders from "@/app/api/v1/accounts/[id]/folders/route";
 import * as messageDetails from "@/app/api/v1/accounts/[id]/messages/[uid]/details/route";
+import * as messageUnsubscribe from "@/app/api/v1/accounts/[id]/messages/[uid]/unsubscribe/route";
 import * as messageSource from "@/app/api/v1/accounts/[id]/messages/[uid]/source/route";
 import * as send from "@/app/api/v1/accounts/[id]/send/route";
 import * as accounts from "@/app/api/v1/accounts/route";
@@ -588,7 +589,7 @@ describe("API: sesja, Core SDK, uprawnienia i ochrona CSRF", () => {
     });
   });
 
-  it("wymaga mail.read dla szczegółów i źródła wiadomości, mapuje PAYLOAD_TOO_LARGE na 413 i zachowuje nagłówki pliku", async () => {
+  it("wymaga mail.read dla szczegółów, źródła i wypisania, mapuje PAYLOAD_TOO_LARGE na 413 i zachowuje nagłówki pliku", async () => {
     const sendOnlyRole = acme.addRole({
       name: "Tylko wysyłka",
       product: "avenmail",
@@ -613,6 +614,15 @@ describe("API: sesja, Core SDK, uprawnienia i ochrona CSRF", () => {
         messageSource.GET,
         `/accounts/${id}/messages/1/source?folder=INBOX`,
         { token: senderToken },
+        { id, uid: "1" },
+      ),
+    ).toMatchObject({ status: 403, body: { error: { code: "PERMISSION_DENIED" } } });
+
+    expect(
+      await call(
+        messageUnsubscribe.POST,
+        `/accounts/${id}/messages/1/unsubscribe?folder=INBOX`,
+        { method: "POST", token: senderToken },
         { id, uid: "1" },
       ),
     ).toMatchObject({ status: 403, body: { error: { code: "PERMISSION_DENIED" } } });

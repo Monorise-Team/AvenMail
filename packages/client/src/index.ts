@@ -165,6 +165,9 @@ export function createClient({ baseUrl = "", getToken, mobileVersion, fetch: fet
           throw noConnection();
         });
       },
+      /** Prośba o wypisanie z listy mailingowej, gdy wiadomość ma sposób `request`. */
+      unsubscribe: (id: string, folder: string, uid: number) =>
+        request<null>("POST", `${account(id)}/messages/${uid}/unsubscribe?folder=${encodeURIComponent(folder)}`),
       /** Jedno działanie na wielu wiadomościach z folderu; najwyżej `MAX_BATCH` naraz. */
       change: (id: string, input: BatchRequest) => request<BatchResult>("POST", `${account(id)}/messages/batch`, input),
       setFlags: (id: string, folder: string, uid: number, flags: FlagsRequest) =>

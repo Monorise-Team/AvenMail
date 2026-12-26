@@ -3,6 +3,8 @@
  * Bez zmiennej AVEN_TEST_IMAP_HOST testy się pomijają.
  */
 import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import type { BatchAction, MessageSummary } from "@aven/contracts";
 import { describe, expect, it } from "vitest";
 import {
@@ -19,6 +21,7 @@ import {
   saveDraft,
   searchMessages,
   sendMessage,
+  unsubscribe,
   verifyMailbox,
   withImap,
   type MailboxConfig,
@@ -439,6 +442,54 @@ describe.skipIf(!host)("silnik na serwerze GreenMail", () => {
 
     const source = await getMessageSource(config, policy, { folder, uid: uids[0] });
     expect(source.toString("utf8")).toContain("W załączniku faktura za grudzień.");
+  });
+
+  it("wypisuje z listy adresem z wiadomości, ale nie ze spamu", async () => {
+    const requests: string[] = [];
+    const server = createServer((request, response) => {
+      requests.push(`${request.method} ${request.url}`);
+      response.writeHead(200).end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+    const url = `http://localhost:${(server.address() as AddressInfo).port}/wypisz?id=7`;
+    const newsletter = [
+      "From: Sklep <news@sklep.test>",
+      "Subject: Promocje",
+      `List-Unsubscribe: <${url}>`,
+      "List-Unsubscribe-Post: List-Unsubscribe=One-Click",
+      "",
+      "Nowe promocje",
+    ].join("\r\n");
+    const [inbox, junk, plain] = await withImap(config, policy, async (client) => {
+      await client.mailboxCreate("Spam");
+      const added = [
+        await client.append("INBOX", newsletter),
+        await client.append("Spam", newsletter),
+        await client.append("INBOX", "From: jan@acme.test\r\nSubject: Obiad\r\n\r\nO 13?"),
+      ];
+      return added.map((result) => (result ? result.uid! : 0));
+    });
+
+    try {
+      const message = await getMessage(config, policy, { folder: "INBOX", uid: inbox! });
+      expect(message.unsubscribe).toEqual([
+        { type: "request", host: "localhost" },
+        { type: "page", host: "localhost", url },
+      ]);
+      await unsubscribe(config, policy, { folder: "INBOX", uid: inbox! });
+      expect(requests).toEqual(["POST /wypisz?id=7"]);
+
+      for (const target of [
+        { folder: "Spam", uid: junk! },
+        { folder: "INBOX", uid: plain! },
+      ]) {
+        expect(await getMessage(config, policy, target)).not.toHaveProperty("unsubscribe");
+        await expect(unsubscribe(config, policy, target)).rejects.toMatchObject({ code: "UNSUBSCRIBE_FAILED" });
+      }
+      expect(requests).toHaveLength(1);
+    } finally {
+      server.close();
+    }
   });
 
   it("wersja robocza z obrazem w treści wraca taka sama, a na liście plików są tylko pliki", async () => {

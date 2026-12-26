@@ -12,6 +12,7 @@ export * from "./files.js";
 export * from "./format.js";
 export * from "./links.js";
 export * from "./mailto.js";
+export * from "./unsubscribe.js";
 export * from "./message-clean.js";
 export * from "./message-colors.js";
 export * from "./message-page.js";

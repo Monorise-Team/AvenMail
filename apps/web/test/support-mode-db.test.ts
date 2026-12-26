@@ -32,6 +32,7 @@ const mailEngine = vi.hoisted(() => ({
   listContacts: vi.fn(),
   getMessageDetails: vi.fn(),
   getMessageSource: vi.fn(),
+  unsubscribe: vi.fn(),
   saveDraft: vi.fn(),
   deleteDraft: vi.fn(),
 }));

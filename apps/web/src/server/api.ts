@@ -36,6 +36,7 @@ const MAIL_STATUS: Partial<Record<ErrorCode, number>> = {
   NOT_FOUND: 404,
   MAIL_TIMEOUT: 504,
   MAIL_CONNECTION_FAILED: 502,
+  UNSUBSCRIBE_FAILED: 502,
 };
 
 const requestId = () => `req_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
