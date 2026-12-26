@@ -1,4 +1,4 @@
-import { canManageMailboxes } from "@aven/client/display";
+import { canManageMailboxes, UNDO_SECONDS, type UndoSeconds } from "@aven/client/display";
 import {
   AppearanceControls,
   AppText,
@@ -7,6 +7,7 @@ import {
   Card,
   ListItem,
   ScreenHeader,
+  SegmentedControl,
   Separator,
   Skeleton,
   SwitchItem,
@@ -20,6 +21,7 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { describeError, fullName } from "../api";
 import { useAppState } from "../app-state";
 import type { RootNavigation } from "../navigation";
+import { useOutbox } from "../outbox";
 import { RowAvatar } from "../parts/RowAvatar";
 import { useAccounts } from "../queries";
 import { APP_VERSION } from "../session";
@@ -73,11 +75,21 @@ function Accounts({ onOpen }: { onOpen: () => void }) {
   );
 }
 
+const UNDO_OPTIONS = UNDO_SECONDS.map((seconds) => ({
+  key: String(seconds) as `${UndoSeconds}`,
+  label: seconds ? `${seconds} s` : "Brak",
+}));
+
 /** Ustawienia: wygląd, poczta, skrzynki i konto. */
 export function Settings({ onOpenAccount }: { onOpenAccount: () => void }) {
   const { me, appearance, changeAppearance, preferences, changePreferences, signOut } = useAppState();
   const { gap, radius } = useMobileTheme();
+  const outbox = useOutbox();
   const [signingOut, setSigningOut] = useState(false);
+  /** Czekające wiadomości najpierw wychodzą; niewysłana wraca do okna pisania i zatrzymuje wylogowanie. */
+  const sendAndSignOut = async () => {
+    if (await outbox.flush()) await signOut();
+  };
   return (
     <>
       <ScreenHeader title="Ustawienia" />
@@ -101,6 +113,19 @@ export function Settings({ onOpenAccount }: { onOpenAccount: () => void }) {
             value={preferences.groupThreads}
             onChange={(groupThreads) => changePreferences({ groupThreads })}
           />
+          <Separator />
+          <View style={styles.setting}>
+            <View>
+              <AppText>Cofanie wysyłki</AppText>
+              <AppText variant="muted">Tyle czasu wiadomość czeka po „Wyślij” na „Cofnij”.</AppText>
+            </View>
+            <SegmentedControl
+              label="Cofanie wysyłki"
+              options={UNDO_OPTIONS}
+              value={`${preferences.undoSeconds}`}
+              onChange={(key) => changePreferences({ undoSeconds: Number(key) as UndoSeconds })}
+            />
+          </View>
         </Card>
         <Accounts onOpen={onOpenAccount} />
         <Card style={styles.list}>
@@ -122,7 +147,7 @@ export function Settings({ onOpenAccount }: { onOpenAccount: () => void }) {
               busy={signingOut}
               onPress={() => {
                 setSigningOut(true);
-                void signOut().finally(() => setSigningOut(false));
+                void sendAndSignOut().finally(() => setSigningOut(false));
               }}
             />
             <AppText variant="muted" style={styles.version}>
@@ -140,6 +165,7 @@ const styles = StyleSheet.create({
   scroll: { flex: 1, overflow: "hidden" },
   list: { padding: 0, gap: 0 },
   cardHeader: { padding: 16, paddingBottom: 12, gap: 6 },
+  setting: { padding: 16, gap: 10 },
   skeleton: { padding: 16, paddingTop: 0 },
   skeletonRow: { height: 40 },
   action: { padding: 16, paddingTop: 4, gap: 12 },

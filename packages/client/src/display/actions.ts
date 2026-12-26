@@ -8,6 +8,10 @@ const VIRTUAL_ROLES: readonly Folder["role"][] = ["flagged", "all"];
 export const moveTargets = (folders: readonly Folder[], from: string): Folder[] =>
   folders.filter(({ path, role }) => path !== from && !VIRTUAL_ROLES.includes(role));
 
+/** Z Archiwum, „Wszystkich” i Wersji roboczych nie ma czego archiwizować. */
+export const canArchiveFrom = (role: Folder["role"] | undefined): boolean =>
+  role !== "archive" && role !== "all" && role !== "drafts";
+
 /** Usunięcie z Kosza albo ze skrzynki bez Kosza jest na stałe i wymaga potwierdzenia. */
 export function removesPermanently(folders: readonly Folder[], from: string): boolean {
   const trash = folders.find(({ role }) => role === "trash");
@@ -19,7 +23,7 @@ export const movedLabel = (count: number, folderName: string): string =>
   `Przeniesiono ${count === 1 ? "wiadomość" : `${count} wiadomości`} do folderu „${folderName}”`;
 
 export const removedLabel = (count: number): string =>
-  `Usunięto na stałe ${count === 1 ? "wiadomość" : `${count} wiadomości`}`;
+  `Usunięto ${count === 1 ? "wiadomość" : `${count} wiadomości`} na stałe`;
 
 export const permanentRemovalQuestion = (count: number): string =>
   count === 1

@@ -22,7 +22,7 @@ import { useCallback, useEffect, useMemo } from "react";
 import { client } from "./api";
 import { useAppState } from "./app-state";
 import type { MessageRef } from "./navigation";
-import { findThreadGroup, uniqueMessages, type ThreadPosition } from "./threads";
+import { findThreadGroup, threadsForFolder, uniqueMessages, type ThreadPosition } from "./threads";
 
 /*
  * Poczta w pamięci aplikacji (ADR-0124): nic z tych danych nie trafia do pamięci telefonu, a wylogowanie je usuwa.
@@ -98,6 +98,18 @@ export function useSearch(accountId: string, folder: string, query: string | nul
   const messages = useMemo(() => (result.data ? uniqueMessages(result.data.pages) : null), [result.data]);
   const total = result.data?.pages[0]?.total ?? 0;
   return { ...result, messages, total };
+}
+
+/** Wczytane wiersze listy folderu albo wyników wyszukiwania, ułożone tak jak na ekranie. */
+export function useLoadedThreads(accountId: string, folder: string, query: string | null): () => Thread[] {
+  const queryClient = useQueryClient();
+  const { preferences } = useAppState();
+  const role = useFolder(accountId, folder)?.role ?? null;
+  return () => {
+    const key = query === null ? messagesKey(accountId, folder) : searchKey(accountId, folder, query);
+    const pages = queryClient.getQueryData<Pages>(key)?.pages ?? [];
+    return threadsForFolder(uniqueMessages(pages), preferences.groupThreads, role);
+  };
 }
 
 const messageQuery = (ref: MessageRef) =>
@@ -199,25 +211,48 @@ async function refreshLists(queryClient: QueryClient, accountId: string): Promis
 }
 
 export interface MessageChange {
+  accountId: string;
   folder: string;
   uids: readonly number[];
   action: BatchAction;
 }
 
+export interface MessageChangeResult {
+  /** Nowe miejsce wiadomości; bez numerów, gdy serwer poczty ich nie podał. */
+  moved: { folder: string | null; uids: number[] };
+  permanently: boolean;
+}
+
+const CHANGE_MESSAGES = ["change-messages"];
+
+/** Ile zmian w wiadomościach tej skrzynki jeszcze trwa. */
+const changesInProgress = (queryClient: QueryClient, accountId: string): number =>
+  queryClient.isMutating({
+    mutationKey: CHANGE_MESSAGES,
+    predicate: ({ state }) => (state.variables as MessageChange | undefined)?.accountId === accountId,
+  });
+
 /**
  * Zmiana flag, przeniesienie albo usunięcie wiadomości jednego folderu w partiach po `MAX_BATCH`.
  * Lista i otwarte widoki zmieniają się od razu, a po błędzie wracają do stanu z serwera.
  */
-export function useChangeMessages(accountId: string) {
+export function useChangeMessages() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ folder, uids, action }: MessageChange): Promise<void> => {
+    mutationKey: CHANGE_MESSAGES,
+    mutationFn: async ({ accountId, folder, uids, action }: MessageChange): Promise<MessageChangeResult> => {
+      const result: MessageChangeResult = { moved: { folder: null, uids: [] }, permanently: false };
       for (let start = 0; start < uids.length; start += MAX_BATCH) {
         const part = uids.slice(start, start + MAX_BATCH);
-        await client.mail.change(accountId, { folder, uids: part, action });
+        const { moved, permanently } = await client.mail.change(accountId, { folder, uids: part, action });
+        result.permanently = permanently;
+        if (!moved) continue;
+        result.moved.folder = moved.folder;
+        result.moved.uids.push(...moved.uids);
       }
+      return result;
     },
-    onMutate: async ({ folder, uids, action }) => {
+    onMutate: async ({ accountId, folder, uids, action }) => {
       const listKey = messagesKey(accountId, folder);
       await queryClient.cancelQueries({ queryKey: listKey });
       const beforeLists = queryClient.getQueriesData<Pages>({ queryKey: listKey });
@@ -247,7 +282,7 @@ export function useChangeMessages(accountId: string) {
       }
       return { beforeLists, beforeMessages, beforeThreads };
     },
-    onError: (_, { folder, uids, action }, context) => {
+    onError: (_, { accountId, folder, uids, action }, context) => {
       for (const [key, data] of context?.beforeLists ?? []) queryClient.setQueryData(key, data);
       for (const [key, data] of context?.beforeMessages ?? []) queryClient.setQueryData(key, data);
       for (const [key, data] of context?.beforeThreads ?? []) queryClient.setQueryData(key, data);
@@ -258,7 +293,9 @@ export function useChangeMessages(accountId: string) {
         }
       }
     },
-    onSettled: (_, error, { action }) => {
+    onSettled: (_, error, { accountId, action }) => {
+      // Odświeżenie w trakcie następnego działania na chwilę cofnęłoby jego skutek na liście
+      if (changesInProgress(queryClient, accountId) > 1) return;
       // Po udanej zmianie flag pamięć list i rozmowy jest już aktualna; odświeżamy tylko liczniki folderów
       if (action.type === "flags" && !error) {
         void queryClient.invalidateQueries({ queryKey: foldersKey(accountId) });

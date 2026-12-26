@@ -16,7 +16,9 @@ import { useRef, useState, type ComponentRef } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, View, type TextInput } from "react-native";
 import type { RootStackParams } from "../navigation";
 import { MessageList } from "../parts/MessageList";
+import { SelectionBar, SelectionHeader } from "../parts/SelectionControls";
 import { useFolder, useSearch } from "../queries";
+import { useSelection } from "../use-selection";
 
 /** Wyszukiwanie wiadomości w otwartym folderze; wyniki żyją tylko w pamięci (ADR-0124). */
 export function Search({ route, navigation }: NativeStackScreenProps<RootStackParams, "Search">) {
@@ -29,6 +31,7 @@ export function Search({ route, navigation }: NativeStackScreenProps<RootStackPa
   const [input, setInput] = useState("");
   const [submitted, setSubmitted] = useState<string | null>(null);
   const search = useSearch(accountId, path, submitted);
+  const selection = useSelection(`${accountId}:${path}:${submitted}`);
 
   const submit = () => {
     const normalized = normalizeSearch(input);
@@ -40,7 +43,11 @@ export function Search({ route, navigation }: NativeStackScreenProps<RootStackPa
   return (
     <Screen>
       <View style={[styles.fill, { padding: gap, gap }]}>
-        <ScreenHeader title="Szukaj" subtitle={folderName} onBack={() => navigation.goBack()} />
+        {selection.active ? (
+          <SelectionHeader accountId={accountId} folder={path} selection={selection} query={submitted} />
+        ) : (
+          <ScreenHeader title="Szukaj" subtitle={folderName} onBack={() => navigation.goBack()} />
+        )}
         <Card fill>
           <View style={styles.field}>
             <TextField
@@ -105,6 +112,7 @@ export function Search({ route, navigation }: NativeStackScreenProps<RootStackPa
               emptyIcon={SearchX}
               emptyTitle={SEARCH_EMPTY_TITLE}
               emptyDescription={SEARCH_EMPTY_DESCRIPTION}
+              selection={selection}
               keyboardShouldPersistTaps="handled"
               header={
                 search.messages !== null && !search.isError && search.messages.length > 0 ? (
@@ -116,6 +124,7 @@ export function Search({ route, navigation }: NativeStackScreenProps<RootStackPa
             />
           )}
         </Card>
+        {selection.active ? <SelectionBar accountId={accountId} folder={path} selection={selection} /> : null}
       </View>
     </Screen>
   );

@@ -1,7 +1,14 @@
 import { ApiError } from "@aven/client";
 import { resolveAccessDenialMessage } from "@aven/client/display";
-import { LoadingCard, NoticeCard, Screen, useMobileTheme, type MobileAppearance } from "@monorise-team/mobile/ui";
-import { DarkTheme, DefaultTheme, NavigationContainer } from "@react-navigation/native";
+import {
+  LoadingCard,
+  NoticeCard,
+  Screen,
+  ToastProvider,
+  useMobileTheme,
+  type MobileAppearance,
+} from "@monorise-team/mobile/ui";
+import { DarkTheme, DefaultTheme, NavigationContainer, useNavigationContainerRef } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import {
   focusManager,
@@ -17,6 +24,7 @@ import { client, coreClient, describeError, isUpdateRequired, personLine } from 
 import { AppStateContext, type AppState } from "./app-state";
 import { clearFiles } from "./files";
 import type { RootStackParams } from "./navigation";
+import { OutboxProvider } from "./outbox";
 import type { MailPreferences } from "./preferences";
 import { AddAccount } from "./screens/AddAccount";
 import { Compose } from "./screens/Compose";
@@ -78,7 +86,9 @@ export function SignedIn({ onUpdateRequired, ...props }: SignedInProps) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <Mail {...props} />
+      <ToastProvider>
+        <Mail {...props} />
+      </ToastProvider>
     </QueryClientProvider>
   );
 }
@@ -92,6 +102,7 @@ function Mail({
   onSignOut,
 }: Omit<SignedInProps, "onUpdateRequired">) {
   const { colors, mode } = useMobileTheme();
+  const navigation = useNavigationContainerRef<RootStackParams>();
   const { data: me = null } = useQuery({ queryKey: ["me"], queryFn: () => coreClient.getMe() });
   const access = useQuery({ queryKey: ["capabilities"], queryFn: () => client.session.capabilities() });
   const [selection, setSelection] = useState<{ accountId: string | null; folder: string }>({
@@ -142,22 +153,24 @@ function Mail({
   if (state) {
     return (
       <AppStateContext value={state}>
-        <NavigationContainer theme={navigationTheme}>
-          <Stack.Navigator screenOptions={{ headerShown: false }}>
-            <Stack.Screen name="Tabs" component={Tabs} />
-            <Stack.Screen name="Message" component={MessageView} />
-            <Stack.Screen name="Search" component={Search} />
-            <Stack.Group
-              screenOptions={{
-                presentation: "fullScreenModal",
-                animation: Platform.OS === "android" ? "slide_from_bottom" : "default",
-              }}
-            >
-              <Stack.Screen name="Compose" component={Compose} />
-              <Stack.Screen name="AddAccount" component={AddAccount} />
-            </Stack.Group>
-          </Stack.Navigator>
-        </NavigationContainer>
+        <OutboxProvider navigation={navigation}>
+          <NavigationContainer ref={navigation} theme={navigationTheme}>
+            <Stack.Navigator screenOptions={{ headerShown: false }}>
+              <Stack.Screen name="Tabs" component={Tabs} />
+              <Stack.Screen name="Message" component={MessageView} />
+              <Stack.Screen name="Search" component={Search} />
+              <Stack.Group
+                screenOptions={{
+                  presentation: "fullScreenModal",
+                  animation: Platform.OS === "android" ? "slide_from_bottom" : "default",
+                }}
+              >
+                <Stack.Screen name="Compose" component={Compose} />
+                <Stack.Screen name="AddAccount" component={AddAccount} />
+              </Stack.Group>
+            </Stack.Navigator>
+          </NavigationContainer>
+        </OutboxProvider>
       </AppStateContext>
     );
   }

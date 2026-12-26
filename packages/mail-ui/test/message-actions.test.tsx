@@ -200,7 +200,7 @@ describe("działania na wielu wiadomościach", () => {
     const question = await screen.findByRole("dialog");
     expect(change).not.toHaveBeenCalled();
     fireEvent.click(within(question).getByRole("button", { name: "Usuń na stałe" }));
-    expect(await screen.findByText("Usunięto na stałe wiadomość")).toBeInTheDocument();
+    expect(await screen.findByText("Usunięto wiadomość na stałe")).toBeInTheDocument();
     expect(lastRequest()).toEqual({ folder: "Trash", uids: [50], action: { type: "delete" } });
     expect(await screen.findByText("Wybierz wiadomość")).toBeInTheDocument();
   });

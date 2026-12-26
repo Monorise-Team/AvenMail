@@ -12,9 +12,11 @@ import { useAppState } from "../app-state";
 import type { RootNavigation } from "../navigation";
 import { ListSkeleton } from "../parts/ListStatus";
 import { MessageList } from "../parts/MessageList";
+import { SelectionHeader, type SelectionProps } from "../parts/SelectionControls";
 import { useAccount, useAccounts, useFolder, useMessages } from "../queries";
+import type { ListSelection } from "../use-selection";
 
-function FolderMessageList({ accountId, folder }: { accountId: string; folder: string }) {
+function FolderMessageList({ accountId, folder, selection }: SelectionProps) {
   const { messages, error, isError, hasNextPage, isFetchingNextPage, fetchNextPage, refresh } = useMessages(
     accountId,
     folder,
@@ -33,6 +35,7 @@ function FolderMessageList({ accountId, folder }: { accountId: string; folder: s
       emptyIcon={InboxIcon}
       emptyTitle="Pusto"
       emptyDescription="W tym folderze nie ma wiadomości."
+      selection={selection}
     />
   );
 }
@@ -58,7 +61,7 @@ function NoAccounts() {
   );
 }
 
-function MessagesContent({ account }: { account: MailAccount | undefined }) {
+function MessagesContent({ account, selection }: { account: MailAccount | undefined; selection: ListSelection }) {
   const { capabilities, folder } = useAppState();
   const accounts = useAccounts();
   if (accounts.isPending) return <ListSkeleton label="Wczytywanie skrzynek" />;
@@ -83,40 +86,46 @@ function MessagesContent({ account }: { account: MailAccount | undefined }) {
     );
   }
   // Inny folder to inna lista, z własnym miejscem przewinięcia
-  return <FolderMessageList key={`${account.id}:${folder}`} accountId={account.id} folder={folder} />;
+  return (
+    <FolderMessageList key={`${account.id}:${folder}`} accountId={account.id} folder={folder} selection={selection} />
+  );
 }
 
 /** Wiadomości wybranego folderu, od najnowszych. */
-export function Messages() {
+export function Messages({ selection }: { selection: ListSelection }) {
   const { capabilities, folder: path } = useAppState();
   const navigation = useNavigation<RootNavigation>();
   const account = useAccount();
   const folder = useFolder(account?.id, path);
   return (
     <>
-      <ScreenHeader
-        title={folder ? folderLabel(folder) : path === "INBOX" ? "Odebrane" : path}
-        subtitle={account?.email}
-        leading={<ProductIcon product="avenmail" size={28} />}
-      >
-        {account && canReadMail(capabilities) ? (
-          <IconButton
-            icon={SearchIcon}
-            label="Szukaj"
-            onPress={() => navigation.navigate("Search", { accountId: account.id, folder: path })}
-          />
-        ) : null}
-        {account && canSendMail(capabilities) ? (
-          <Button
-            size="sm"
-            icon={PenSquare}
-            label="Napisz"
-            onPress={() => navigation.navigate("Compose", { accountId: account.id, draft: newDraft(account) })}
-          />
-        ) : null}
-      </ScreenHeader>
+      {account && selection.active ? (
+        <SelectionHeader accountId={account.id} folder={path} selection={selection} />
+      ) : (
+        <ScreenHeader
+          title={folder ? folderLabel(folder) : path === "INBOX" ? "Odebrane" : path}
+          subtitle={account?.email}
+          leading={<ProductIcon product="avenmail" size={28} />}
+        >
+          {account && canReadMail(capabilities) ? (
+            <IconButton
+              icon={SearchIcon}
+              label="Szukaj"
+              onPress={() => navigation.navigate("Search", { accountId: account.id, folder: path })}
+            />
+          ) : null}
+          {account && canSendMail(capabilities) ? (
+            <Button
+              size="sm"
+              icon={PenSquare}
+              label="Napisz"
+              onPress={() => navigation.navigate("Compose", { accountId: account.id, draft: newDraft(account) })}
+            />
+          ) : null}
+        </ScreenHeader>
+      )}
       <Card fill>
-        <MessagesContent account={account} />
+        <MessagesContent account={account} selection={selection} />
       </Card>
     </>
   );

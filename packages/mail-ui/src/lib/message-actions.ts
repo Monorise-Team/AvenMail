@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  canArchiveFrom,
   changePages,
   errorMessage,
   folderLabel,
@@ -203,8 +204,7 @@ export function useMessageActions(
     move: (uids, to) => {
       if (to !== folder) take(uids, { type: "move", to });
     },
-    archive:
-      role === "archive" || role === "all" || role === "drafts" ? undefined : (uids) => take(uids, { type: "archive" }),
+    archive: canArchiveFrom(role) ? (uids) => take(uids, { type: "archive" }) : undefined,
     archiveAfterSend: async (target, subject) => {
       if (!target.uids.length) {
         toast({ tone: "success", title: "Wysłano", description: subject || undefined });

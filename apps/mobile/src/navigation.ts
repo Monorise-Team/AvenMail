@@ -8,12 +8,23 @@ export interface MessageRef {
   uid: number;
 }
 
+export interface ComposeParams {
+  accountId: string;
+  draft: Draft;
+  /** Wiadomość wróciła po „Wyślij”, a jej treści nie ma w wersjach roboczych. */
+  unsaved?: boolean;
+  /** Wróciła, bo ktoś cofnął wysłanie. */
+  undone?: boolean;
+  /** Powód, dla którego nie wyszła. */
+  problem?: string;
+}
+
 /** Ekrany na stosie: zakładki, a nad nimi otwarta wiadomość, pisanie i dodawanie skrzynki. */
 export type RootStackParams = {
   Tabs: undefined;
   Message: MessageRef;
   Search: { accountId: string; folder: string };
-  Compose: { accountId: string; draft: Draft };
+  Compose: ComposeParams;
   AddAccount: undefined;
 };
 

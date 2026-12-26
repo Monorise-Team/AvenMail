@@ -21,4 +21,5 @@ export * from "./message-page.js";
 export * from "./quotes.js";
 export * from "./rich.js";
 export * from "./search.js";
+export * from "./sending.js";
 export * from "./threads.js";
