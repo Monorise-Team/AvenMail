@@ -135,7 +135,7 @@ describe("klient API", () => {
     const client = createClient({ fetch: fakeFetch(200, { data: contacts, meta: {}, error: null }, seen) });
     expect(await client.mail.contacts("acc_1")).toEqual(contacts);
     expect(seen.url).toBe("/api/v1/accounts/acc_1/contacts");
-    expect(seen.init?.method).toBeUndefined();
+    expect(seen.init?.method).toBe("GET");
   });
 
   it("pobiera plik z wiadomości, a błąd zamienia na ApiError", async () => {

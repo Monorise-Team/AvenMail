@@ -92,7 +92,7 @@ describe("wysyłanie z możliwością cofnięcia", () => {
     await settle();
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByLabelText("Temat")).toHaveValue("Oferta");
-    expect(within(dialog).getByLabelText("Do")).toHaveValue("jan@acme.test");
+    expect(within(dialog).getByRole("button", { name: "Usuń adres jan@acme.test" })).toBeInTheDocument();
     await settle(30_000);
     expect(send).not.toHaveBeenCalled();
   });

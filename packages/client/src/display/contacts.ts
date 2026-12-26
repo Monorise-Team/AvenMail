@@ -1,7 +1,7 @@
 import type { Address, Contact } from "@aven/contracts";
 import { formatAddresses, parseAddresses } from "./format.js";
 
-/** Gotowy element pola adresowego: poprawny adres albo błędny tekst do poprawienia. */
+/** Element pola adresowego: poprawny adres albo błędny tekst do poprawienia. */
 export type AddressChip = { kind: "valid"; address: Address } | { kind: "invalid"; raw: string };
 
 const WORD_BOUNDARY = /[\s,.;:()\-_/"]/;
@@ -63,93 +63,107 @@ export function matchContacts(
   return matches;
 }
 
-/** Czy tekst kończy się wewnątrz niedomkniętego cudzysłowu (np. `"Nowak, `). */
-export function hasOpenQuote(text: string): boolean {
-  let open = false;
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] === '"') open = !open;
-  }
-  return open;
-}
-
-/** Dzieli tekst pola na zakończone separatorami fragmenty i aktywnie wpisywany koniec. */
-export function splitRawAddressTokens(text: string): { parts: string[]; trailing: string } {
+/** Dzieli tekst na fragmenty zakończone przecinkiem, średnikiem albo końcem wiersza i wpisywany koniec. */
+function splitText(text: string): { parts: string[]; rest: string } {
   const parts: string[] = [];
-  let current = "";
-  let inQuotes = false;
-
+  let quoted = false;
+  let start = 0;
   for (let i = 0; i < text.length; i++) {
-    const ch = text[i]!;
-    if (ch === '"') {
-      inQuotes = !inQuotes;
-      current += ch;
-      continue;
+    if (text[i] === '"') quoted = !quoted;
+    // Przecinek w cudzysłowie należy do nazwy, np. „"Nowak, Anna" <anna@acme.com>”
+    else if (!quoted && /[,;\r\n]/.test(text[i]!)) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
     }
-    if (!inQuotes && (ch === "," || ch === ";" || ch === "\n" || ch === "\r")) {
-      const trimmed = current.trim();
-      if (trimmed) parts.push(trimmed);
-      current = "";
-      continue;
-    }
-    current += ch;
   }
-
-  return { parts, trailing: current };
+  return { parts, rest: text.slice(start) };
 }
 
-export function classifyAddressToken(raw: string): AddressChip | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  const parsed = parseAddresses(trimmed);
-  if (parsed.addresses.length === 1 && parsed.invalid.length === 0) {
-    return { kind: "valid", address: parsed.addresses[0]! };
-  }
-  return { kind: "invalid", raw: trimmed };
+function toChips(parts: readonly string[]): AddressChip[] {
+  return parts.flatMap((part): AddressChip[] => {
+    const raw = part.trim();
+    if (!raw) return [];
+    const { addresses, invalid } = parseAddresses(raw);
+    return addresses.length === 1 && !invalid.length
+      ? [{ kind: "valid", address: addresses[0]! }]
+      : [{ kind: "invalid", raw }];
+  });
 }
 
-/** Zamienia cały tekst pola (np. z wersji roboczej albo ze schowka) na listę gotowych elementów. */
-export function parseAddressTokens(text: string): AddressChip[] {
-  const { parts, trailing } = splitRawAddressTokens(text);
-  const chips: AddressChip[] = [];
-  for (const part of [...parts, trailing]) {
-    const chip = classifyAddressToken(part);
-    if (chip) chips.push(chip);
-  }
-  return chips;
+/** Pole adresowe w trakcie pisania: gotowe adresy i wpisywany fragment. */
+export interface AddressEntry {
+  chips: readonly AddressChip[];
+  typing: string;
 }
 
-/** Dzieli tekst pola na gotowe elementy (po separatorach) i aktualnie wpisywany fragment. */
-export function splitAddressInput(text: string): { finished: AddressChip[]; typing: string } {
-  const { parts, trailing } = splitRawAddressTokens(text);
-  const finished: AddressChip[] = [];
-  for (const part of parts) {
-    const chip = classifyAddressToken(part);
-    if (chip) finished.push(chip);
-  }
-  return { finished, typing: trailing.trimStart() };
+const chipKey = (chip: AddressChip): string => (chip.kind === "valid" ? chip.address.address.toLowerCase() : chip.raw);
+
+/** Dokłada adresy; ta sama osoba nie trafia do pola drugi raz. */
+function withChips(chips: readonly AddressChip[], added: readonly AddressChip[]): AddressChip[] {
+  const byKey = new Map(chips.map((chip) => [chipKey(chip), chip]));
+  for (const chip of added) if (!byKey.has(chipKey(chip))) byKey.set(chipKey(chip), chip);
+  return [...byKey.values()];
 }
 
-export function formatAddressChip(chip: AddressChip): string {
-  return chip.kind === "valid" ? formatAddresses([chip.address]) : chip.raw;
+const chipText = (chip: AddressChip): string => (chip.kind === "valid" ? formatAddresses([chip.address]) : chip.raw);
+
+/** Pole z gotowego tekstu, np. z odpowiedzi albo wersji roboczej. */
+export function addressEntry(text: string): AddressEntry {
+  const { parts, rest } = splitText(text);
+  return { chips: withChips([], toChips([...parts, rest])), typing: "" };
 }
 
-export function joinAddressField(chips: readonly AddressChip[], typing = ""): string {
-  const items = chips.map(formatAddressChip);
-  const trimmedTyping = typing.trim();
-  if (trimmedTyping) items.push(trimmedTyping);
-  return items.join(", ");
+/** Tekst pola dla wersji roboczej i wysyłki, razem z niedokończonym adresem. */
+export const addressText = ({ chips, typing }: AddressEntry): string =>
+  [...chips.map(chipText), typing.trim()].filter(Boolean).join(", ");
+
+/** Nowy tekst w polu; przecinek i średnik kończą adres. */
+export function typeAddress(entry: AddressEntry, text: string): AddressEntry {
+  const { parts, rest } = splitText(text);
+  return { chips: withChips(entry.chips, toChips(parts)), typing: rest.trimStart() };
 }
 
-export function chipAddresses(chips: readonly AddressChip[]): string[] {
-  const result: string[] = [];
-  for (const chip of chips) {
-    if (chip.kind === "valid") result.push(chip.address.address.toLowerCase());
-  }
-  return result;
+/** Kończy wpisywany adres, np. po wyjściu z pola; `pasted` to dopisany za nim tekst ze schowka. */
+export function finishAddress(entry: AddressEntry, pasted = ""): AddressEntry {
+  const { parts, rest } = splitText(entry.typing + pasted);
+  return { chips: withChips(entry.chips, toChips([...parts, rest])), typing: "" };
 }
 
-/** Wstawia wybrany kontakt na miejsce wpisywanego fragmentu i zostawia separator dla kolejnego adresu. */
-export function applyContactToText(value: string, contact: Contact): string {
-  const { parts } = splitRawAddressTokens(value);
-  return `${[...parts, formatAddresses([contact])].join(", ")}, `;
+/** Czy wklejany tekst to kilka adresów, które trzeba rozdzielić. */
+export const isAddressList = (text: string): boolean => splitText(text.trim()).parts.length > 0;
+
+/** Wstawia podpowiedź na miejsce wpisywanego fragmentu. */
+export const pickContact = (entry: AddressEntry, address: Contact): AddressEntry => ({
+  chips: withChips(entry.chips, [{ kind: "valid", address }]),
+  typing: "",
+});
+
+export const removeAddress = (entry: AddressEntry, index: number): AddressEntry => ({
+  ...entry,
+  chips: entry.chips.filter((_, position) => position !== index),
+});
+
+/** Zwraca adres do pola jako tekst do poprawienia. */
+export function editAddress(entry: AddressEntry, index: number): AddressEntry {
+  const chip = entry.chips[index];
+  if (!chip) return entry;
+  return { chips: finishAddress(removeAddress(entry, index)).chips, typing: chipText(chip) };
 }
+
+/** Podpowiedzi do wpisywanego fragmentu, bez osób, które już są w polu. */
+export const addressSuggestions = (entry: AddressEntry, contacts: readonly Contact[]): Contact[] =>
+  matchContacts(contacts, entry.typing, entry.chips.map(chipKey));
+
+/**
+ * Numer podpowiedzi, którą wybierze Enter. Cały poprawny adres zostaje taki, jak wpisany („jan@acme.co” to nie
+ * „jan@acme.com”), chyba że podpowiedź jest tym samym adresem.
+ */
+export function defaultSuggestion(entry: AddressEntry, suggestions: readonly Contact[]): number {
+  const [typed] = toChips([entry.typing]);
+  if (typed?.kind !== "valid") return suggestions.length ? 0 : -1;
+  return suggestions.findIndex((contact) => contact.address.toLowerCase() === chipKey(typed));
+}
+
+/** Nazwa na elemencie pola: osoba, a gdy jej nie znamy, adres. */
+export const chipLabel = (chip: AddressChip): string =>
+  chip.kind === "valid" ? (chip.address.name ?? chip.address.address) : chip.raw;

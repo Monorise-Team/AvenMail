@@ -1,14 +1,19 @@
 import type { Contact } from "@aven/contracts";
 import { describe, expect, it } from "vitest";
 import {
-  applyContactToText,
-  chipAddresses,
+  addressEntry,
+  addressSuggestions,
+  addressText,
+  chipLabel,
+  defaultSuggestion,
+  editAddress,
+  finishAddress,
   foldText,
-  hasOpenQuote,
-  joinAddressField,
+  isAddressList,
   matchContacts,
-  parseAddressTokens,
-  splitAddressInput,
+  pickContact,
+  removeAddress,
+  typeAddress,
 } from "../src/display/index.js";
 
 const contacts: Contact[] = [
@@ -50,36 +55,45 @@ describe("matchContacts", () => {
   });
 });
 
-describe("pomocniki pola adresowego", () => {
-  it("dzieli tekst na gotowe adresy i wpisywany koniec z obsługą cudzysłowów", () => {
-    expect(hasOpenQuote('"Nowak, Anna')).toBe(true);
-    expect(hasOpenQuote('"Nowak, Anna" <anna@acme.test>')).toBe(false);
+const chip = (name: string | null, address: string) => ({ kind: "valid", address: { name, address } });
 
-    expect(splitAddressInput('"Nowak, Anna" <anna@acme.test>, marek@nowak.test; ew')).toEqual({
-      finished: [
-        { kind: "valid", address: { name: "Nowak, Anna", address: "anna@acme.test" } },
-        { kind: "valid", address: { name: null, address: "marek@nowak.test" } },
-      ],
+describe("pole adresowe", () => {
+  it("dzieli wpisywany tekst na adresy, a przecinek w cudzysłowie zostawia w nazwie", () => {
+    let entry = typeAddress(addressEntry(""), '"Nowak, An');
+    expect(entry).toEqual({ chips: [], typing: '"Nowak, An' });
+    entry = typeAddress(entry, '"Nowak, Anna" <anna@acme.test>, marek@nowak.test; ew');
+    expect(entry).toEqual({
+      chips: [chip("Nowak, Anna", "anna@acme.test"), chip(null, "marek@nowak.test")],
       typing: "ew",
     });
-
-    expect(splitAddressInput('"Nowak, An')).toEqual({ finished: [], typing: '"Nowak, An' });
+    expect(addressText(entry)).toBe('"Nowak, Anna" <anna@acme.test>, marek@nowak.test, ew');
   });
 
-  it("rozpoznaje błędne fragmenty, łączy pole z powrotem i wstawia kontakt z separatorem", () => {
-    const chips = parseAddressTokens('"Nowak, Anna" <anna@acme.test>\nniepoprawny; ewa@biuro.test');
-    expect(chips).toEqual([
-      { kind: "valid", address: { name: "Nowak, Anna", address: "anna@acme.test" } },
+  it("rozdziela wklejoną listę, oznacza błędny adres i pomija powtórzony", () => {
+    const list = "Ewa <ewa@biuro.test>\r\nniepoprawny\nEWA@biuro.test\njan@example.test";
+    expect(isAddressList(list)).toBe(true);
+    expect(isAddressList("jan@example.test\n")).toBe(false);
+    const entry = finishAddress(addressEntry("Ewa <ewa@biuro.test>"), list);
+    expect(entry.chips).toEqual([
+      chip("Ewa", "ewa@biuro.test"),
       { kind: "invalid", raw: "niepoprawny" },
-      { kind: "valid", address: { name: null, address: "ewa@biuro.test" } },
+      chip(null, "jan@example.test"),
     ]);
-    expect(chipAddresses(chips)).toEqual(["anna@acme.test", "ewa@biuro.test"]);
-    expect(joinAddressField(chips, "jan")).toBe('"Nowak, Anna" <anna@acme.test>, niepoprawny, ewa@biuro.test, jan');
-    expect(applyContactToText("anna@acme.test, ew", { name: "Ewa Księgowa", address: "ewa@biuro.test" })).toBe(
-      "anna@acme.test, Ewa Księgowa <ewa@biuro.test>, ",
-    );
-    expect(applyContactToText("ew", { name: "Nowak, Anna", address: "anna@acme.test" })).toBe(
-      '"Nowak, Anna" <anna@acme.test>, ',
-    );
+    const editing = editAddress({ ...entry, typing: "marek@nowak.test" }, 1);
+    expect(editing.typing).toBe("niepoprawny");
+    expect(editing.chips.map(chipLabel)).toEqual(["Ewa", "jan@example.test", "marek@nowak.test"]);
+    expect(addressText(removeAddress(editing, 0))).toBe("jan@example.test, marek@nowak.test, niepoprawny");
+  });
+
+  it("podpowiada osoby spoza pola, a wpisanego w całości adresu nie zamienia na podobny", () => {
+    const entry = typeAddress(addressEntry("ewa@biuro.test"), "biur");
+    const suggestions = addressSuggestions(entry, contacts);
+    expect(suggestions.map((contact) => contact.address)).toEqual(["piotr@klient.test", "marta@biuro.test"]);
+    expect(defaultSuggestion(entry, suggestions)).toBe(0);
+    expect(addressText(pickContact(entry, suggestions[0]!))).toBe("ewa@biuro.test, Piotr Biuro <piotr@klient.test>");
+
+    const similar: Contact[] = [{ name: "Jan", address: "jan@acme.com" }];
+    expect(defaultSuggestion({ chips: [], typing: "jan@acme.co" }, similar)).toBe(-1);
+    expect(defaultSuggestion({ chips: [], typing: "JAN@acme.com" }, similar)).toBe(0);
   });
 });

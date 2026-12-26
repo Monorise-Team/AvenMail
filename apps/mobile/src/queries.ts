@@ -28,6 +28,7 @@ const messagesKey = (accountId: string | undefined, folder?: string) =>
   folder === undefined ? (["messages", accountId] as const) : (["messages", accountId, folder] as const);
 const searchKey = (accountId: string, folder: string, query: string) =>
   ["messages", accountId, folder, "search", query] as const;
+const contactsKey = (accountId: string) => ["contacts", accountId] as const;
 const messageKey = ({ accountId, folder, uid }: MessageRef) => ["message", accountId, folder, uid] as const;
 
 export const useAccounts = () => useQuery({ queryKey: ["accounts"], queryFn: () => client.accounts.list() });
@@ -97,6 +98,21 @@ export const useMessage = (ref: MessageRef) =>
     queryFn: () => client.mail.message(ref.accountId, ref.folder, ref.uid),
     staleTime: MESSAGE_STALE_TIME,
   });
+
+/** Osoby do podpowiedzi w polach „Do”, „DW” i „UDW”; bez nich adresy wpisuje się jak zwykle. */
+export const useContacts = (accountId: string) =>
+  useQuery({
+    queryKey: contactsKey(accountId),
+    queryFn: () => client.mail.contacts(accountId),
+    staleTime: 10 * 60_000,
+    retry: false,
+  });
+
+/** Po wysłaniu nowa osoba ma się podpowiadać już w następnej wiadomości. */
+export function useRefreshContacts() {
+  const queryClient = useQueryClient();
+  return (accountId: string) => queryClient.invalidateQueries({ queryKey: contactsKey(accountId) });
+}
 
 async function refreshLists(queryClient: QueryClient, accountId: string): Promise<void> {
   await Promise.all([
