@@ -1,5 +1,12 @@
-import type { SendRequest } from "@aven/contracts";
-import { attachmentsProblem, draftToSend, type Draft } from "@aven/client/display";
+import type { DraftRequest, SendRequest } from "@aven/contracts";
+import {
+  attachmentsProblem,
+  draftToSave,
+  draftToSend,
+  isEmptyDraft,
+  sameDraft,
+  type Draft,
+} from "@aven/client/display";
 import {
   Button,
   Card,
@@ -45,13 +52,6 @@ const ADDRESS_INPUT: TextInputProps = {
   autoComplete: "off",
 };
 
-const isChanged = (value: Draft, draft: Draft): boolean =>
-  value.to !== draft.to ||
-  value.cc !== draft.cc ||
-  value.subject !== draft.subject ||
-  value.text !== draft.text ||
-  value.attachments !== draft.attachments;
-
 const SOURCES = [
   { icon: File, label: "Pliki", pick: pickFiles },
   { icon: Image, label: "Zdjęcia", pick: pickPhotos },
@@ -68,12 +68,19 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
   const placedCursor = useRef(false);
   const [value, setValue] = useState(draft);
   const [copyShown, setCopyShown] = useState(draft.cc !== "");
+  const [blindCopyShown, setBlindCopyShown] = useState(draft.bcc !== "");
   const [problem, setProblem] = useState<string | null>(null);
   const send = useMutation({
     mutationFn: ({ input, files }: { input: SendRequest; files: Blob[] }) => client.mail.send(accountId, input, files),
     onSuccess: () => void refreshLists(accountId),
   });
-  const { isPending: sending, isSuccess: sent } = send;
+  const saveDraft = useMutation({
+    mutationFn: ({ input, files }: { input: DraftRequest; files: Blob[] }) =>
+      client.mail.saveDraft(accountId, input, files),
+    onSuccess: () => void refreshLists(accountId),
+  });
+  const busy = send.isPending || saveDraft.isPending;
+  const finished = send.isSuccess || saveDraft.isSuccess;
 
   const change = (next: Partial<Draft>) => setValue((current) => ({ ...current, ...next }));
 
@@ -108,19 +115,34 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
     send.mutate(ready);
   };
 
-  // Szkiców nie zapisujemy, więc wyjście w połowie pisania wymaga potwierdzenia
-  usePreventRemove(!sent && (sending || isChanged(value, draft)), ({ data }) => {
-    if (sending) return;
-    Alert.alert("Odrzucić wiadomość?", "Napisany tekst i dodane pliki znikną.", [
-      { text: "Pisz dalej", style: "cancel" },
+  // Szkic zostaje tylko w pamięci i na serwerze poczty, więc przy wyjściu pytamy o zapis
+  const hasUnsavedChanges = !sameDraft(value, draft) && (Boolean(draft.saved) || !isEmptyDraft(value));
+  usePreventRemove(!finished && (busy || hasUnsavedChanges), ({ data }) => {
+    if (busy) return;
+    Alert.alert("Zapisać wersję roboczą?", "Możesz zapisać tę wiadomość i wrócić do niej później.", [
+      {
+        text: "Zapisz wersję roboczą",
+        onPress: () => {
+          const ready = draftToSave(value);
+          if ("problem" in ready) {
+            setProblem(ready.problem);
+            return;
+          }
+          setProblem(null);
+          saveDraft.mutate(ready);
+        },
+      },
       { text: "Odrzuć", style: "destructive", onPress: () => navigation.dispatch(data.action) },
+      { text: "Pisz dalej", style: "cancel" },
     ]);
   });
   useEffect(() => {
-    if (sent) navigation.goBack();
-  }, [sent, navigation]);
+    if (finished) navigation.goBack();
+  }, [finished, navigation]);
 
-  const error = problem ?? attachmentsProblem(value.attachments) ?? (send.error ? describeError(send.error) : null);
+  const mutationError = send.error ?? saveDraft.error;
+  const error =
+    problem ?? attachmentsProblem(value.attachments) ?? (mutationError ? describeError(mutationError) : null);
   const from = account ? (account.displayName ? `${account.displayName} <${account.email}>` : account.email) : null;
   return (
     <Screen>
@@ -135,14 +157,20 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
             <IconButton
               icon={Paperclip}
               label="Dodaj załącznik"
-              disabled={sending}
+              disabled={busy}
               onPress={() => {
                 Keyboard.dismiss();
                 setChoosing(true);
               }}
             />
             <View style={styles.send}>
-              <Button size="sm" icon={Send} label={sending ? "Wysyłanie…" : "Wyślij"} busy={sending} onPress={submit} />
+              <Button
+                size="sm"
+                icon={Send}
+                label={send.isPending ? "Wysyłanie…" : "Wyślij"}
+                busy={busy}
+                onPress={submit}
+              />
             </View>
           </ScreenHeader>
           <Card fill>
@@ -153,7 +181,7 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
                 label="Do"
                 placeholder="anna@acme.com"
                 autoFocus={!draft.to}
-                disabled={sending}
+                disabled={busy}
                 value={value.to}
                 onChangeText={(to) => change({ to })}
               >
@@ -166,14 +194,28 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
                   {...ADDRESS_INPUT}
                   label="DW"
                   autoFocus={draft.cc === ""}
-                  disabled={sending}
+                  disabled={busy}
                   value={value.cc}
                   onChangeText={(cc) => change({ cc })}
+                >
+                  {blindCopyShown ? null : (
+                    <Button size="sm" variant="secondary" label="UDW" onPress={() => setBlindCopyShown(true)} />
+                  )}
+                </HeaderField>
+              ) : null}
+              {blindCopyShown ? (
+                <HeaderField
+                  {...ADDRESS_INPUT}
+                  label="UDW"
+                  autoFocus={draft.bcc === ""}
+                  disabled={busy}
+                  value={value.bcc}
+                  onChangeText={(bcc) => change({ bcc })}
                 />
               ) : null}
               <HeaderField
                 label="Temat"
-                disabled={sending}
+                disabled={busy}
                 value={value.subject}
                 onChangeText={(subject) => change({ subject })}
               />
@@ -184,7 +226,7 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
                       key={`${index}-${attachment.name}`}
                       name={attachment.name}
                       size={attachment.size}
-                      disabled={sending}
+                      disabled={busy}
                       onRemove={() => {
                         setProblem(null);
                         change({ attachments: value.attachments.filter((item) => item !== attachment) });
@@ -199,7 +241,7 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
                 placeholder="Treść wiadomości"
                 multiline
                 autoFocus={Boolean(draft.to)}
-                disabled={sending}
+                disabled={busy}
                 value={value.text}
                 onChangeText={(text) => change({ text })}
                 onFocus={() => {

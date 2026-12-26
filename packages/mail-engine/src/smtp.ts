@@ -1,6 +1,6 @@
 import type { Address, SendRequest } from "@aven/contracts";
 import nodemailer from "nodemailer";
-import MailComposer from "nodemailer/lib/mail-composer/index.js";
+import { composeMessage } from "./compose.js";
 import { MailError, toMailError } from "./errors.js";
 import { resolveMailHost, type HostPolicy } from "./hosts.js";
 import type { AttachmentContent, MailboxConfig } from "./types.js";
@@ -40,9 +40,6 @@ export async function verifySmtp(config: MailboxConfig, policy: HostPolicy): Pro
   }
 }
 
-const format = (address: Address) =>
-  address.name ? { name: address.name, address: address.address } : address.address;
-
 /**
  * Składa i wysyła wiadomość. Zwraca jej identyfikator i źródło (bez ukrytych odbiorców), żeby ta sama
  * wiadomość mogła trafić do folderu Wysłane.
@@ -53,26 +50,7 @@ export async function sendMessage(
   request: Omit<SendRequest, "attachments"> & { cc: Address[]; bcc: Address[]; subject: string },
   attachments: readonly AttachmentContent[] = [],
 ): Promise<{ messageId: string; raw: Buffer }> {
-  const from = { name: config.displayName || "", address: config.email };
-  const composer = new MailComposer({
-    from: from.name ? from : from.address,
-    to: request.to.map(format),
-    cc: request.cc.map(format),
-    subject: request.subject,
-    text: request.text,
-    inReplyTo: request.inReplyTo,
-    references: request.references,
-    attachments: attachments.map(({ filename, contentType, content }) => ({
-      // Bez nazwy biblioteka nada własną, np. `attachment-1.pdf`
-      filename: filename ?? undefined,
-      contentType,
-      content,
-    })),
-  });
-  const mail = composer.compile();
-  mail.keepBcc = false;
-  const raw = await mail.build();
-  const messageId = mail.messageId();
+  const { messageId, raw } = await composeMessage(config, request, attachments, { keepBcc: false });
   const recipients = [...request.to, ...request.cc, ...request.bcc].map((address) => address.address);
 
   const smtp = await transport(config, policy);

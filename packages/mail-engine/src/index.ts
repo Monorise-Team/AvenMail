@@ -7,10 +7,12 @@ import type { HostPolicy } from "./hosts.js";
 import { verifySmtp } from "./smtp.js";
 import type { MailboxConfig } from "./types.js";
 
+export { composeMessage, type ComposableMessage } from "./compose.js";
 export { MailError, toMailError } from "./errors.js";
 export { isPrivateAddress, resolveMailHost, type HostPolicy } from "./hosts.js";
 export {
   appendToSent,
+  deleteDraft,
   deleteMessage,
   folderRole,
   getAttachments,
@@ -18,6 +20,7 @@ export {
   listFolders,
   listMessages,
   moveMessage,
+  saveDraft,
   searchMessages,
   searchQuery,
   setFlags,

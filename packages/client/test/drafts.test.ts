@@ -1,11 +1,16 @@
 import type { Message } from "@aven/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  afterSave,
   attachmentsProblem,
+  draftFromMessage,
+  draftToSave,
   draftToSend,
   emptyDraft,
   forwardDraft,
+  isEmptyDraft,
   replyDraft,
+  sameDraft,
   splitLinks,
 } from "../src/display/index.js";
 
@@ -19,12 +24,14 @@ const message: Message = {
     { name: null, address: "marek@nowak.test" },
   ],
   cc: [{ name: null, address: "biuro@nowak.test" }],
+  bcc: [],
   replyTo: [],
   date: "2026-12-20T10:00:00.000Z",
   preview: "",
   seen: true,
   flagged: false,
   answered: false,
+  draft: false,
   hasAttachments: false,
   size: 1024,
   messageId: "<b@acme.test>",
@@ -101,8 +108,127 @@ describe("szkic odpowiedzi", () => {
       problem: "Niepoprawny adres: marek",
     });
     expect(draftToSend({ ...emptyDraft, to: "Anna <anna@acme.test>", subject: "Plan", text: "Cześć" })).toMatchObject({
-      input: { to: [{ name: "Anna", address: "anna@acme.test" }], cc: [], subject: "Plan", text: "Cześć" },
+      input: { to: [{ name: "Anna", address: "anna@acme.test" }], cc: [], bcc: [], subject: "Plan", text: "Cześć" },
     });
+    expect(draftToSend({ ...emptyDraft, to: "anna@acme.test", bcc: "ukryty" })).toEqual({
+      problem: "Niepoprawny adres: ukryty",
+    });
+    expect(
+      draftToSend({
+        ...emptyDraft,
+        to: "anna@acme.test",
+        bcc: "Ewa <ewa@acme.test>",
+        saved: { folder: "Drafts", uid: 9 },
+      }),
+    ).toMatchObject({
+      input: { bcc: [{ name: "Ewa", address: "ewa@acme.test" }], draft: { folder: "Drafts", uid: 9 } },
+    });
+  });
+
+  it("draftToSave pomija niedokończone adresy, ale pilnuje rozmiaru plików", () => {
+    const file = new Blob(["abc"]);
+    const ready = draftToSave({
+      to: "anna@acme.test, niedokonczony",
+      cc: "zle, marek@acme.test",
+      bcc: "Ewa <ewa@acme.test>, ewa@",
+      subject: "Oferta",
+      text: "Treść",
+      attachments: [{ name: "a.txt", size: 3, file }],
+      saved: { folder: "Drafts", uid: 2 },
+    });
+    expect(ready).toEqual({
+      input: {
+        to: [{ name: null, address: "anna@acme.test" }],
+        cc: [{ name: null, address: "marek@acme.test" }],
+        bcc: [{ name: "Ewa", address: "ewa@acme.test" }],
+        subject: "Oferta",
+        text: "Treść",
+        inReplyTo: undefined,
+        references: undefined,
+        attachments: [],
+        replaces: { folder: "Drafts", uid: 2 },
+      },
+      files: [file],
+    });
+
+    const heavy = { name: "film.mov", size: 26 * 1024 * 1024, file: new Blob() };
+    expect(draftToSave({ ...emptyDraft, attachments: [heavy] })).toEqual({
+      problem: "Załączniki mają razem 26,0 MB, a mogą mieć najwyżej 25 MB.",
+    });
+  });
+
+  it("draftFromMessage odtwarza pola, Bcc, załączniki i referencję zapisanej wersji", () => {
+    const opened = draftFromMessage(
+      {
+        ...message,
+        draft: true,
+        bcc: [{ name: "Ewa", address: "ewa@acme.test" }],
+        attachments: [
+          { id: "1.2", filename: "logo.png", contentType: "image/png", size: 10, inline: true },
+          { id: "2", filename: "oferta.pdf", contentType: "application/pdf", size: 500, inline: false },
+        ],
+      },
+      "Drafts",
+    );
+    expect(opened).toEqual({
+      to: "Jan <Jan@acme.test>, marek@nowak.test",
+      cc: "biuro@nowak.test",
+      bcc: "Ewa <ewa@acme.test>",
+      subject: "Umowa",
+      text: "Termin 14 dni",
+      attachments: [{ name: "oferta.pdf", size: 500, ref: { folder: "Drafts", uid: 7, id: "2" } }],
+      inReplyTo: "<a@acme.test>",
+      references: ["<a@acme.test>"],
+      saved: { folder: "Drafts", uid: 7 },
+    });
+  });
+
+  it("afterSave zamienia pliki ze zrzutu na odwołania, zostawia dodane i usunięte w trakcie zapisu", () => {
+    const fileA = { name: "a.txt", size: 1, file: new Blob(["a"]) };
+    const refOld = { name: "old.pdf", size: 2, ref: { folder: "Drafts", uid: 1, id: "2" } };
+    const fileRemoved = { name: "gone.txt", size: 3, file: new Blob(["g"]) };
+    const fileAdded = { name: "new.txt", size: 4, file: new Blob(["n"]) };
+
+    const snapshot = {
+      ...emptyDraft,
+      text: "v1",
+      attachments: [fileA, refOld, fileRemoved],
+      saved: { folder: "Drafts", uid: 1 },
+    };
+    const current = {
+      ...snapshot,
+      text: "v2",
+      // fileRemoved został usunięty, fileAdded doszedł w trakcie zapisu
+      attachments: [fileA, refOld, fileAdded],
+    };
+
+    // Serwer zwraca najpierw refy (refOld), potem nowe pliki (fileA, fileRemoved)
+    const merged = afterSave(current, snapshot, {
+      folder: "Drafts",
+      uid: 5,
+      attachments: [
+        { id: "2", filename: "old.pdf", contentType: "application/pdf", size: 2, inline: false },
+        { id: "3", filename: "a.txt", contentType: "text/plain", size: 1, inline: false },
+        { id: "4", filename: "gone.txt", contentType: "text/plain", size: 3, inline: false },
+      ],
+    });
+
+    expect(merged.text).toBe("v2");
+    expect(merged.saved).toEqual({ folder: "Drafts", uid: 5 });
+    expect(merged.attachments).toEqual([
+      { name: "a.txt", size: 1, ref: { folder: "Drafts", uid: 5, id: "3" } },
+      { name: "old.pdf", size: 2, ref: { folder: "Drafts", uid: 5, id: "2" } },
+      fileAdded,
+    ]);
+  });
+
+  it("isEmptyDraft i sameDraft rozpoznają niezmieniony albo pusty szkic", () => {
+    expect(isEmptyDraft(emptyDraft)).toBe(true);
+    expect(isEmptyDraft({ ...emptyDraft, text: "   " }, emptyDraft)).toBe(true);
+    const reply = replyDraft(message, jan, false);
+    expect(isEmptyDraft({ ...reply }, reply)).toBe(true);
+    expect(sameDraft(reply, { ...reply, bcc: "a@b.test" })).toBe(false);
+    expect(isEmptyDraft({ ...reply, bcc: "a@b.test" }, reply)).toBe(false);
   });
 });
 

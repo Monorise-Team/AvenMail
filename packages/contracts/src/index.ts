@@ -216,6 +216,7 @@ export const MessageSummary = z.object({
   seen: z.boolean(),
   flagged: z.boolean(),
   answered: z.boolean(),
+  draft: z.boolean(),
   hasAttachments: z.boolean(),
   preview: z.string().nullable(),
   size: z.number().int(),
@@ -251,16 +252,22 @@ export const Attachment = z.object({
 });
 export type Attachment = z.infer<typeof Attachment>;
 
-/** Załącznik wiadomości, która już jest w skrzynce. */
-export const AttachmentRef = z.object({
+/** Wskazanie wiadomości w skrzynce: folder i numer UID. */
+export const MessageRef = z.object({
   folder: z.string().min(1).max(1000),
   uid: z.number().int().positive(),
+});
+export type MessageRef = z.infer<typeof MessageRef>;
+
+/** Załącznik wiadomości, która już jest w skrzynce. */
+export const AttachmentRef = MessageRef.extend({
   id: AttachmentId,
 });
 export type AttachmentRef = z.infer<typeof AttachmentRef>;
 
 export const Message = MessageSummary.extend({
   cc: z.array(Address),
+  bcc: z.array(Address),
   replyTo: z.array(Address),
   inReplyTo: z.string().nullable(),
   references: z.array(z.string()),
@@ -317,6 +324,8 @@ export const SendRequest = z.object({
   references: z.array(z.string().max(998)).max(100).optional(),
   /** Załączniki z innych wiadomości skrzynki, np. przy przekazaniu dalej; serwer bierze je sam. */
   attachments: z.array(AttachmentRef).max(MAX_ATTACHMENTS).default([]),
+  /** Zapisana wersja robocza, z której powstała ta wiadomość; serwer usunie ją po wysłaniu. */
+  draft: MessageRef.optional(),
 });
 export type SendRequest = z.input<typeof SendRequest>;
 
@@ -332,6 +341,31 @@ export const SendResult = z.object({
   savedToSent: z.boolean(),
 });
 export type SendResult = z.infer<typeof SendResult>;
+
+export const DraftRequest = z.object({
+  to: z.array(Address).max(100).default([]),
+  cc: z.array(Address).max(100).default([]),
+  bcc: z.array(Address).max(100).default([]),
+  subject: z.string().max(998).default(""),
+  text: z.string().max(1_000_000).default(""),
+  inReplyTo: z.string().max(998).optional(),
+  references: z.array(z.string().max(998)).max(100).optional(),
+  attachments: z.array(AttachmentRef).max(MAX_ATTACHMENTS).default([]),
+  /** Poprzednia zapisana wersja tej samej wiadomości, do usunięcia po zapisaniu nowej. */
+  replaces: MessageRef.optional(),
+});
+export type DraftRequest = z.input<typeof DraftRequest>;
+
+/** Wersja robocza z nowymi plikami jako `multipart/form-data`: JSON z `DraftRequest` i pliki. */
+export const DraftForm = z.object({
+  message: DraftRequest,
+  files: z.array(z.file()).max(MAX_ATTACHMENTS),
+});
+
+export const DraftResult = MessageRef.extend({
+  attachments: z.array(Attachment),
+});
+export type DraftResult = z.infer<typeof DraftResult>;
 
 export * from "./providers.js";
 export * from "./permissions.js";

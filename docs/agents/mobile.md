@@ -25,12 +25,12 @@ AvenMail na telefonie to ta sama poczta co w przeglądarce i na komputerze. Przy
 - **Wiadomości:** lista otwartego folderu, starsze doczytują się przy przewijaniu, pociągnięcie odświeża. „Napisz” i wyszukiwanie w nagłówku.
 - **Szukanie:** wyszukiwanie w otwartym folderze na serwerze poczty, bez zapisywania historii.
 - **Foldery:** odpowiednik paska bocznego: skrzynka z przełącznikiem i foldery z licznikami.
-- **Wiadomość:** gwiazdka, nieprzeczytane, odpowiedź, odpowiedź wszystkim, przekazanie, przeniesienie i usunięcie. Dotknięty załącznik otwiera się w podglądzie iPhone'a albo w aplikacji, którą wskaże Android. Usunięcie na stałe (z Kosza albo bez Kosza) wymaga potwierdzenia.
-- **Pisanie:** zwykły tekst, pliki, zdjęcia z galerii i z aparatu, razem do 25 MB; szkiców nie zapisujemy, więc wyjście w połowie pisania wymaga potwierdzenia.
+- **Wiadomość:** gwiazdka, nieprzeczytane, odpowiedź, odpowiedź wszystkim, przekazanie, przeniesienie i usunięcie; w wersji roboczej przycisk „Pisz dalej” otwiera edycję i pokazuje też UDW. Dotknięty załącznik otwiera się w podglądzie iPhone'a albo w aplikacji, którą wskaże Android. Usunięcie na stałe (z Kosza albo bez Kosza) wymaga potwierdzenia.
+- **Pisanie:** zwykły tekst, pola DW i UDW, pliki, zdjęcia z galerii i z aparatu, razem do 25 MB. Autozapisu nie ma; wyjście ze zmianami pyta o „Zapisz wersję roboczą”, „Odrzuć” albo „Pisz dalej”. Szkice trafiają wyłącznie na serwer poczty (IMAP), nigdy do pamięci telefonu.
 - **Dodawanie skrzynki:** te same podpowiedzi serwerów co w przeglądarce (`detectProvider`, `guessServers`).
 - **Ustawienia:** wygląd, skrzynki, konto z wersją aplikacji i wylogowanie.
 
-Poza zakresem, tak jak w przeglądarce: wersje robocze i odłączanie skrzynki. Powiadomień push o nowej poczcie nie ma, bo serwer nie czyta skrzynek w tle.
+Poza zakresem, tak jak w przeglądarce: odłączanie skrzynki. Powiadomień push o nowej poczcie nie ma, bo serwer nie czyta skrzynek w tle.
 
 ## Zasady
 

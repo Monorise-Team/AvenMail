@@ -23,6 +23,7 @@ import {
   Health,
   MailAccount,
   Me,
+  MessageRef,
   MessageSummary,
   Security,
   ServerSettings,
@@ -178,6 +179,7 @@ function buildSchemaRegistry(routes: readonly RouteDefinition[]) {
   register("FolderRole", FolderRole);
   register("Folder", Folder);
   register("Address", Address);
+  register("MessageRef", MessageRef);
   register("MessageSummary", MessageSummary);
   register("Attachment", Attachment);
   register("AttachmentRef", AttachmentRef);

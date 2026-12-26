@@ -8,6 +8,8 @@ import { AVENMAIL_PERMISSIONS } from "@aven/contracts";
 import { createFakeCore, type FakeCore, type FakeOrganizationBuilder } from "@monorise-team/testing";
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import * as drafts from "@/app/api/v1/accounts/[id]/drafts/route";
+import * as draftByUid from "@/app/api/v1/accounts/[id]/drafts/[uid]/route";
 import * as folders from "@/app/api/v1/accounts/[id]/folders/route";
 import * as messages from "@/app/api/v1/accounts/[id]/messages/route";
 import * as attachment from "@/app/api/v1/accounts/[id]/messages/[uid]/attachments/[attachmentId]/route";
@@ -341,5 +343,122 @@ describe.skipIf(!host)("API z prawdziwym serwerem poczty (GreenMail)", () => {
     });
     expect(result.status).toBe(502);
     expect(result.body.error.code).toBe("MAIL_CONNECTION_FAILED");
+  });
+
+  it("zapisuje, zastępuje, usuwa wersję roboczą i usuwa ją po wysyłce", { timeout: 60_000 }, async () => {
+    const { token } = await signInAsAdmin();
+    const email = `szkice-${randomUUID().slice(0, 6)}@acme.test`;
+    const created = await call(accounts.POST, "/accounts", {
+      method: "POST",
+      token,
+      body: {
+        email,
+        password: "dowolne",
+        imap: { host, port: 3143, security: "none" },
+        smtp: { host, port: 3025, security: "none" },
+      },
+    });
+    const id = created.body.data.id as string;
+
+    const firstForm = new FormData();
+    firstForm.append(
+      "message",
+      JSON.stringify({
+        bcc: [{ name: "Ewa", address: "ewa@acme.test" }],
+        subject: "Oferta robocza",
+        text: "Pierwsza wersja",
+      }),
+    );
+    firstForm.append("files", new File(["zalacznik"], "oferta.txt", { type: "text/plain" }));
+    const first = await call(drafts.POST, `/accounts/${id}/drafts`, { method: "POST", token, body: firstForm }, { id });
+    expect(first.status).toBe(200);
+    expect(first.body.data.attachments).toHaveLength(1);
+
+    const second = await call(
+      drafts.POST,
+      `/accounts/${id}/drafts`,
+      {
+        method: "POST",
+        token,
+        body: {
+          to: [{ name: null, address: email }],
+          bcc: [{ name: "Ewa", address: "ewa@acme.test" }],
+          subject: "Oferta robocza",
+          text: "Druga wersja",
+          attachments: [
+            { folder: first.body.data.folder, uid: first.body.data.uid, id: first.body.data.attachments[0].id },
+          ],
+          replaces: { folder: first.body.data.folder, uid: first.body.data.uid },
+        },
+      },
+      { id },
+    );
+    expect(second.status).toBe(200);
+    expect(second.body.data.attachments).toHaveLength(1);
+
+    const draftsPage = await call(
+      messages.GET,
+      `/accounts/${id}/messages?folder=${encodeURIComponent(second.body.data.folder)}`,
+      { token },
+      { id },
+    );
+    expect(draftsPage.body.data.messages.filter((m: { draft: boolean }) => m.draft)).toHaveLength(1);
+
+    const sent = await call(
+      send.POST,
+      `/accounts/${id}/send`,
+      {
+        method: "POST",
+        token,
+        body: {
+          to: [{ name: null, address: email }],
+          subject: "Oferta finalna",
+          text: "Wysłano",
+          draft: { folder: second.body.data.folder, uid: second.body.data.uid },
+        },
+      },
+      { id },
+    );
+    expect(sent.status).toBe(200);
+
+    const afterSend = await call(
+      messages.GET,
+      `/accounts/${id}/messages?folder=${encodeURIComponent(second.body.data.folder)}`,
+      { token },
+      { id },
+    );
+    expect(afterSend.body.data.messages.filter((m: { draft: boolean }) => m.draft)).toHaveLength(0);
+
+    // Próba usunięcia zwykłej wiadomości z INBOX przez DELETE /drafts zwraca 404
+    let inboxUid = 0;
+    for (let i = 0; i < 20 && !inboxUid; i++) {
+      const inbox = await call(messages.GET, `/accounts/${id}/messages?folder=INBOX`, { token }, { id });
+      inboxUid = inbox.body.data.messages.find((m: { subject: string }) => m.subject === "Oferta finalna")?.uid ?? 0;
+      if (!inboxUid) await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    expect(inboxUid).toBeGreaterThan(0);
+    const refused = await call(
+      draftByUid.DELETE,
+      `/accounts/${id}/drafts/${inboxUid}?folder=INBOX`,
+      { method: "DELETE", token },
+      { id, uid: String(inboxUid) },
+    );
+    expect(refused.status).toBe(404);
+
+    // Zapis i jawne usunięcie wersji roboczej
+    const third = await call(
+      drafts.POST,
+      `/accounts/${id}/drafts`,
+      { method: "POST", token, body: { subject: "Do usunięcia", text: "Test" } },
+      { id },
+    );
+    expect(third.status).toBe(200);
+    const removed = await call(
+      draftByUid.DELETE,
+      `/accounts/${id}/drafts/${third.body.data.uid}?folder=${encodeURIComponent(third.body.data.folder)}`,
+      { method: "DELETE", token },
+      { id, uid: String(third.body.data.uid) },
+    );
+    expect(removed.status).toBe(200);
   });
 });

@@ -14,7 +14,10 @@ import {
 import { NextRequest } from "next/server";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as signInRoute from "@/app/api/auth/sign-in/route";
+import * as drafts from "@/app/api/v1/accounts/[id]/drafts/route";
+import * as draftByUid from "@/app/api/v1/accounts/[id]/drafts/[uid]/route";
 import * as folders from "@/app/api/v1/accounts/[id]/folders/route";
+import * as send from "@/app/api/v1/accounts/[id]/send/route";
 import * as accounts from "@/app/api/v1/accounts/route";
 import * as health from "@/app/api/v1/health/route";
 import * as meCapabilities from "@/app/api/v1/me/capabilities/route";
@@ -456,5 +459,88 @@ describe("API: sesja, Core SDK, uprawnienia i ochrona CSRF", () => {
     const missing = await call(folders.GET, "/accounts/nie-uuid/folders", { token }, { id: "nie-uuid" });
     expect(missing.status).toBe(404);
     expect(missing.body.error.code).toBe("NOT_FOUND");
+  });
+
+  it("pilnuje uprawnień mail.send i mail.read dla wersji roboczych i wysyłki ze szkicu", async () => {
+    const readOnlyRole = acme.addRole({
+      name: "Tylko odczyt",
+      product: "avenmail",
+      permissions: [AVENMAIL_PERMISSIONS.keys["mail.read"]],
+    });
+    const sendOnlyRole = acme.addRole({
+      name: "Tylko wysyłka",
+      product: "avenmail",
+      permissions: [AVENMAIL_PERMISSIONS.keys["mail.send"]],
+    });
+
+    const reader = acme.addEmployee({ firstName: "Ola", lastName: "Czyta", products: ["avenmail"] });
+    acme.assignRole({ accountId: reader.accountId, roleId: readOnlyRole.id, scope: { type: "ORGANIZATION" } });
+    const readerToken = await acme.signUserToken(reader.accountId, { audience: API });
+
+    const sender = acme.addEmployee({ firstName: "Jan", lastName: "Wysyła", products: ["avenmail"] });
+    acme.assignRole({ accountId: sender.accountId, roleId: sendOnlyRole.id, scope: { type: "ORGANIZATION" } });
+    const senderToken = await acme.signUserToken(sender.accountId, { audience: API });
+
+    const id = "019a0000-0000-7000-8000-000000000001";
+    expect(
+      await call(drafts.POST, `/accounts/${id}/drafts`, { method: "POST", token: readerToken, body: {} }, { id }),
+    ).toMatchObject({ status: 403, body: { error: { code: "PERMISSION_DENIED" } } });
+
+    expect(
+      await call(
+        drafts.POST,
+        `/accounts/${id}/drafts`,
+        { method: "POST", token: senderToken, body: { replaces: { folder: "Drafts", uid: 1 } } },
+        { id },
+      ),
+    ).toMatchObject({ status: 403, body: { error: { code: "PERMISSION_DENIED" } } });
+
+    expect(
+      await call(
+        drafts.POST,
+        `/accounts/${id}/drafts`,
+        {
+          method: "POST",
+          token: senderToken,
+          body: { attachments: [{ folder: "Drafts", uid: 1, id: "2" }] },
+        },
+        { id },
+      ),
+    ).toMatchObject({ status: 403, body: { error: { code: "PERMISSION_DENIED" } } });
+
+    expect(
+      await call(
+        draftByUid.DELETE,
+        `/accounts/${id}/drafts/1?folder=Drafts`,
+        { method: "DELETE", token: senderToken },
+        { id, uid: "1" },
+      ),
+    ).toMatchObject({ status: 403, body: { error: { code: "PERMISSION_DENIED" } } });
+
+    expect(
+      await call(
+        draftByUid.DELETE,
+        `/accounts/${id}/drafts/1?folder=Drafts`,
+        { method: "DELETE", token: readerToken },
+        { id, uid: "1" },
+      ),
+    ).toMatchObject({ status: 403, body: { error: { code: "PERMISSION_DENIED" } } });
+
+    expect(
+      await call(
+        send.POST,
+        `/accounts/${id}/send`,
+        {
+          method: "POST",
+          token: senderToken,
+          body: {
+            to: [{ name: null, address: "anna@acme.test" }],
+            text: "Cześć",
+            draft: { folder: "Drafts", uid: 1 },
+          },
+        },
+        { id },
+      ),
+    ).toMatchObject({ status: 403, body: { error: { code: "PERMISSION_DENIED" } } });
   });
 });

@@ -6,12 +6,14 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   appendToSent,
+  deleteDraft,
   deleteMessage,
   getAttachments,
   getMessage,
   listFolders,
   listMessages,
   moveMessage,
+  saveDraft,
   searchMessages,
   sendMessage,
   setFlags,
@@ -260,6 +262,85 @@ describe.skipIf(!host)("silnik na serwerze GreenMail", () => {
       expect(page2.messages.map((message) => message.uid)).toEqual([uids[2]]);
     },
   );
+
+  it("zapisuje, zastępuje i bezpiecznie usuwa wersje robocze z Bcc i załącznikiem", { timeout: 60_000 }, async () => {
+    const fileContent = Buffer.from("Oferta PDF");
+    const first = await saveDraft(
+      config,
+      policy,
+      {
+        to: [{ name: "Klient", address: "klient@acme.test" }],
+        cc: [],
+        bcc: [{ name: "Ewa", address: "ewa@acme.test" }],
+        subject: "Oferta robocza",
+        text: "Wersja pierwsza",
+      },
+      [{ filename: "oferta.txt", contentType: "text/plain", content: fileContent }],
+    );
+    expect(first.attachments).toHaveLength(1);
+    const firstSummary = (
+      await listMessages(config, policy, { folder: first.folder, page: 1, pageSize: 20 })
+    ).messages.find((message) => message.uid === first.uid);
+    expect(firstSummary).toMatchObject({ draft: true, seen: true });
+
+    const openedFirst = await getMessage(config, policy, { folder: first.folder, uid: first.uid });
+    expect(openedFirst.bcc).toEqual([{ name: "Ewa", address: "ewa@acme.test" }]);
+    const firstFile = await getAttachments(config, policy, {
+      folder: first.folder,
+      uid: first.uid,
+      ids: [first.attachments[0]!.id],
+    });
+    expect(firstFile[0]!.content.equals(fileContent)).toBe(true);
+
+    // Zapis drugiej wersji z załącznikiem odczytanym z pierwszej i zastąpieniem poprzedniej
+    const second = await saveDraft(
+      config,
+      policy,
+      {
+        to: [{ name: "Klient", address: "klient@acme.test" }],
+        cc: [],
+        bcc: [{ name: "Ewa", address: "ewa@acme.test" }],
+        subject: "Oferta robocza",
+        text: "Wersja druga",
+        replaces: { folder: first.folder, uid: first.uid },
+      },
+      firstFile,
+    );
+    expect(second.uid).not.toBe(first.uid);
+    const draftsAfterReplace = await listMessages(config, policy, { folder: second.folder, page: 1, pageSize: 20 });
+    expect(draftsAfterReplace.messages.filter((message) => message.draft)).toHaveLength(1);
+    expect(draftsAfterReplace.messages[0]?.uid).toBe(second.uid);
+    const secondFile = await getAttachments(config, policy, {
+      folder: second.folder,
+      uid: second.uid,
+      ids: [second.attachments[0]!.id],
+    });
+    expect(secondFile[0]!.content.equals(fileContent)).toBe(true);
+
+    // Zwykła wiadomość w innym folderze i wiadomość bez flagi \Draft nie mogą zostać usunięte przez deleteDraft
+    const inboxUid = await withImap(config, policy, async (client) => {
+      const appended = await client.append("INBOX", "Subject: Zwykla\r\nFrom: jan@acme.test\r\n\r\nTresc");
+      return appended ? appended.uid! : 0;
+    });
+    await expect(deleteDraft(config, policy, { folder: "INBOX", uid: inboxUid })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    const nonDraftInDrafts = await withImap(config, policy, async (client) => {
+      const appended = await client.append(second.folder, "Subject: Bez flagi\r\nFrom: jan@acme.test\r\n\r\nTresc", [
+        "\\Seen",
+      ]);
+      return appended ? appended.uid! : 0;
+    });
+    await expect(deleteDraft(config, policy, { folder: second.folder, uid: nonDraftInDrafts })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+
+    await deleteDraft(config, policy, { folder: second.folder, uid: second.uid });
+    const draftsAfterDelete = await listMessages(config, policy, { folder: second.folder, page: 1, pageSize: 20 });
+    expect(draftsAfterDelete.messages.some((message) => message.uid === second.uid)).toBe(false);
+    expect(draftsAfterDelete.messages.some((message) => message.uid === nonDraftInDrafts)).toBe(true);
+  });
 
   it("zwraca MAIL_CONNECTION_FAILED, gdy serwer nie odpowiada", async () => {
     await expect(verifyMailbox({ ...config, imap: { ...config.imap, port: 3999 } }, policy)).rejects.toMatchObject({

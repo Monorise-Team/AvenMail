@@ -3,6 +3,7 @@ import {
   attachmentName,
   canSendMail,
   displayName,
+  draftFromMessage,
   emptyDraft,
   folderLabel,
   formatAddresses,
@@ -31,6 +32,7 @@ import FolderInput from "lucide-react-native/icons/folder-input";
 import Forward from "lucide-react-native/icons/forward";
 import MailOpen from "lucide-react-native/icons/mail-open";
 import Palette from "lucide-react-native/icons/palette";
+import Pencil from "lucide-react-native/icons/pencil";
 import Reply from "lucide-react-native/icons/reply";
 import ReplyAll from "lucide-react-native/icons/reply-all";
 import Star from "lucide-react-native/icons/star";
@@ -61,6 +63,7 @@ function MessageHead({ message }: { message: Message }) {
   const recipients = [
     message.to.length > 0 ? `Do: ${formatAddresses(message.to)}` : null,
     message.cc.length > 0 ? `DW: ${formatAddresses(message.cc)}` : null,
+    message.bcc.length > 0 ? `UDW: ${formatAddresses(message.bcc)}` : null,
   ].filter((line) => line !== null);
   return (
     <View style={styles.head}>
@@ -228,21 +231,33 @@ export function MessageView({ route, navigation }: NativeStackScreenProps<RootSt
     message && !takeAway.isPending
       ? [
           ...(canSend
-            ? [
-                { icon: Reply, label: "Odpowiedz", onPress: () => write(replyDraft(message, account, false)) },
-                {
-                  icon: ReplyAll,
-                  label: "Wszystkim",
-                  description: "Odpowiedz wszystkim",
-                  onPress: () => write(replyDraft(message, account, true)),
-                },
-                {
-                  icon: Forward,
-                  label: "Przekaż",
-                  description: "Przekaż dalej",
-                  onPress: () => write(forwardDraft(message, ref.folder)),
-                },
-              ]
+            ? message.draft
+              ? [
+                  {
+                    icon: Pencil,
+                    label: "Pisz dalej",
+                    onPress: () =>
+                      navigation.replace("Compose", {
+                        accountId: ref.accountId,
+                        draft: draftFromMessage(message, ref.folder),
+                      }),
+                  },
+                ]
+              : [
+                  { icon: Reply, label: "Odpowiedz", onPress: () => write(replyDraft(message, account, false)) },
+                  {
+                    icon: ReplyAll,
+                    label: "Wszystkim",
+                    description: "Odpowiedz wszystkim",
+                    onPress: () => write(replyDraft(message, account, true)),
+                  },
+                  {
+                    icon: Forward,
+                    label: "Przekaż",
+                    description: "Przekaż dalej",
+                    onPress: () => write(forwardDraft(message, ref.folder)),
+                  },
+                ]
             : []),
           {
             icon: FolderInput,

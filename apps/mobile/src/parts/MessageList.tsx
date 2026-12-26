@@ -1,26 +1,35 @@
-import type { MessageSummary } from "@aven/client";
-import { displayName, listDate } from "@aven/client/display";
+import type { Folder, MessageSummary } from "@aven/client";
+import { listDate, listPerson } from "@aven/client/display";
 import { AppText, EmptyState, ListItem, Separator, useMobileTheme, type IconComponent } from "@monorise-team/mobile/ui";
 import { useNavigation } from "@react-navigation/native";
 import { useState, type ReactElement } from "react";
 import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
 import { describeError } from "../api";
 import type { RootNavigation } from "../navigation";
+import { useFolder } from "../queries";
 import { ListBanner, ListSkeleton, LoadingMore } from "./ListStatus";
 import { RowAvatar } from "./RowAvatar";
 
-export function MessageRow({ message, onOpen }: { message: MessageSummary; onOpen: () => void }) {
+export function MessageRow({
+  message,
+  role,
+  onOpen,
+}: {
+  message: MessageSummary;
+  role: Folder["role"];
+  onOpen: () => void;
+}) {
   const { colors } = useMobileTheme();
-  const sender = displayName(message.from);
+  const person = listPerson(message, role);
   const unread = !message.seen;
   return (
     <ListItem
-      title={sender}
+      title={person.title}
       meta={listDate(message.date)}
       unread={unread}
       leading={
         <View>
-          <RowAvatar name={sender} seed={message.from?.address ?? "?"} />
+          <RowAvatar name={person.name} seed={person.address} />
           {unread ? (
             <View
               accessible
@@ -80,6 +89,7 @@ export function MessageList({
 }: MessageListProps) {
   const { colors } = useMobileTheme();
   const navigation = useNavigation<RootNavigation>();
+  const role = useFolder(accountId, folder)?.role ?? null;
   const [refreshing, setRefreshing] = useState(false);
 
   if (messages === null && !isError) return <ListSkeleton label="Wczytywanie wiadomości" />;
@@ -94,6 +104,7 @@ export function MessageList({
         renderItem={({ item }) => (
           <MessageRow
             message={item}
+            role={role}
             onOpen={() => navigation.navigate("Message", { accountId, folder, uid: item.uid })}
           />
         )}

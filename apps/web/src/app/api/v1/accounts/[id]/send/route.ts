@@ -1,5 +1,5 @@
 import { AVENMAIL_PERMISSIONS } from "@aven/contracts";
-import { appendToSent, sendMessage } from "@aven/mail-engine";
+import { appendToSent, deleteDraft, sendMessage } from "@aven/mail-engine";
 import { route } from "@/server/api";
 import { assertAttachmentsSize, readSendRequest, storedAttachments } from "@/server/attachments";
 import { requireUser } from "@/server/auth";
@@ -18,8 +18,10 @@ export const POST = route<{ id: string }>(async ({ request, params }) => {
   await assertPermission(user, AVENMAIL_PERMISSIONS.keys["mail.send"]);
   rateLimit(`send:${user.id}`, 60, 60 * 60_000);
   const { message, files } = await readSendRequest(request);
-  // Cudze pliki to odczyt poczty, a nie samo wysyłanie
-  if (message.attachments.length) await assertPermission(user, AVENMAIL_PERMISSIONS.keys["mail.read"]);
+  // Cudze pliki i usuwanie wersji roboczej to odczyt i zmiana poczty, a nie samo wysyłanie
+  if (message.attachments.length || message.draft) {
+    await assertPermission(user, AVENMAIL_PERMISSIONS.keys["mail.read"]);
+  }
   return withConnectedMailbox(user, params.id, async (mailbox) => {
     const attachments = [...(await storedAttachments(mailbox, message.attachments)), ...files];
     assertAttachmentsSize(attachments);
@@ -27,6 +29,8 @@ export const POST = route<{ id: string }>(async ({ request, params }) => {
     const savedToSent = SAVES_SENT_ITSELF.some((pattern) => pattern.test(mailbox.smtp.host))
       ? true
       : await appendToSent(mailbox, policy(), raw).catch(() => false);
+    // Nieudane usunięcie szkicu nie może zmienić wysłanej wiadomości w błąd
+    if (message.draft) await deleteDraft(mailbox, policy(), message.draft).catch(() => undefined);
     return { messageId, savedToSent };
   });
 });

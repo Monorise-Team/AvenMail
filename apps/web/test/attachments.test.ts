@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
-import { readSendRequest } from "@/server/attachments";
+import { readDraftRequest, readSendRequest } from "@/server/attachments";
 
 /** Treść formularza w zapisie Expo: nazwa pliku zawsze przez `encodeURIComponent` (`expo/src/winter/fetch`). */
 function phoneForm(filename: string): string {
@@ -43,5 +43,32 @@ describe("nazwy plików wysłanych z telefonu", () => {
   it("zepsuty zapis i ścieżka nie przechodzą dalej", async () => {
     expect(await fileName("100%.pdf", "avenmail-mobile/1.2.0")).toBe("100%.pdf");
     expect(await fileName(encodeURIComponent("../../umowa.pdf"), "avenmail-mobile/1.2.0")).toBe("umowa.pdf");
+  });
+
+  it("wersja robocza z telefonu też odczytuje nazwy plików z Expo", async () => {
+    const encoded = encodeURIComponent("Szkic oferty 2026.pdf");
+    const request = new NextRequest("http://aven.localhost:3000/api/v1/accounts/1/drafts", {
+      method: "POST",
+      headers: {
+        "content-type": "multipart/form-data; boundary=granica",
+        "x-monorise-client": "avenmail-mobile/1.2.0",
+      },
+      body: [
+        "--granica",
+        'content-disposition: form-data; name="message"',
+        "",
+        JSON.stringify({ subject: "Szkic" }),
+        "--granica",
+        `content-disposition: form-data; name="files"; filename="${encoded}"`,
+        "content-type: application/pdf",
+        "",
+        "plik",
+        "--granica--",
+        "",
+      ].join("\r\n"),
+    });
+    const { message, files } = await readDraftRequest(request);
+    expect(message).toMatchObject({ to: [], cc: [], bcc: [], subject: "Szkic", text: "", attachments: [] });
+    expect(files.map(({ filename }) => filename)).toEqual(["Szkic oferty 2026.pdf"]);
   });
 });

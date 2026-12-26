@@ -107,6 +107,28 @@ describe("klient API", () => {
     expect(JSON.parse(seen.init?.body as string)).toEqual(input);
   });
 
+  it("zapisuje wersję roboczą jako JSON albo formularz i usuwa ją po folderze oraz UID", async () => {
+    const seen: { url?: string; init?: RequestInit } = {};
+    const draftAnswer = { data: { folder: "Drafts", uid: 4, attachments: [] }, meta: {}, error: null };
+    const client = createClient({ fetch: fakeFetch(200, draftAnswer, seen) });
+    const input = { subject: "Szkic", text: "Treść", replaces: { folder: "Drafts", uid: 3 } };
+    const saved = await client.mail.saveDraft("acc_1", input);
+    expect(saved).toEqual({ folder: "Drafts", uid: 4, attachments: [] });
+    expect(seen.url).toBe("/api/v1/accounts/acc_1/drafts");
+    expect(seen.init?.method).toBe("POST");
+    expect(JSON.parse(seen.init?.body as string)).toEqual(input);
+
+    await client.mail.saveDraft("acc_1", input, [new File(["abc"], "szkic.txt", { type: "text/plain" })]);
+    const form = seen.init?.body as FormData;
+    expect(JSON.parse(form.get("message") as string)).toEqual(input);
+    expect(form.getAll("files")).toMatchObject([{ name: "szkic.txt", type: "text/plain" }]);
+    expect((seen.init?.headers as Record<string, string>)["Content-Type"]).toBeUndefined();
+
+    await client.mail.deleteDraft("acc_1", { folder: "INBOX/Drafts", uid: 4 });
+    expect(seen.init?.method).toBe("DELETE");
+    expect(seen.url).toBe("/api/v1/accounts/acc_1/drafts/4?folder=INBOX%2FDrafts");
+  });
+
   it("pobiera plik z wiadomości, a błąd zamienia na ApiError", async () => {
     const urls: string[] = [];
     const file = new Uint8Array([0, 255, 13, 10]);
