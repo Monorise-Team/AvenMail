@@ -300,7 +300,10 @@ export const MessageAuthentication = z.object({
   spf: AuthenticationCheck.nullable(),
   dkim: AuthenticationCheck.nullable(),
   dmarc: AuthenticationCheck.nullable(),
+  /** Serwer, który podał wynik; Microsoft nie podaje nazwy. */
   server: z.string().nullable(),
+  /** Wynik podał serwer tej skrzynki. Gdy nie, nagłówek mógł wpisać sam nadawca. */
+  trusted: z.boolean(),
 });
 export type MessageAuthentication = z.infer<typeof MessageAuthentication>;
 

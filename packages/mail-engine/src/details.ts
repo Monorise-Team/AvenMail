@@ -7,6 +7,7 @@ import {
   type MessageDetails,
 } from "@aven/contracts";
 import { simpleParser, type AddressObject } from "mailparser";
+import { isIP } from "node:net";
 import { MailError } from "./errors.js";
 import type { HostPolicy } from "./hosts.js";
 import { withImap } from "./imap.js";
@@ -67,14 +68,46 @@ function unfoldHeaderLines(rawHeaders: string): string[] {
   return lines;
 }
 
+const AUTHENTICATION_HEADER = "authentication-results:";
+
 function findTopHeader(rawHeaders: string, name: string): string | null {
   const target = `${name.toLowerCase()}:`;
-  for (const line of unfoldHeaderLines(rawHeaders)) {
-    if (line.toLowerCase().startsWith(target)) {
-      return line.slice(target.length).trim();
-    }
-  }
-  return null;
+  const line = unfoldHeaderLines(rawHeaders).find((entry) => entry.toLowerCase().startsWith(target));
+  return line ? line.slice(target.length).trim() : null;
+}
+
+/** Końcówki, po których nazwa firmy jest dopiero w trzecim członie, np. `poczta.acme.com.pl`. */
+const SECOND_LEVEL = new Set(["biz", "co", "com", "edu", "gov", "info", "net", "org", "waw"]);
+
+/** Domena właściciela serwera: `mx.google.com` i `imap.google.com` mają tego samego. */
+function ownerDomain(host: string): string | null {
+  const name = host.trim().toLowerCase().replace(/\.$/, "");
+  if (!name || isIP(name)) return null;
+  const labels = name.split(".");
+  const deep = labels.length > 2 && labels.at(-1)!.length === 2 && SECOND_LEVEL.has(labels.at(-2)!);
+  return labels.slice(deep ? -3 : -2).join(".");
+}
+
+/** Dostawcy, którzy podpisują wynik inną domeną niż ta, z którą łączy się skrzynka. */
+const PROVIDERS: readonly { hosts: string[]; servers: string[]; unnamed?: boolean }[] = [
+  { hosts: ["gmail.com", "googlemail.com"], servers: ["google.com"] },
+  // Microsoft nie podaje w nagłówku nazwy serwera
+  { hosts: ["office365.com", "outlook.com"], servers: ["office365.com", "outlook.com"], unnamed: true },
+  { hosts: ["me.com"], servers: ["icloud.com"] },
+  { hosts: ["zoho.com", "zoho.eu"], servers: ["zohomail.com", "zohomail.eu"] },
+];
+
+/**
+ * Czy wynik dopisał serwer tej skrzynki. Nagłówek z inną nazwą mógł wpisać sam nadawca, gdy serwer odbiorcy
+ * nie sprawdza nadawców, dlatego takiemu wynikowi nie ufamy.
+ */
+function signedByMailbox(server: string | null, imapHost: string): boolean {
+  const own = ownerDomain(imapHost);
+  if (!own) return false;
+  const provider = PROVIDERS.find(({ hosts }) => hosts.includes(own));
+  if (!server) return provider?.unnamed ?? false;
+  const signer = ownerDomain(server);
+  return signer !== null && (signer === own || (provider?.servers.includes(signer) ?? false));
 }
 
 /** Usuwa komentarze RFC 5322 `( ... )` z obsługą zagnieżdżeń i cudzysłowów przed podziałem po średnikach. */
@@ -185,53 +218,72 @@ function pickDkim(results: readonly AuthenticationCheck[], fromDomain: string | 
   return anyPass ?? results[0]!;
 }
 
-/**
- * Parsuje najwyższy nagłówek `Authentication-Results` (RFC 8601).
- * Niższe nagłówki ignorujemy, bo serwer odbierający dopisuje swój na górze, a niższe może sfałszować nadawca.
- */
-export function parseAuthenticationResults(
-  rawHeaders: string,
-  fromDomain?: string | null,
-): MessageAuthentication | null {
-  const top = findTopHeader(rawHeaders, "Authentication-Results");
-  if (!top) return null;
+interface HeaderResults {
+  server: string | null;
+  spf: AuthenticationCheck | null;
+  dmarc: AuthenticationCheck | null;
+  dkim: AuthenticationCheck[];
+}
 
-  const cleaned = stripComments(top);
-  const segments = splitOutsideQuotes(cleaned, ";").filter(Boolean);
+function parseHeaderResults(header: string): HeaderResults | null {
+  const segments = splitOutsideQuotes(stripComments(header), ";").filter(Boolean);
   if (segments.length === 0) return null;
 
   // Styl Microsoft potrafi zaczynać nagłówek od `spf=pass` bez nazwy serwera.
   const hasServer = !segments[0]!.includes("=");
-  const server = hasServer ? segments[0]!.split(/\s+/)[0] || null : null;
-  const methodSegments = hasServer ? segments.slice(1) : segments;
-
-  let spf: AuthenticationCheck | null = null;
-  let dmarc: AuthenticationCheck | null = null;
-  const dkimResults: AuthenticationCheck[] = [];
-
-  for (const segment of methodSegments) {
+  const results: HeaderResults = {
+    server: hasServer ? segments[0]!.split(/\s+/)[0] || null : null,
+    spf: null,
+    dmarc: null,
+    dkim: [],
+  };
+  for (const segment of hasServer ? segments.slice(1) : segments) {
     const match = /^([a-z0-9-]+)(?:\/\d+)?\s*=\s*([a-z0-9-]+)([\s\S]*)$/i.exec(segment);
-    if (!match) continue;
-    const method = match[1]!.toLowerCase();
-    const status = normalizeStatus(match[2]!);
-    if (!status) continue;
-    if (method !== "spf" && method !== "dkim" && method !== "dmarc") continue;
-
-    const props = tokenizeProps(match[3] ?? "");
-    const check: AuthenticationCheck = {
-      result: status,
-      domain: pickPropertyDomain(method, props),
-    };
-    if (method === "dkim") dkimResults.push(check);
-    else if (method === "spf" && !spf) spf = check;
-    else if (method === "dmarc" && !dmarc) dmarc = check;
+    const method = match?.[1]!.toLowerCase();
+    const result = match ? normalizeStatus(match[2]!) : null;
+    if (!match || !result || (method !== "spf" && method !== "dkim" && method !== "dmarc")) continue;
+    const check: AuthenticationCheck = { result, domain: pickPropertyDomain(method, tokenizeProps(match[3] ?? "")) };
+    if (method === "dkim") results.dkim.push(check);
+    else results[method] ??= check;
   }
+  return results;
+}
 
+/**
+ * Czyta najwyższy nagłówek `Authentication-Results` (RFC 8601) i te tuż pod nim od tego samego serwera
+ * (iCloud ma osobny na każde sprawdzenie). Niższe mógł sfałszować nadawca, bo serwer odbiorcy dopisuje swoje na górze.
+ */
+export function parseAuthenticationResults(
+  rawHeaders: string,
+  { fromDomain, imapHost }: { fromDomain?: string | null; imapHost: string },
+): MessageAuthentication | null {
+  const lines = unfoldHeaderLines(rawHeaders);
+  const isResult = (line: string) => line.toLowerCase().startsWith(AUTHENTICATION_HEADER);
+  const first = lines.findIndex(isResult);
+  if (first < 0) return null;
+
+  let merged: HeaderResults | null = null;
+  for (const line of lines.slice(first)) {
+    if (!isResult(line)) break;
+    const next = parseHeaderResults(line.slice(AUTHENTICATION_HEADER.length).trim());
+    if (!merged) {
+      if (!next) return null;
+      merged = next;
+      continue;
+    }
+    const sameServer = next?.server && merged.server && ownerDomain(next.server) === ownerDomain(merged.server);
+    if (!next || !sameServer) break;
+    merged.spf ??= next.spf;
+    merged.dmarc ??= next.dmarc;
+    merged.dkim.push(...next.dkim);
+  }
+  if (!merged) return null;
   return {
-    spf,
-    dkim: pickDkim(dkimResults, extractDomain(fromDomain)),
-    dmarc,
-    server,
+    spf: merged.spf,
+    dkim: pickDkim(merged.dkim, extractDomain(fromDomain)),
+    dmarc: merged.dmarc,
+    server: merged.server,
+    trusted: signedByMailbox(merged.server, imapHost),
   };
 }
 
@@ -289,7 +341,10 @@ export async function getMessageDetails(
         receivedAt: toIsoDate(message.internalDate),
         messageId: parsed.messageId ?? null,
         size: message.size ?? 0,
-        authentication: parseAuthenticationResults(rawHeaders, extractDomain(from?.address)),
+        authentication: parseAuthenticationResults(rawHeaders, {
+          fromDomain: from?.address,
+          imapHost: config.imap.host,
+        }),
         mailer: headerText(parsed.headers.get("user-agent")) ?? headerText(parsed.headers.get("x-mailer")),
       };
     } finally {

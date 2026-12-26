@@ -16,6 +16,7 @@ describe("senderVerdict", () => {
           dkim: null,
           dmarc: { result: "pass", domain: "acme.com" },
           server: "mx.acme.test",
+          trusted: true,
         },
         "anna@acme.com",
       ),
@@ -34,6 +35,7 @@ describe("senderVerdict", () => {
           dkim: { result: "pass", domain: "acme.com" },
           dmarc: null,
           server: "mx.acme.test",
+          trusted: true,
         },
         "anna@acme.com",
       ).tone,
@@ -46,6 +48,7 @@ describe("senderVerdict", () => {
           dkim: { result: "fail", domain: "other.test" },
           dmarc: null,
           server: "mx.acme.test",
+          trusted: true,
         },
         "anna@acme.com",
       ).tone,
@@ -60,6 +63,7 @@ describe("senderVerdict", () => {
           dkim: { result: "pass", domain: "mailer.vendor.test" },
           dmarc: null,
           server: "mx.acme.test",
+          trusted: true,
         },
         "anna@acme.com",
       ),
@@ -68,6 +72,33 @@ describe("senderVerdict", () => {
       title: "Brak danych o nadawcy",
       description: "Serwer Twojej poczty nie podał wyniku sprawdzenia.",
     });
+  });
+
+  it("nie potwierdza wyniku, którego nie podał serwer skrzynki", () => {
+    const verdict = senderVerdict(
+      {
+        spf: null,
+        dkim: null,
+        dmarc: { result: "pass", domain: "bank.test" },
+        server: "mx.google.com",
+        trusted: false,
+      },
+      "kontakt@bank.test",
+    );
+    expect(verdict.tone).toBe("neutral");
+    expect(verdict.title).toBe("Nie wiadomo, kto wysłał");
+    expect(verdict.description).toContain("serwer mx.google.com");
+  });
+
+  it("uznaje domenę nadrzędną, ale nie obcą o podobnej nazwie", () => {
+    const tone = (domain: string) =>
+      senderVerdict(
+        { spf: null, dkim: null, dmarc: { result: "pass", domain }, server: "mx.acme.test", trusted: true },
+        "faktury@biuro.bank.test",
+      ).tone;
+    expect(tone("bank.test")).toBe("success");
+    expect(tone("ank.test")).toBe("neutral");
+    expect(tone("evil.test")).toBe("neutral");
   });
 
   it("ostrzega, gdy DMARC ma wynik fail albo wszystkie sprawdzenia nie przeszły", () => {
@@ -83,6 +114,7 @@ describe("senderVerdict", () => {
           dkim: null,
           dmarc: { result: "fail", domain: "acme.com" },
           server: "mx.acme.test",
+          trusted: true,
         },
         "anna@acme.com",
       ),
@@ -95,6 +127,7 @@ describe("senderVerdict", () => {
           dkim: { result: "fail", domain: "acme.com" },
           dmarc: { result: "none", domain: null },
           server: "mx.acme.test",
+          trusted: true,
         },
         "anna@acme.com",
       ),
@@ -115,6 +148,7 @@ describe("senderVerdict", () => {
           dkim: { result: "none", domain: null },
           dmarc: null,
           server: null,
+          trusted: false,
         },
         "anna@acme.com",
       ),

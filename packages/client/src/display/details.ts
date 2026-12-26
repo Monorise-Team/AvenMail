@@ -38,32 +38,33 @@ export function senderVerdict(
 ): SenderVerdict {
   if (!authentication) return UNKNOWN_VERDICT;
 
+  const { spf, dkim, dmarc, server, trusted } = authentication;
   const fromDomain = domainOf(fromAddress);
-  const matchesFrom = (domain: string | null): boolean =>
-    Boolean(fromDomain && domain && domainOf(domain) === fromDomain);
-  const verified = (domain: string | null): SenderVerdict => ({
-    tone: "success",
-    title: "Nadawca potwierdzony",
-    description: domain
-      ? `Serwer Twojej poczty sprawdził, że wiadomość wysłano z domeny ${domain}.`
-      : "Serwer Twojej poczty potwierdził domenę nadawcy.",
-  });
+  // Domena z wyniku to domena nadawcy albo jej nadrzędna, np. acme.com dla faktury@biuro.acme.com
+  const matchesFrom = (check: AuthenticationCheck | null): boolean => {
+    const domain = domainOf(check?.domain);
+    return Boolean(fromDomain && domain && (fromDomain === domain || fromDomain.endsWith(`.${domain}`)));
+  };
 
-  const { spf, dkim, dmarc } = authentication;
-  if (dmarc?.result === "pass") return verified(domainOf(dmarc.domain) ?? fromDomain);
   if (dmarc?.result === "fail") return UNVERIFIED_VERDICT;
-  if ((dkim?.result === "pass" && matchesFrom(dkim.domain)) || (spf?.result === "pass" && matchesFrom(spf.domain))) {
-    return verified(fromDomain);
-  }
-
-  const evaluated = [spf, dkim, dmarc].filter(
-    (check): check is AuthenticationCheck => check !== null && check.result !== "none",
-  );
-  if (evaluated.length > 0 && evaluated.every((check) => check.result === "fail" || check.result === "softfail")) {
+  const checks = [spf, dkim, dmarc].filter((check) => check !== null && check.result !== "none");
+  if (checks.length > 0 && checks.every((check) => check?.result === "fail" || check?.result === "softfail")) {
     return UNVERIFIED_VERDICT;
   }
 
-  return UNKNOWN_VERDICT;
+  if (![dmarc, dkim, spf].some((check) => check?.result === "pass" && matchesFrom(check))) return UNKNOWN_VERDICT;
+  if (!trusted) {
+    return {
+      tone: "neutral",
+      title: "Nie wiadomo, kto wysłał",
+      description: `Wynik sprawdzenia podał ${server ? `serwer ${server}` : "nieznany serwer"}, a nie serwer Twojej skrzynki, więc mógł go wpisać sam nadawca.`,
+    };
+  }
+  return {
+    tone: "success",
+    title: "Nadawca potwierdzony",
+    description: `Serwer Twojej poczty sprawdził, że wiadomość wysłano z domeny ${fromDomain}.`,
+  };
 }
 
 export function formatAuthenticationCheck(check: AuthenticationCheck | null | undefined): string {

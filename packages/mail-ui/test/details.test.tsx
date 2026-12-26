@@ -55,6 +55,7 @@ const details: MessageDetails = {
     dkim: { result: "pass", domain: "bank.test" },
     dmarc: { result: "pass", domain: "bank.test" },
     server: "mx.acme.test",
+    trusted: true,
   },
   mailer: "AvenMail",
 };

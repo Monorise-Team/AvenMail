@@ -212,6 +212,7 @@ describe("schematy", () => {
           dkim: { result: "pass", domain: "bank.test" },
           dmarc: { result: "pass", domain: "bank.test" },
           server: "mx.acme.test",
+          trusted: true,
         },
       }).authentication?.dmarc?.result,
     ).toBe("pass");
@@ -225,6 +226,7 @@ describe("schematy", () => {
           dkim: null,
           dmarc: null,
           server: null,
+          trusted: false,
         },
       }).success,
     ).toBe(false);

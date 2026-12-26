@@ -13,11 +13,12 @@ describe("parseAuthenticationResults", () => {
       "Treść wiadomości",
     ].join("\r\n");
 
-    expect(parseAuthenticationResults(headers, "bank.test")).toEqual({
+    expect(parseAuthenticationResults(headers, { fromDomain: "bank.test", imapHost: "imap.acme.test" })).toEqual({
       spf: { result: "pass", domain: "bank.test" },
       dkim: { result: "pass", domain: "bank.test" },
       dmarc: { result: "pass", domain: "bank.test" },
       server: "mx.google.com",
+      trusted: false,
     });
   });
 
@@ -28,11 +29,12 @@ describe("parseAuthenticationResults", () => {
       " dmarc=fail action=oreject header.from=acme.com;",
     ].join("\r\n");
 
-    expect(parseAuthenticationResults(headers, "acme.com")).toEqual({
+    expect(parseAuthenticationResults(headers, { fromDomain: "acme.com", imapHost: "imap.acme.test" })).toEqual({
       spf: { result: "pass", domain: "acme.com" },
       dkim: { result: "fail", domain: "vendor.test" },
       dmarc: { result: "fail", domain: "acme.com" },
       server: null,
+      trusted: false,
     });
   });
 
@@ -44,11 +46,12 @@ describe("parseAuthenticationResults", () => {
       " dmarc=temperror (dns; timeout) header.from=<bank.test>",
     ].join("\r\n");
 
-    expect(parseAuthenticationResults(headers, "bank.test")).toEqual({
+    expect(parseAuthenticationResults(headers, { fromDomain: "bank.test", imapHost: "imap.acme.test" })).toEqual({
       spf: { result: "softfail", domain: "bank.test" },
       dkim: { result: "pass", domain: "bank.test" },
       dmarc: { result: "temperror", domain: "bank.test" },
       server: "mx.acme.test",
+      trusted: true,
     });
   });
 
@@ -59,7 +62,9 @@ describe("parseAuthenticationResults", () => {
       " dkim=pass header.d=mailer.vendor.test;",
       " dkim=pass header.d=bank.test",
     ].join("\r\n");
-    expect(parseAuthenticationResults(withFromPass, "bank.test")?.dkim).toEqual({
+    expect(
+      parseAuthenticationResults(withFromPass, { fromDomain: "bank.test", imapHost: "imap.acme.test" })?.dkim,
+    ).toEqual({
       result: "pass",
       domain: "bank.test",
     });
@@ -69,7 +74,9 @@ describe("parseAuthenticationResults", () => {
       " dkim=fail header.d=bank.test;",
       " dkim=pass header.d=mailer.vendor.test",
     ].join("\r\n");
-    expect(parseAuthenticationResults(withOtherPass, "bank.test")?.dkim).toEqual({
+    expect(
+      parseAuthenticationResults(withOtherPass, { fromDomain: "bank.test", imapHost: "imap.acme.test" })?.dkim,
+    ).toEqual({
       result: "pass",
       domain: "mailer.vendor.test",
     });
@@ -79,7 +86,9 @@ describe("parseAuthenticationResults", () => {
       " dkim=fail header.d=first.test;",
       " dkim=temperror header.d=bank.test",
     ].join("\r\n");
-    expect(parseAuthenticationResults(withoutPass, "bank.test")?.dkim).toEqual({
+    expect(
+      parseAuthenticationResults(withoutPass, { fromDomain: "bank.test", imapHost: "imap.acme.test" })?.dkim,
+    ).toEqual({
       result: "fail",
       domain: "first.test",
     });
@@ -91,25 +100,66 @@ describe("parseAuthenticationResults", () => {
       "Authentication-Results: fake.bank.test; spf=pass smtp.mailfrom=bank.test; dkim=pass header.d=bank.test; dmarc=pass header.from=bank.test",
     ].join("\r\n");
 
-    expect(parseAuthenticationResults(headers, "bank.test")).toEqual({
+    expect(parseAuthenticationResults(headers, { fromDomain: "bank.test", imapHost: "imap.acme.test" })).toEqual({
       spf: { result: "fail", domain: "evil.test" },
       dkim: null,
       dmarc: { result: "fail", domain: "bank.test" },
       server: "mx.acme.test",
+      trusted: true,
     });
   });
 
   it("zwraca null, gdy brak nagłówka, oraz pomija nieznane wyniki", () => {
     expect(
-      parseAuthenticationResults("From: anna@acme.test\r\nSubject: Hej\r\n\r\nAuthentication-Results: x; spf=pass"),
+      parseAuthenticationResults("From: anna@acme.test\r\nSubject: Hej\r\n\r\nAuthentication-Results: x; spf=pass", {
+        imapHost: "imap.acme.test",
+      }),
     ).toBeNull();
     expect(
-      parseAuthenticationResults("Authentication-Results: mx.acme.test; spf=bestguesspass smtp.mailfrom=a.test"),
+      parseAuthenticationResults("Authentication-Results: mx.acme.test; spf=bestguesspass smtp.mailfrom=a.test", {
+        imapHost: "imap.acme.test",
+      }),
     ).toEqual({
       spf: null,
       dkim: null,
       dmarc: null,
       server: "mx.acme.test",
+      trusted: true,
+    });
+  });
+
+  it("ufa wynikowi tylko od serwera tej skrzynki", () => {
+    const trusted = (server: string, imapHost: string) =>
+      parseAuthenticationResults(`Authentication-Results: ${server}dmarc=pass header.from=bank.test`, { imapHost })
+        ?.trusted;
+
+    expect(trusted("mx.google.com; ", "imap.gmail.com")).toBe(true);
+    expect(trusted("", "outlook.office365.com")).toBe(true);
+    expect(trusted("mail.acme.com.pl; ", "imap.acme.com.pl")).toBe(true);
+    expect(trusted("mx.zohomail.eu; ", "imap.zoho.eu")).toBe(true);
+
+    // Serwer bez sprawdzania nadawców zostawia nagłówek wpisany przez nadawcę
+    expect(trusted("mx.google.com; ", "imap.acme.test")).toBe(false);
+    expect(trusted("mx.evil.com.pl; ", "imap.acme.com.pl")).toBe(false);
+    expect(trusted("acme.test.evil.test; ", "imap.acme.test")).toBe(false);
+    expect(trusted("", "imap.acme.test")).toBe(false);
+    expect(trusted("10.0.0.1; ", "10.0.0.1")).toBe(false);
+  });
+
+  it("łączy sąsiednie nagłówki tego samego serwera, a dalszych nie czyta", () => {
+    const headers = [
+      "Authentication-Results: bimi.icloud.com; bimi=none",
+      "Authentication-Results: dmarc.icloud.com; dmarc=pass header.from=bank.test",
+      "Authentication-Results: dkim-verifier.icloud.com; dkim=pass header.d=bank.test",
+      "Received: from evil.test by mx.icloud.com",
+      "Authentication-Results: spf.icloud.com; spf=pass smtp.mailfrom=bank.test",
+    ].join("\r\n");
+    expect(parseAuthenticationResults(headers, { fromDomain: "bank.test", imapHost: "imap.mail.me.com" })).toEqual({
+      spf: null,
+      dkim: { result: "pass", domain: "bank.test" },
+      dmarc: { result: "pass", domain: "bank.test" },
+      server: "bimi.icloud.com",
+      trusted: true,
     });
   });
 });
