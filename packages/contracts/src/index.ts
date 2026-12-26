@@ -228,9 +228,16 @@ export type Contact = Address;
 export const ContactsList = z.array(Contact).max(MAX_CONTACTS);
 export type ContactsList = z.infer<typeof ContactsList>;
 
+/** Najwyżej tyle identyfikatorów z `References` wraca w podsumowaniu wiadomości. */
+export const MAX_SUMMARY_REFERENCES = 30;
+/** Najwyżej tyle wiadomości wraca w jednej rozmowie. */
+export const MAX_THREAD_MESSAGES = 100;
+
 export const MessageSummary = z.object({
   uid: z.number().int(),
   messageId: z.string().nullable(),
+  inReplyTo: z.string().nullable(),
+  references: z.array(z.string()).max(MAX_SUMMARY_REFERENCES),
   subject: z.string(),
   from: Address.nullable(),
   to: z.array(Address),
@@ -244,6 +251,14 @@ export const MessageSummary = z.object({
   size: z.number().int(),
 });
 export type MessageSummary = z.infer<typeof MessageSummary>;
+
+export const ThreadMessage = MessageSummary.extend({
+  folder: z.string(),
+});
+export type ThreadMessage = z.infer<typeof ThreadMessage>;
+
+export const ThreadMessagesList = z.array(ThreadMessage).max(MAX_THREAD_MESSAGES);
+export type ThreadMessagesList = z.infer<typeof ThreadMessagesList>;
 
 export const MessagePage = z.object({
   folder: z.string(),
@@ -296,7 +311,7 @@ export const Message = MessageSummary.extend({
   cc: z.array(Address),
   bcc: z.array(Address),
   replyTo: z.array(Address),
-  inReplyTo: z.string().nullable(),
+  // Pełna wiadomość zachowuje całą listę identyfikatorów, bo odpowiedź wymaga wszystkich
   references: z.array(z.string()),
   /** HTML do wyświetlenia w ramce bez skryptów; obrazy z załączników są już wstawione. */
   html: z.string().nullable(),

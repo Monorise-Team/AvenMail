@@ -16,6 +16,8 @@ import {
   Health,
   MailAccountInput,
   MAX_CONTACTS,
+  MAX_SUMMARY_REFERENCES,
+  MAX_THREAD_MESSAGES,
   Me,
   Message,
   MessageDetails,
@@ -24,6 +26,8 @@ import {
   PROVIDER_PRESETS,
   SearchRequest,
   SendRequest,
+  ThreadMessage,
+  ThreadMessagesList,
 } from "../src/index.js";
 
 describe("dostawcy poczty", () => {
@@ -122,10 +126,12 @@ describe("schematy", () => {
     ).toMatchObject({ folder: "Drafts", uid: 8 });
   });
 
-  it("MessageSummary ma flagę draft, a Message zawiera pole bcc", () => {
+  it("MessageSummary ma flagę draft i ogranicza references, a Message zachowuje pełną listę i bcc", () => {
     const summary = {
       uid: 1,
       messageId: null,
+      inReplyTo: null,
+      references: [],
       subject: "Szkic",
       from: null,
       to: [],
@@ -139,19 +145,33 @@ describe("schematy", () => {
       size: 10,
     };
     expect(MessageSummary.parse(summary).draft).toBe(true);
+    const maxRefs = Array.from({ length: MAX_SUMMARY_REFERENCES }, (_, i) => `<r${i}@acme.test>`);
+    const tooManyRefs = [...maxRefs, "<extra@acme.test>"];
+    expect(MessageSummary.parse({ ...summary, references: maxRefs }).references).toHaveLength(MAX_SUMMARY_REFERENCES);
+    expect(MessageSummary.safeParse({ ...summary, references: tooManyRefs }).success).toBe(false);
     expect(
       Message.parse({
         ...summary,
+        references: tooManyRefs,
         cc: [],
         bcc: [{ name: "Ewa", address: "ewa@acme.test" }],
         replyTo: [],
-        inReplyTo: null,
-        references: [],
         html: null,
         text: "Treść",
         attachments: [],
-      }).bcc,
-    ).toEqual([{ name: "Ewa", address: "ewa@acme.test" }]);
+      }),
+    ).toMatchObject({
+      bcc: [{ name: "Ewa", address: "ewa@acme.test" }],
+      references: tooManyRefs,
+    });
+
+    const threadItem = { ...summary, folder: "Sent" };
+    expect(ThreadMessage.parse(threadItem).folder).toBe("Sent");
+    const fullThread = Array.from({ length: MAX_THREAD_MESSAGES }, (_, i) => ({ ...threadItem, uid: i + 1 }));
+    expect(ThreadMessagesList.parse(fullThread)).toHaveLength(MAX_THREAD_MESSAGES);
+    expect(ThreadMessagesList.safeParse([...fullThread, { ...threadItem, uid: MAX_THREAD_MESSAGES + 1 }]).success).toBe(
+      false,
+    );
   });
 
   it("waliduje kontakt i listę do 500 kontaktów", () => {
