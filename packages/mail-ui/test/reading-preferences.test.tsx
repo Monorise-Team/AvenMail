@@ -86,6 +86,7 @@ function createClient(): AvenClient {
         Promise.resolve(detail(inboxMessages.find((item) => item.uid === uid) ?? summary(uid, "Inna", false))),
       search,
       change,
+      contacts: () => Promise.resolve([]),
     },
   } as unknown as AvenClient;
 }
@@ -203,6 +204,27 @@ describe("ustawienia czytania i filtr nieprzeczytanych", () => {
     await settle(1_000);
     expect(change).not.toHaveBeenCalled();
 
+    fireEvent.click(screen.getByText("Nowa umowa"));
+    await settle(1_000);
+    expect(change).not.toHaveBeenCalled();
+
+    // Ręczna zmiana stanu przeczytania przed upływem 2 s anuluje czekający timer
+    fireEvent.keyDown(window, { key: "u" });
+    await settle();
+    expect(change).toHaveBeenCalledTimes(1);
+    change.mockClear();
+
+    await settle(1_500);
+    expect(change).not.toHaveBeenCalled();
+
+    // Oznaczamy z powrotem jako nieprzeczytane, żeby sprawdzić pełne odliczanie po ponownym otwarciu
+    fireEvent.keyDown(window, { key: "u" });
+    await settle();
+    expect(change).toHaveBeenCalledTimes(1);
+    change.mockClear();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    await settle();
     fireEvent.click(screen.getByText("Nowa umowa"));
     await settle(1_900);
     expect(change).not.toHaveBeenCalled();
