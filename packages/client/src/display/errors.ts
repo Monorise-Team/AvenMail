@@ -20,6 +20,7 @@ const MESSAGES: Record<string, string> = {
     "Ten serwer albo port nie jest dozwolony. Użyj publicznego serwera poczty i portów 993 (IMAP) oraz 465 albo 587 (SMTP).",
   MAIL_TIMEOUT: "Serwer poczty nie odpowiedział na czas. Spróbuj ponownie.",
   MAIL_REJECTED: "Serwer poczty odrzucił wiadomość.",
+  UNSUBSCRIBE_FAILED: "Nadawca nie przyjął prośby o wypisanie.",
   INTERNAL_ERROR: "Coś poszło nie tak po naszej stronie. Spróbuj ponownie.",
 };
 

@@ -54,7 +54,7 @@ function extractDomain(raw: string | null | undefined): string | null {
 }
 
 /** Zwraca rozwinięte nagłówki przed pustą linią oddzielającą treść wiadomości. */
-function unfoldHeaderLines(rawHeaders: string): string[] {
+export function unfoldHeaderLines(rawHeaders: string): string[] {
   const head = rawHeaders.split(/\r?\n\r?\n/, 1)[0] ?? "";
   const lines: string[] = [];
   for (const line of head.split(/\r?\n/)) {
@@ -70,7 +70,7 @@ function unfoldHeaderLines(rawHeaders: string): string[] {
 
 const AUTHENTICATION_HEADER = "authentication-results:";
 
-function findTopHeader(rawHeaders: string, name: string): string | null {
+export function findTopHeader(rawHeaders: string, name: string): string | null {
   const target = `${name.toLowerCase()}:`;
   const line = unfoldHeaderLines(rawHeaders).find((entry) => entry.toLowerCase().startsWith(target));
   return line ? line.slice(target.length).trim() : null;

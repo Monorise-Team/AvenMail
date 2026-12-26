@@ -1,5 +1,5 @@
 import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { BlockList, isIP } from "node:net";
 import { MailError } from "./errors.js";
 
 /**
@@ -30,6 +30,15 @@ const V4_BLOCKED: [number, number][] = [
   [0xf0000000, 4], // 240.0.0.0/4
 ];
 
+/** Publiczne IPv6 to tylko `2000::/3`; reszta to sieci lokalne, a część niesie w sobie adres IPv4 (np. NAT64). */
+const V6_PUBLIC = new BlockList();
+V6_PUBLIC.addSubnet("2000::", 3, "ipv6");
+const V6_BLOCKED = new BlockList();
+V6_BLOCKED.addSubnet("2001::", 23, "ipv6"); // zadania specjalne, w tym tunele Teredo z adresem IPv4
+V6_BLOCKED.addSubnet("2001:db8::", 32, "ipv6"); // dokumentacja
+V6_BLOCKED.addSubnet("2002::", 16, "ipv6"); // tunele 6to4 z adresem IPv4
+V6_BLOCKED.addSubnet("3fff::", 20, "ipv6"); // dokumentacja
+
 function ipv4ToInt(ip: string): number {
   return ip.split(".").reduce((acc, part) => (acc << 8) + Number(part), 0) >>> 0;
 }
@@ -42,15 +51,9 @@ export function isPrivateAddress(address: string): boolean {
     const value = ipv4ToInt(address);
     return V4_BLOCKED.some(([base, bits]) => (value & (bits === 0 ? 0 : (~0 << (32 - bits)) >>> 0)) >>> 0 === base);
   }
-  const v6 = address.toLowerCase();
-  return (
-    v6 === "::" ||
-    v6 === "::1" ||
-    v6.startsWith("fc") ||
-    v6.startsWith("fd") ||
-    /^fe[89ab]/.test(v6) ||
-    v6.startsWith("ff")
-  );
+  // Adres ze strefą, np. `fe80::1%en0`, jest zawsze lokalny
+  if (isIP(address) !== 6 || address.includes("%")) return true;
+  return !V6_PUBLIC.check(address, "ipv6") || V6_BLOCKED.check(address, "ipv6");
 }
 
 /**

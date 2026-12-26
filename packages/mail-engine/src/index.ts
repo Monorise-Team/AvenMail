@@ -28,6 +28,7 @@ export {
 export { searchQuery } from "./search.js";
 export { sendMessage, verifySmtp } from "./smtp.js";
 export type { AttachmentContent, MailboxConfig } from "./types.js";
+export { unsubscribe, unsubscribeOptions } from "./unsubscribe.js";
 
 /** Sprawdza logowanie do IMAP i SMTP przed zapisaniem skrzynki. */
 export async function verifyMailbox(config: MailboxConfig, policy: HostPolicy): Promise<void> {

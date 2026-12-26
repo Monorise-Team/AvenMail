@@ -696,6 +696,36 @@ export const ROUTES = {
       504: ["MAIL_TIMEOUT"],
     },
   },
+  unsubscribeMessage: {
+    method: "POST",
+    path: `${API_PREFIX}/accounts/{id}/messages/{uid}/unsubscribe`,
+    operationId: "unsubscribeMessage",
+    tag: "Mail",
+    summary: "Wypisanie z listy mailingowej",
+    description:
+      "Wysyła prośbę o wypisanie (RFC 8058) na adres z nagłówka `List-Unsubscribe` tej wiadomości; adresu nie da się podać " +
+      "w żądaniu. Działa tylko dla wiadomości, która w polu `unsubscribe` ma sposób `request`. Kod `UNSUBSCRIBE_FAILED` " +
+      "oznacza, że serwer nadawcy nie przyjął prośby. Wymaga uprawnienia `avenmail.mail.read`.",
+    auth: "user",
+    successStatus: 200,
+    envelope: true,
+    parameters: [ACCOUNT_ID_PARAM, MESSAGE_UID_PARAM, REQUIRED_FOLDER_QUERY_PARAM],
+    dataSchemaName: "EmptyResult",
+    dataSchema: EmptyResult,
+    responseSchemaName: "EmptyResponse",
+    responseDescription: "Serwer nadawcy przyjął prośbę.",
+    errors: {
+      401: ["UNAUTHENTICATED"],
+      403: ["PRODUCT_ACCESS_REQUIRED", "PERMISSION_DENIED"],
+      404: ["NOT_FOUND"],
+      422: ["VALIDATION_FAILED", "MAIL_AUTH_FAILED", "MAIL_HOST_NOT_ALLOWED"],
+      429: ["RATE_LIMITED"],
+      500: ["INTERNAL_ERROR"],
+      502: ["MAIL_CONNECTION_FAILED", "UNSUBSCRIBE_FAILED"],
+      503: ["INTERNAL_ERROR"],
+      504: ["MAIL_TIMEOUT"],
+    },
+  },
   getAttachment: {
     method: "GET",
     path: `${API_PREFIX}/accounts/{id}/messages/{uid}/attachments/{attachmentId}`,

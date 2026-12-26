@@ -16,10 +16,19 @@ describe("ochrona przed łączeniem z siecią wewnętrzną", () => {
     "fd00::1",
     "fe80::1",
     "::ffff:10.0.0.1",
+    "::ffff:a00:1",
+    "FE80::1%en0",
+    "64:ff9b::a00:1",
+    "2002:a00:1::1",
+    "2001:0:a00:1::1",
+    "2001:db8::1",
+    "ff02::1",
+    "nie-adres",
   ])("%s to adres prywatny", (address) => expect(isPrivateAddress(address)).toBe(true));
 
-  it.each(["8.8.8.8", "1.1.1.1", "172.32.0.1", "2a00:1450:4001::1"])("%s to adres publiczny", (address) =>
-    expect(isPrivateAddress(address)).toBe(false),
+  it.each(["8.8.8.8", "1.1.1.1", "172.32.0.1", "2a00:1450:4001::1", "2001:4860:4860::8888", "::ffff:8.8.8.8"])(
+    "%s to adres publiczny",
+    (address) => expect(isPrivateAddress(address)).toBe(false),
   );
 
   it("odrzuca serwer w sieci prywatnej i port spoza IMAP", async () => {

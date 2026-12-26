@@ -40,6 +40,7 @@ import { MessageAttachments } from "./Attachments.js";
 import { MessageBody } from "./MessageBody.js";
 import { MessageDetailsDialog } from "./MessageDetailsDialog.js";
 import { MoveMenuItems } from "./MessageMenu.js";
+import { Unsubscribe } from "./Unsubscribe.js";
 
 /** Szersza lista nie ściska treści poniżej wygodnej szerokości; w wąskim oknie karta zajmuje całe miejsce. */
 const CARD_BY_PANE: Record<ReadingPane, string> = {
@@ -299,9 +300,12 @@ export function Reader({
               {message.bcc.length ? ` · UDW: ${formatAddresses(message.bcc)}` : ""}
             </p>
           </div>
-          <time className="shrink-0 text-xs text-text-tertiary" dateTime={message.date}>
-            {readerDate(message.date)}
-          </time>
+          <div className="flex shrink-0 items-center gap-3">
+            <time className="text-xs text-text-tertiary" dateTime={message.date}>
+              {readerDate(message.date)}
+            </time>
+            <Unsubscribe accountId={accountId} folder={folder} message={message} canSend={Boolean(actions.onMailto)} />
+          </div>
         </div>
         {message.html ? (
           <MessageBody html={message.html} originalColors={originalColors} onMailto={actions.onMailto} />

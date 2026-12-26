@@ -29,6 +29,7 @@ export const ERROR_CODES = [
   "MAIL_HOST_NOT_ALLOWED",
   "MAIL_TIMEOUT",
   "MAIL_REJECTED",
+  "UNSUBSCRIBE_FAILED",
   "INTERNAL_ERROR",
 ] as const;
 export const ErrorCode = z.enum(ERROR_CODES);
@@ -292,6 +293,17 @@ export const AttachmentRef = MessageRef.extend({
 });
 export type AttachmentRef = z.infer<typeof AttachmentRef>;
 
+/** Sposób wypisania się z listy mailingowej z nagłówka `List-Unsubscribe` (RFC 2369 i RFC 8058). */
+export const UnsubscribeOption = z.discriminatedUnion("type", [
+  /** Serwer AvenMail sam wysyła prośbę do tego hosta (`POST …/unsubscribe`). */
+  z.object({ type: z.literal("request"), host: z.string() }),
+  /** Wiadomość na adres listy, jako link `mailto:`. */
+  z.object({ type: z.literal("mail"), url: z.string() }),
+  /** Strona nadawcy do otwarcia w przeglądarce. */
+  z.object({ type: z.literal("page"), host: z.string(), url: z.string() }),
+]);
+export type UnsubscribeOption = z.infer<typeof UnsubscribeOption>;
+
 export const Message = MessageSummary.extend({
   cc: z.array(Address),
   bcc: z.array(Address),
@@ -302,6 +314,8 @@ export const Message = MessageSummary.extend({
   html: z.string().nullable(),
   text: z.string().nullable(),
   attachments: z.array(Attachment),
+  /** Sposoby wypisania się, od najwygodniejszego; brak, gdy to nie lista mailingowa albo wiadomość jest w spamie. */
+  unsubscribe: z.array(UnsubscribeOption).min(1).optional(),
 });
 export type Message = z.infer<typeof Message>;
 
