@@ -20,6 +20,7 @@ import * as draftByUid from "@/app/api/v1/accounts/[id]/drafts/[uid]/route";
 import * as folders from "@/app/api/v1/accounts/[id]/folders/route";
 import * as messageDetails from "@/app/api/v1/accounts/[id]/messages/[uid]/details/route";
 import * as messageSource from "@/app/api/v1/accounts/[id]/messages/[uid]/source/route";
+import * as messageThread from "@/app/api/v1/accounts/[id]/messages/[uid]/thread/route";
 import * as send from "@/app/api/v1/accounts/[id]/send/route";
 import * as accounts from "@/app/api/v1/accounts/route";
 import * as health from "@/app/api/v1/health/route";
@@ -612,6 +613,15 @@ describe("API: sesja, Core SDK, uprawnienia i ochrona CSRF", () => {
       await call(
         messageSource.GET,
         `/accounts/${id}/messages/1/source?folder=INBOX`,
+        { token: senderToken },
+        { id, uid: "1" },
+      ),
+    ).toMatchObject({ status: 403, body: { error: { code: "PERMISSION_DENIED" } } });
+
+    expect(
+      await call(
+        messageThread.GET,
+        `/accounts/${id}/messages/1/thread?folder=INBOX`,
         { token: senderToken },
         { id, uid: "1" },
       ),
