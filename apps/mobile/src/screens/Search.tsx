@@ -23,15 +23,16 @@ import { useSelection } from "../use-selection";
 
 /** Wyszukiwanie wiadomości w otwartym folderze; wyniki żyją tylko w pamięci (ADR-0124). */
 export function Search({ route, navigation }: NativeStackScreenProps<RootStackParams, "Search">) {
-  const { accountId, folder: path } = route.params;
+  const { accountId, folder: path, query: initialQuery } = route.params;
   const { colors, gap } = useMobileTheme();
   const { preferences } = useAppState();
   const folder = useFolder(accountId, path);
   const folderName = folder ? folderLabel(folder) : path === "INBOX" ? "Odebrane" : path;
   const placeholder = searchPlaceholder(folderName);
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
-  const [input, setInput] = useState("");
-  const [submitted, setSubmitted] = useState<string | null>(null);
+  const initialSubmitted = initialQuery ? normalizeSearch(initialQuery) : null;
+  const [input, setInput] = useState(initialQuery ?? "");
+  const [submitted, setSubmitted] = useState<string | null>(initialSubmitted);
   const search = useSearch(accountId, path, submitted);
   const selection = useSelection(`${accountId}:${path}:${submitted}`);
 
@@ -56,7 +57,7 @@ export function Search({ route, navigation }: NativeStackScreenProps<RootStackPa
               ref={inputRef}
               label={placeholder}
               placeholder={placeholder}
-              autoFocus
+              autoFocus={initialSubmitted === null}
               returnKeyType="search"
               autoCorrect={false}
               autoCapitalize="none"

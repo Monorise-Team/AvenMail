@@ -1,6 +1,8 @@
 import type { Message, ThreadMessage } from "@aven/client";
+import type { Address } from "@aven/contracts";
 import {
   canSendMail,
+  contactCardLabel,
   displayName,
   draftFromMessage,
   folderLabel,
@@ -42,7 +44,7 @@ import ReplyAll from "lucide-react-native/icons/reply-all";
 import Star from "lucide-react-native/icons/star";
 import Trash2 from "lucide-react-native/icons/trash-2";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { describeError } from "../api";
 import { useAppState } from "../app-state";
 import { useMessageActions } from "../message-actions";
@@ -76,29 +78,56 @@ const FilledStar: IconComponent = ({ size }) => {
 };
 
 /** Temat, nadawca, odbiorcy i data, a pod nimi `children`. */
-function MessageHead({ message, children }: { message: Message; children?: ReactNode }) {
+function MessageHead({
+  message,
+  onOpenContact,
+  children,
+}: {
+  message: Message;
+  onOpenContact?: (address: Address) => void;
+  children?: ReactNode;
+}) {
+  const { colors } = useMobileTheme();
   const sender = displayName(message.from);
   const recipients = [
     message.to.length > 0 ? `Do: ${formatAddresses(message.to)}` : null,
     message.cc.length > 0 ? `DW: ${formatAddresses(message.cc)}` : null,
     message.bcc.length > 0 ? `UDW: ${formatAddresses(message.bcc)}` : null,
   ].filter((line) => line !== null);
+  const senderIdentity = (
+    <>
+      <Avatar name={sender} seed={message.from?.address ?? "?"} size={40} />
+      <View style={styles.senderText}>
+        <AppText selectable={!(onOpenContact && message.from)} style={styles.senderName}>
+          {sender}
+        </AppText>
+        {message.from && message.from.address !== sender ? (
+          <AppText variant="muted" selectable={!(onOpenContact && message.from)} numberOfLines={1}>
+            {message.from.address}
+          </AppText>
+        ) : null}
+      </View>
+    </>
+  );
   return (
     <View style={styles.head}>
       <AppText variant="title" selectable style={styles.subject}>
         {message.subject || "(bez tematu)"}
       </AppText>
       <View style={styles.sender}>
-        <Avatar name={sender} seed={message.from?.address ?? "?"} size={40} />
-        <View style={styles.senderText}>
-          <AppText selectable style={styles.senderName}>
-            {sender}
-          </AppText>
-          {message.from && message.from.address !== sender ? (
-            <AppText variant="muted" selectable numberOfLines={1}>
-              {message.from.address}
-            </AppText>
-          ) : null}
+        {onOpenContact && message.from ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={contactCardLabel(sender)}
+            onPress={() => onOpenContact(message.from!)}
+            style={({ pressed }) => [styles.senderButton, pressed && { backgroundColor: colors.pressed }]}
+          >
+            {senderIdentity}
+          </Pressable>
+        ) : (
+          <View style={styles.senderButton}>{senderIdentity}</View>
+        )}
+        <View style={styles.senderMeta}>
           {recipients.map((line) => (
             <AppText key={line} variant="muted" selectable numberOfLines={2}>
               {line}
@@ -118,12 +147,13 @@ interface MessageContentProps {
   originalColors: boolean;
   /** Brak, gdy z tej skrzynki nie można wysyłać. */
   onWriteTo?: (address: string) => void;
+  onOpenContact?: (address: Address) => void;
 }
 
-function MessageContent({ message, messageRef, originalColors, onWriteTo }: MessageContentProps) {
+function MessageContent({ message, messageRef, originalColors, onWriteTo, onOpenContact }: MessageContentProps) {
   const files = useMemo(() => messageFiles(message, messageRef.folder), [message, messageRef.folder]);
   const head = (
-    <MessageHead message={message}>
+    <MessageHead message={message} onOpenContact={onOpenContact}>
       <Unsubscribe message={message} messageRef={messageRef} canSend={onWriteTo !== undefined} />
     </MessageHead>
   );
@@ -300,6 +330,9 @@ export function MessageView({ route, navigation }: NativeStackScreenProps<RootSt
               messageRef={ref}
               originalColors={originalColors}
               onWriteTo={canSend ? (to) => write(newDraft(account, { to })) : undefined}
+              onOpenContact={(address) =>
+                navigation.navigate("Contact", { accountId: ref.accountId, folder: ref.folder, address })
+              }
             />
           ) : error ? (
             <EmptyState icon={MailOpen} title="Nie udało się otworzyć wiadomości" description={describeError(error)} />
@@ -368,8 +401,10 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   head: { padding: 16, gap: 12 },
   subject: { fontSize: 20, lineHeight: 26 },
-  sender: { flexDirection: "row", gap: 12 },
+  sender: { gap: 4 },
+  senderButton: { flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 10 },
   senderText: { flex: 1, gap: 1 },
+  senderMeta: { paddingLeft: 52, gap: 1 },
   senderName: { fontWeight: "600" },
   htmlHead: { flexGrow: 0, maxHeight: "50%" },
   text: { paddingHorizontal: 16, paddingBottom: 16, fontSize: 15, lineHeight: 23 },

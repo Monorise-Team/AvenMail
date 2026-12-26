@@ -1,4 +1,5 @@
 import type { Draft } from "@aven/client/display";
+import type { Address } from "@aven/contracts";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
 export interface MessageRef {
@@ -19,11 +20,12 @@ export interface ComposeParams {
   problem?: string;
 }
 
-/** Ekrany na stosie: zakładki, a nad nimi otwarta wiadomość, pisanie, dodawanie skrzynki i nazwa folderu. */
+/** Ekrany na stosie: zakładki, a nad nimi otwarta wiadomość, karta kontaktu, szukanie, pisanie i foldery. */
 export type RootStackParams = {
   Tabs: undefined;
   Message: MessageRef;
-  Search: { accountId: string; folder: string };
+  Contact: { accountId: string; folder: string; address: Address };
+  Search: { accountId: string; folder: string; query?: string };
   Compose: ComposeParams;
   AddAccount: undefined;
   /** Nazwa nowego folderu w `parent` albo zmienianego `folder`. */
