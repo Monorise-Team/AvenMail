@@ -186,11 +186,11 @@ function MailboxItem({ mailbox }: { mailbox: SupportMailbox }) {
   const unencrypted = mailbox.imap.security === "none" || mailbox.smtp.security === "none";
   return (
     <li className="flex flex-col gap-4 rounded-card border border-border-secondary p-4">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <Avatar name={mailbox.ownerName ?? mailbox.email} seed={mailbox.email} />
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate text-sm font-semibold text-text-primary">{mailbox.email}</h2>
-          <p className="truncate text-xs text-text-secondary">
+        <div className="min-w-0 flex-1 basis-48">
+          <h2 className="text-sm font-semibold wrap-anywhere text-text-primary">{mailbox.email}</h2>
+          <p className="text-xs wrap-anywhere text-text-secondary">
             {mailbox.ownerName ?? "Osoba, której nie ma już w katalogu firmy"}
           </p>
         </div>
@@ -212,7 +212,7 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="min-w-0">
       <dt className="text-xs text-text-tertiary">{label}</dt>
-      <dd className="break-words text-text-primary">{children}</dd>
+      <dd className="wrap-anywhere text-text-primary">{children}</dd>
     </div>
   );
 }
