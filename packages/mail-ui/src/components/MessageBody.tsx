@@ -115,16 +115,23 @@ export function MessageBody({
   html,
   originalColors,
   foldHistory,
+  remoteImages,
+  onShowRemoteImages,
   onMailto,
 }: {
   html: string;
   originalColors: boolean;
   foldHistory?: boolean;
+  /** Kontrolowana zgoda na obrazy z internetu (np. żeby drukarka wiedziała, czy je pokazać). */
+  remoteImages?: boolean;
+  onShowRemoteImages?: () => void;
   onMailto?: (href: string) => void;
 }) {
   const { appearance, resolvedMode: mode } = useTheme();
   const { theme, fontScale: scale } = appearance;
-  const [remoteImages, setRemoteImages] = useState(false);
+  const [localRemoteImages, setLocalRemoteImages] = useState(false);
+  const showRemoteImages = remoteImages ?? localRemoteImages;
+  const allowRemoteImages = onShowRemoteImages ?? (() => setLocalRemoteImages(true));
   const { page, hasRemoteImages } = useMemo(() => {
     const tokens = resolveColors(mode, theme);
     const card = {
@@ -134,21 +141,21 @@ export function MessageBody({
       border: tokens["border-primary"]!,
     };
     return messageDocument(html, {
-      remoteImages,
+      remoteImages: showRemoteImages,
       colors: originalColors ? null : card,
       fontSize: Math.round(FONT_SIZE * fontScale[scale]),
       foldHistory,
     });
-  }, [html, remoteImages, originalColors, mode, theme, scale, foldHistory]);
+  }, [html, showRemoteImages, originalColors, mode, theme, scale, foldHistory]);
 
   return (
     <div className="flex flex-col gap-4">
-      {hasRemoteImages && !remoteImages ? (
+      {hasRemoteImages && !showRemoteImages ? (
         <div className="mr-card mr-strong flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2 text-xs text-text-secondary">
           <span className="min-w-0 flex-1 basis-60">
             Obrazy z internetu są ukryte, żeby nadawca nie wiedział, że otwierasz wiadomość.
           </span>
-          <Button size="xs" variant="outline" icon={<ImageIcon />} onClick={() => setRemoteImages(true)}>
+          <Button size="xs" variant="outline" icon={<ImageIcon />} onClick={allowRemoteImages}>
             Pokaż obrazy
           </Button>
         </div>

@@ -6,6 +6,7 @@ import type { Folder, MailAccount, MessageSummary } from "@aven/contracts";
 import { queryOptions, useQueries, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { useMailClient, type Platform } from "./context.js";
+import { changesInProgress } from "./message-actions.js";
 import { readPreferences, usePreferences } from "./preferences.js";
 
 const CHECK_MS = 60_000;
@@ -106,7 +107,7 @@ export function useNewMail({
       const updatedAt = queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0;
       if (queryClient.isFetching({ queryKey }) || Date.now() - updatedAt < FRESH_LIST_MS) return;
     }
-    if (queryClient.isMutating({ mutationKey: ["change-messages", activeId] })) return;
+    if (activeId && changesInProgress(queryClient, activeId)) return;
     void queryClient.invalidateQueries({ queryKey, exact: true });
   };
 

@@ -3,7 +3,18 @@
 import { folderLabel, moveTargets, normalizeSearch, type Thread } from "@aven/client/display";
 import type { Folder, MailAccount } from "@aven/contracts";
 import { CommandPalette, type CommandPaletteGroup, type CommandPaletteItem } from "@monorise-team/ui";
-import { FolderInput, Inbox, Keyboard, Palette, PenSquare, RefreshCw, Search, Settings, Users } from "lucide-react";
+import {
+  FolderInput,
+  Inbox,
+  Keyboard,
+  Palette,
+  PenSquare,
+  Printer,
+  RefreshCw,
+  Search,
+  Settings,
+  Users,
+} from "lucide-react";
 import type { MessageActions } from "../lib/message-actions.js";
 import { APPEARANCE_SECTION, MAIL_SECTION, MAILBOXES_SECTION, openHash } from "../lib/views.js";
 import { FOLDER_ICONS } from "./FolderIcon.js";
@@ -21,6 +32,8 @@ export interface MailCommandsProps {
   hasChecked?: boolean;
   actions: MessageActions;
   write?: WriteActions;
+  /** Drukowanie otwartej wiadomości (brak w aplikacji na komputer i gdy nie ma otwartej wiadomości). */
+  onPrint?: () => void;
   /** Brak, gdy rola nie pozwala wysyłać wiadomości. */
   onCompose?: () => void;
   onSearch: (query?: string) => void;
@@ -86,6 +99,7 @@ function commandGroups({
   hasChecked,
   actions,
   write,
+  onPrint,
   onCompose,
   onSearch,
   onRefresh,
@@ -107,17 +121,25 @@ function commandGroups({
         : !hasChecked && threads.length === 1
           ? "Ta rozmowa"
           : `Zaznaczone wiadomości: ${messages.length}`;
-    add(
-      "messages",
-      heading,
-      [...writing, ...marking, ...taking, removing].map(({ label, icon, shortcut, onSelect }) => ({
+    const items: CommandPaletteItem[] = [...writing, ...marking, ...taking, removing].map(
+      ({ label, icon, shortcut, onSelect }) => ({
         id: `message-${label}`,
         label,
         icon,
         shortcut: shortcut?.toLowerCase(),
         onSelect,
-      })),
+      }),
     );
+    if (!hasChecked && onPrint) {
+      items.push({
+        id: "message-Drukuj",
+        label: "Drukuj",
+        icon: <Printer aria-hidden />,
+        shortcut: "mod+p",
+        onSelect: onPrint,
+      });
+    }
+    add("messages", heading, items);
   }
 
   const mail: CommandPaletteItem[] = [];

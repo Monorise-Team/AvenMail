@@ -70,9 +70,10 @@ describe("czyszczenie stylów i adresów", () => {
 
   it("wygląd znacznika <body> składa z arkusza i atrybutów", () => {
     const sheet = "p{margin:0}body, td{color:#333;background-color:#111;font:14px Arial}.body{background:red}";
-    expect(bodyStyle({ style: "padding:8px", text: "ffffff", sheet })).toBe(
+    expect(bodyStyle({ style: "padding:8px", text: "ffffff", bgcolor: null, sheet })).toBe(
       "background-color:#111;color:#ffffff;padding:8px",
     );
-    expect(bodyStyle({ style: null, text: null, sheet: "" })).toBeNull();
+    expect(bodyStyle({ style: null, text: null, bgcolor: "112233", sheet: "" })).toBe("background-color:#112233");
+    expect(bodyStyle({ style: null, text: null, bgcolor: "red;x:url(y)", sheet: "" })).toBeNull();
   });
 });

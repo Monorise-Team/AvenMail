@@ -181,8 +181,8 @@ export function cleanMessageHtml(source: string, options: CleanOptions): CleanMe
           return;
         }
         // Znacznik <body> ma często czcionkę, kolor i tło całej wiadomości
-        const { text = null, style = null, ...rest } = tag === "body" ? attributes : {};
-        const look = bodyStyle({ style, text, sheet: sheets });
+        const { text = null, style = null, bgcolor = null, ...rest } = tag === "body" ? attributes : {};
+        const look = bodyStyle({ style, text, bgcolor, sheet: sheets });
         const own = tag === "body" ? { ...rest, ...(look && { style: look }) } : attributes;
         if (tag !== "body" && !TAGS.has(tag)) return;
         const { src = "", width = null, height = null, style: css = null } = attributes;

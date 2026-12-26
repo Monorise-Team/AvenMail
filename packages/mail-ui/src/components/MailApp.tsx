@@ -49,10 +49,11 @@ import { MailContext, useMailClient, type MailContextValue, type Platform } from
 import { downloadInBrowser } from "../lib/files.js";
 import { useMessageActions } from "../lib/message-actions.js";
 import { foldersQuery, useNewMail, useUnreadTitle, type NewMailTarget } from "../lib/new-mail.js";
-import { useOutbox, type ReturnedMessage } from "../lib/outbox.js";
+import { useOutbox, type ArchiveSource, type ReturnedMessage } from "../lib/outbox.js";
 import { readPreferences, usePreferences } from "../lib/preferences.js";
+import { printMessage } from "../lib/print.js";
 import { richDraft, richForward, richNew, richReply } from "../lib/rich-drafts.js";
-import { SHORTCUTS } from "../lib/shortcuts.js";
+import { shortcutsFor } from "../lib/shortcuts.js";
 import { threadQuery } from "../lib/thread-query.js";
 import { openHash, parseView, useHash, VIEW_HASHES } from "../lib/views.js";
 import { AccountDialog } from "./AccountDialog.js";
@@ -180,7 +181,7 @@ interface Selection {
 }
 
 /** Wiadomość w oknie pisania; `ReturnedMessage`, gdy wróciła po „Cofnij” albo nieudanym wysłaniu. */
-interface Writing extends Pick<ReturnedMessage, "accountId" | "draft" | "problem"> {
+interface Writing extends Pick<ReturnedMessage, "accountId" | "draft" | "problem" | "source"> {
   id: number;
   unsaved?: boolean;
 }
@@ -307,10 +308,21 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
 
   /** Lista, której dotyczy zaznaczenie; w innym folderze, skrzynce, filtrze albo wyszukiwaniu nic nie jest zaznaczone. */
   const listKey = JSON.stringify([activeId, selection.folder, activeSearch, unreadOnly]);
-  const [checkedIn, setCheckedIn] = useState({ listKey, uids: NOTHING_CHECKED });
+  const [checkedIn, setCheckedIn] = useState({
+    listKey,
+    accountId: activeId,
+    folder: selection.folder,
+    uids: NOTHING_CHECKED,
+  });
   const checked = checkedIn.listKey === listKey ? checkedIn.uids : NOTHING_CHECKED;
   const checkedRows = rows.filter((row) => row.messages.some(({ uid }) => checked.has(uid)));
-  const setChecked = (uids: Iterable<number>) => setCheckedIn({ listKey, uids: new Set(uids) });
+  const setChecked = (uids: Iterable<number>) =>
+    setCheckedIn({ listKey, accountId: activeId, folder: selection.folder, uids: new Set(uids) });
+  const [remoteImagesKey, setRemoteImagesKey] = useState<string | null>(null);
+  const activeIdRef = useRef<string | null>(activeId);
+  useEffect(() => {
+    activeIdRef.current = activeId;
+  }, [activeId]);
   /** Otwarte menu z folderami dla zaznaczonych albo otwartej wiadomości. */
   const [moving, setMoving] = useState(false);
   /** Od tego wiersza zaznacza kliknięcie z klawiszem Shift. */
@@ -323,11 +335,22 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     }
   }, []);
 
-  const actions = useMessageActions(activeId, selection.folder, folders.data ?? NO_FOLDERS, (uids) => {
-    const taken = new Set(uids);
-    setSelection((current) => (current.uid && taken.has(current.uid) ? { ...current, uid: null } : current));
-    setChecked([...checked].filter((uid) => !taken.has(uid)));
-  });
+  const actions = useMessageActions(
+    activeId,
+    selection.folder,
+    folders.data ?? NO_FOLDERS,
+    (uids, targetAccountId, targetFolder) => {
+      if (activeIdRef.current !== targetAccountId) return;
+      const taken = new Set(uids);
+      setSelection((current) =>
+        current.folder === targetFolder && current.uid && taken.has(current.uid) ? { ...current, uid: null } : current,
+      );
+      setCheckedIn((current) => {
+        if (current.accountId !== targetAccountId || current.folder !== targetFolder) return current;
+        return { ...current, uids: new Set([...current.uids].filter((uid) => !taken.has(uid))) };
+      });
+    },
+  );
   const setFlags = (uids: readonly number[], flags: { seen?: boolean; flagged?: boolean }) => {
     if (flags.seen !== undefined) cancelPendingRead();
     actions.setFlags(uids, flags);
@@ -336,6 +359,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   const menuActions = { ...actions, setFlags };
 
   const openMessage = (uid: number) => {
+    setRemoteImagesKey(null);
     setSelection((current) => ({ ...current, uid }));
     const row = rowOfUid(uid);
     checkedFrom.current = row?.latest.uid ?? uid;
@@ -363,6 +387,9 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   // Otwarta rozmowa staje się przeczytana według ustawienia; zmiana ustawienia w trakcie nie działa wstecz
   const opened = openUid ? message.data : undefined;
   const openedKey = opened ? `${activeId ?? ""}\0${selection.folder}\0${opened.uid}` : null;
+  const openedRemoteImages = openedKey !== null && remoteImagesKey === openedKey;
+  const printOpened =
+    platform === "web" && opened ? () => void printMessage(opened, { remoteImages: openedRemoteImages }) : undefined;
   const onMessageOpened = useEffectEvent(() => {
     if (!opened) return;
     const unreadUids = new Set<number>();
@@ -419,11 +446,21 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     isWriting.current = writingNow !== undefined;
   }, [writingNow]);
 
+  const replyArchiveSource = (uid: number, folder: string): ArchiveSource | undefined => {
+    if (!activeId) return undefined;
+    const role = folders.data?.find(({ path }) => path === folder)?.role;
+    // Jak „Archiwizuj” w czytniku (serwer tworzy Archive przy pierwszym użyciu), dodatkowo bez Wysłanych
+    if (role === "archive" || role === "all" || role === "drafts" || role === "sent") return undefined;
+    const uids = folder === selection.folder ? (rowOfUid(uid)?.messages.map((item) => item.uid) ?? [uid]) : [uid];
+    return uids.length ? { accountId: activeId, folder, uids } : undefined;
+  };
+
   /** Pobiera wiadomość, jeśli nie jest otwarta, i zaczyna z niej pisać. */
-  const writeFrom = async (uid: number, folder: string, start: (message: Message) => Draft) => {
+  const writeFrom = async (uid: number, folder: string, start: (message: Message) => Draft, source?: ArchiveSource) => {
     const query = messageQuery(uid, folder);
     try {
-      startWriting(start(queryClient.getQueryData(query.queryKey) ?? (await queryClient.fetchQuery(query))));
+      const draft = start(queryClient.getQueryData(query.queryKey) ?? (await queryClient.fetchQuery(query)));
+      if (activeId) openWriting({ accountId: activeId, draft, source });
     } catch (error) {
       toast({ tone: "danger", title: "Nie udało się otworzyć wiadomości", description: errorMessage(error) });
     }
@@ -432,9 +469,9 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     allowSend && account
       ? {
           onReply: (uid, folder = selection.folder) =>
-            void writeFrom(uid, folder, (source) => richReply(source, account, false)),
+            void writeFrom(uid, folder, (source) => richReply(source, account, false), replyArchiveSource(uid, folder)),
           onReplyAll: (uid, folder = selection.folder) =>
-            void writeFrom(uid, folder, (source) => richReply(source, account, true)),
+            void writeFrom(uid, folder, (source) => richReply(source, account, true), replyArchiveSource(uid, folder)),
           onForward: (uid, folder = selection.folder) =>
             void writeFrom(uid, folder, (source) => richForward(source, folder, account)),
           onContinueDraft: (uid) =>
@@ -468,6 +505,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
 
   const openAccount = useCallback(
     (id: string) => {
+      setRemoteImagesKey(null);
       setAccountId(id);
       setSelection(INBOX);
       setUnreadOnly(false);
@@ -477,6 +515,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   );
 
   const openFolder = (path: string, uid: number | null = null) => {
+    setRemoteImagesKey(null);
     setSelection({ folder: path, uid });
     setUnreadOnly(false);
     clearSearch();
@@ -493,7 +532,10 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     },
   });
 
-  const closeMessage = useCallback(() => setSelection((current) => ({ ...current, uid: null })), []);
+  const closeMessage = useCallback(() => {
+    setRemoteImagesKey(null);
+    setSelection((current) => ({ ...current, uid: null }));
+  }, []);
 
   useSettingsHotkeys();
 
@@ -590,6 +632,12 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
       event.preventDefault();
       return;
     }
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "p") {
+      if (platform !== "web" || !opened || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      event.preventDefault();
+      void printMessage(opened, { remoteImages: openedRemoteImages });
+      return;
+    }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (runShortcut(event.key)) event.preventDefault();
   });
@@ -598,6 +646,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const shortcuts = useMemo(() => shortcutsFor(platform), [platform]);
   const compose = allowSend ? () => startNew() : undefined;
   const titleBar =
     platform === "desktop" ? (
@@ -748,6 +797,8 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
           message={opened}
           loading={Boolean(openUid) && message.isPending}
           error={message.error && !messageNotFound ? errorMessage(message.error) : null}
+          remoteImages={openedRemoteImages}
+          onShowRemoteImages={() => setRemoteImagesKey(openedKey)}
           write={
             write
               ? {
@@ -770,6 +821,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
             moving: moving && checkedRows.length === 0,
             onMovingChange: setMoving,
             onDelete: () => opened && actions.remove(openedThreadUids),
+            onPrint: printOpened,
             onMailto: allowSend ? (href) => startNew(draftFromMailto(href)) : undefined,
           }}
         />
@@ -818,7 +870,17 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
           draft={writingNow.draft}
           unsaved={writingNow.unsaved}
           problem={writingNow.problem}
-          onSend={outbox.send}
+          canArchive={Boolean(writingNow.source)}
+          onSend={(msg, archive) =>
+            outbox.send({
+              ...msg,
+              source: writingNow.source,
+              onSent:
+                archive && writingNow.source
+                  ? () => actions.archiveAfterSend(writingNow.source!, msg.subject)
+                  : undefined,
+            })
+          }
           onClose={() => setWriting((current) => current.filter(({ id }) => id !== writingNow.id))}
           onDraftRemoved={(ref) => handleDraftRemoved(writingFrom.id, ref)}
         />
@@ -834,6 +896,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
         hasChecked={checkedRows.length > 0}
         actions={menuActions}
         write={write}
+        onPrint={printOpened}
         onCompose={account && compose}
         onSearch={(query) => {
           openHash(VIEW_HASHES.mail);
@@ -852,7 +915,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
         }}
         onShowShortcuts={() => setHelpOpen(true)}
       />
-      <ShortcutsHelp open={helpOpen} onOpenChange={setHelpOpen} categories={SHORTCUTS} bindShortcut />
+      <ShortcutsHelp open={helpOpen} onOpenChange={setHelpOpen} categories={shortcuts} bindShortcut />
       <ConfirmDialog
         open={actions.asked !== null}
         onOpenChange={(open) => {

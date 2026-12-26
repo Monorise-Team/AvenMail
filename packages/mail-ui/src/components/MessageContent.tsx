@@ -23,6 +23,8 @@ export function MessageContent({
   folder,
   message,
   originalColors,
+  remoteImages,
+  onShowRemoteImages,
   onMailto,
   folderBadge,
   onCollapse,
@@ -33,6 +35,8 @@ export function MessageContent({
   folder: string;
   message: Message;
   originalColors: boolean;
+  remoteImages?: boolean;
+  onShowRemoteImages?: () => void;
   onMailto?: (href: string) => void;
   folderBadge?: ReactNode;
   /** Gdy podane, nagłówek jest przyciskiem zwijającym rozwiniętą wiadomość w rozmowie. */
@@ -106,6 +110,8 @@ export function MessageContent({
           html={message.html}
           originalColors={originalColors}
           foldHistory={!isForwarded(message.subject)}
+          remoteImages={remoteImages}
+          onShowRemoteImages={onShowRemoteImages}
           onMailto={onMailto}
         />
       ) : (

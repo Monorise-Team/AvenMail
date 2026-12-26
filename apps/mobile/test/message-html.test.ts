@@ -90,7 +90,7 @@ describe("czyszczenie HTML wiadomości", () => {
   it("wiadomość z ciemnym tłem dostaje odstęp i zachowuje swoje kolory", () => {
     const html = '<body class="a" bgcolor="#112233"><p style="color:#fff">x</p></body>';
     expect(cleanMessageHtml(html, { remoteImages: false, mode: "light" }).html).toBe(
-      '<div class="a aven-filled" bgcolor="#112233"><p style="color:#fff">x</p></div>',
+      '<div class="a aven-filled" style="background-color:#112233"><p style="color:#fff">x</p></div>',
     );
   });
 });
