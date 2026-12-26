@@ -12,6 +12,7 @@ import type { DraftResult, Folder, MessageRef } from "@aven/contracts";
 import type { QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMailClient } from "./context.js";
+import type { PreparedDraft } from "./outbox.js";
 
 const AUTO_SAVE_MS = 5_000;
 const LARGE_AUTO_SAVE_MS = 30_000;
@@ -66,11 +67,14 @@ export function draftStatusText(status: DraftSaveStatus): string {
 export function useDraftSaving({
   accountId,
   initial,
+  unsaved = false,
   queryClient,
   onDraftRemoved,
 }: {
   accountId: string;
   initial: Draft;
+  /** Początkowej treści nie ma jeszcze na serwerze, bo wróciła po nieudanym zapisie. */
+  unsaved?: boolean;
   queryClient: QueryClient;
   onDraftRemoved?: (ref: MessageRef) => void;
 }) {
@@ -82,6 +86,7 @@ export function useDraftSaving({
   const initialRef = useRef(initial);
   const lastSavedRef = useRef(initial);
   const hasSavedRef = useRef(Boolean(initial.saved));
+  const unsavedRef = useRef(unsaved);
   const editVersionRef = useRef(0);
   const inFlightRef = useRef<Promise<boolean> | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -103,6 +108,7 @@ export function useDraftSaving({
   }, []);
 
   const isDirty = useCallback((current: Draft): boolean => {
+    if (unsavedRef.current && !isEmptyDraft(current)) return true;
     return hasSavedRef.current ? !sameDraft(current, lastSavedRef.current) : !isEmptyDraft(current, initialRef.current);
   }, []);
 
@@ -139,6 +145,7 @@ export function useDraftSaving({
           latestRef.current = merged;
           lastSavedRef.current = afterSave(snapshot, snapshot, result);
           hasSavedRef.current = true;
+          unsavedRef.current = false;
           if (!unmountedRef.current) {
             setValue(merged);
             setStatus({ kind: "saved", at: new Date() });
@@ -245,26 +252,31 @@ export function useDraftSaving({
     return { ok: true };
   }, [accountId, clearTimer, client, queryClient]);
 
-  const prepareSend = useCallback(async (): Promise<Draft> => {
-    stoppedRef.current = true;
-    clearTimer();
-    if (inFlightRef.current) await inFlightRef.current;
-    return latestRef.current;
-  }, [clearTimer]);
-
-  const resume = useCallback(() => {
-    stoppedRef.current = false;
-  }, []);
+  /**
+   * Kończy zapisywanie i oddaje wiadomość do wysłania. Z `save` najpierw zapisuje ostatnie zmiany, a nieudany zapis
+   * nie zatrzymuje wysyłania. Działa też po zamknięciu okna pisania.
+   */
+  const prepareSend = useCallback(
+    async ({ save }: { save: boolean }): Promise<PreparedDraft> => {
+      stoppedRef.current = true;
+      clearTimer();
+      if (inFlightRef.current) await inFlightRef.current;
+      if (save && isDirty(latestRef.current)) await performSave("explicit");
+      return { draft: latestRef.current, unsaved: isDirty(latestRef.current) };
+    },
+    [clearTimer, isDirty, performSave],
+  );
 
   const getLatest = useCallback(() => latestRef.current, []);
 
   useEffect(() => {
     unmountedRef.current = false;
+    schedule();
     return () => {
       unmountedRef.current = true;
       clearTimer();
     };
-  }, [clearTimer]);
+  }, [clearTimer, schedule]);
 
   return {
     value,
@@ -275,6 +287,5 @@ export function useDraftSaving({
     saveBeforeClose,
     discard,
     prepareSend,
-    resume,
   };
 }

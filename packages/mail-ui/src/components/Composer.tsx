@@ -1,69 +1,53 @@
 "use client";
 
-import { attachmentsProblem, draftToSend, errorMessage, type Draft } from "@aven/client/display";
+import { attachmentsProblem, draftToSend, type Draft } from "@aven/client/display";
 import type { MessageRef } from "@aven/contracts";
 import { Button, Dialog, TextArea, TextField } from "@monorise-team/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Paperclip, Send } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
-import { useMailClient } from "../lib/context.js";
-import { invalidateDraftQueries, useDraftSaving } from "../lib/draft-saving.js";
+import { useDraftSaving } from "../lib/draft-saving.js";
 import { filesFrom, useFileDrop } from "../lib/files.js";
+import type { OutgoingMessage } from "../lib/outbox.js";
+import { usePreferences } from "../lib/preferences.js";
 import { DraftAttachments } from "./Attachments.js";
 
 /**
  * Nowa wiadomość, odpowiedź albo przekazanie dalej; zwykły tekst i pliki (z dysku, upuszczone na okno albo ze
- * schowka). Ctrl/⌘ + Enter wysyła. Wersja robocza zapisuje się sama na serwerze poczty (IMAP).
+ * schowka). Ctrl/⌘ + Enter wysyła. Wersja robocza zapisuje się sama na serwerze poczty (IMAP). Po „Wyślij” okno
+ * oddaje wiadomość przez `onSend` i od razu się zamyka.
  */
 export function Composer({
   accountId,
   from,
   draft,
+  unsaved,
+  problem,
+  onSend,
   onClose,
   onDraftRemoved,
 }: {
   accountId: string;
   from: string;
   draft: Draft;
+  /** Treści nie ma w wersjach roboczych, choć osoba jej tu jeszcze nie zmieniła. */
+  unsaved?: boolean;
+  /** Powód, dla którego wiadomość wróciła niewysłana. */
+  problem?: string;
+  onSend: (message: OutgoingMessage) => void;
   onClose: () => void;
   onDraftRemoved?: (ref: MessageRef) => void;
 }) {
-  const { client } = useMailClient();
   const queryClient = useQueryClient();
-  const saving = useDraftSaving({ accountId, initial: draft, queryClient, onDraftRemoved });
+  const { undoSeconds } = usePreferences();
+  const saving = useDraftSaving({ accountId, initial: draft, unsaved, queryClient, onDraftRemoved });
   const { value, status, statusText, update } = saving;
   const [bccShown, setBccShown] = useState(draft.bcc !== "");
-  const [invalid, setInvalid] = useState<string | null>(null);
+  const [invalid, setInvalid] = useState<string | null>(problem ?? null);
   const [closing, setClosing] = useState(false);
   const [discarding, setDiscarding] = useState(false);
 
-  const send = useMutation({
-    mutationFn: async () => {
-      const check = draftToSend(saving.getLatest());
-      if ("problem" in check) throw new Error(check.problem);
-      const finalDraft = await saving.prepareSend();
-      const ready = draftToSend(finalDraft);
-      if ("problem" in ready) {
-        saving.resume();
-        throw new Error(ready.problem);
-      }
-      try {
-        await client.mail.send(accountId, ready.input, ready.files);
-      } catch (error) {
-        saving.resume();
-        throw error;
-      }
-      return finalDraft.saved;
-    },
-    onSuccess: async (savedDraft) => {
-      if (savedDraft) onDraftRemoved?.(savedDraft);
-      await invalidateDraftQueries(queryClient, accountId, savedDraft?.folder);
-      onClose();
-    },
-    onError: (error) => setInvalid(error instanceof Error && !("code" in error) ? error.message : null),
-  });
-
-  const busy = send.isPending || closing || discarding;
+  const busy = closing || discarding;
 
   const picker = useRef<HTMLInputElement>(null);
   function addFiles(files: readonly File[]) {
@@ -80,8 +64,12 @@ export function Composer({
   function submit(event?: FormEvent) {
     event?.preventDefault();
     if (busy) return;
-    setInvalid(null);
-    send.mutate();
+    const latest = saving.getLatest();
+    const ready = draftToSend(latest);
+    if ("problem" in ready) return setInvalid(ready.problem);
+    // Czekająca na „Cofnij” wiadomość leży w wersjach roboczych, więc zamknięcie karty jej nie zgubi
+    onSend({ accountId, subject: latest.subject, prepared: saving.prepareSend({ save: undoSeconds > 0 }) });
+    onClose();
   }
 
   async function handleClose() {
@@ -197,7 +185,11 @@ export function Composer({
             Upuść pliki, żeby dodać je do wiadomości
           </p>
         ) : null}
-        {invalid || send.error ? <p className="text-sm text-danger">{invalid ?? errorMessage(send.error)}</p> : null}
+        {invalid ? (
+          <p role="alert" className="text-sm text-danger">
+            {invalid}
+          </p>
+        ) : null}
         <div className="flex items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-3">
             <input
@@ -228,7 +220,7 @@ export function Composer({
               Odrzuć
             </Button>
             <Button type="submit" variant="primary" size="md" icon={<Send />} disabled={busy}>
-              {send.isPending ? "Wysyłanie…" : "Wyślij"}
+              Wyślij
             </Button>
           </div>
         </div>

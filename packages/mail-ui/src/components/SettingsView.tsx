@@ -13,12 +13,13 @@ import {
   Skeleton,
 } from "@monorise-team/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Inbox, Palette, Plus, RefreshCw, ShieldAlert, Unplug } from "lucide-react";
+import { Inbox, Mail, Palette, Plus, RefreshCw, ShieldAlert, Unplug } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useAccounts } from "../lib/accounts.js";
 import { useMailClient } from "../lib/context.js";
 import {
   APPEARANCE_SECTION,
+  MAIL_SECTION,
   MAILBOXES_SECTION,
   openHash,
   parseSettingsSection,
@@ -28,12 +29,20 @@ import { MailboxCard, MailboxDetail } from "./MailboxCard.js";
 
 const SECTION_ICONS: Record<SettingsSection, ReactNode> = {
   appearance: <Palette aria-hidden />,
+  mail: <Mail aria-hidden />,
   mailboxes: <Inbox aria-hidden />,
 };
 
-/** „Ustawienia” jak w każdej aplikacji Monorise: „Wygląd”, a u osoby z firmy także jej skrzynki. */
-export function SettingsView({ hash, mailboxes }: { hash: string; mailboxes?: ReactNode }) {
-  const sections = mailboxes === undefined ? [APPEARANCE_SECTION] : [APPEARANCE_SECTION, MAILBOXES_SECTION];
+/** „Ustawienia” jak w każdej aplikacji Monorise: „Wygląd”, a u osoby z firmy także jej poczta i skrzynki. */
+export function SettingsView({
+  hash,
+  own,
+}: {
+  hash: string;
+  /** Sekcje osoby z firmy; operator w trybie wsparcia ich nie ma. */
+  own?: Record<Exclude<SettingsSection, "appearance">, ReactNode>;
+}) {
+  const sections = own ? [APPEARANCE_SECTION, MAIL_SECTION, MAILBOXES_SECTION] : [APPEARANCE_SECTION];
   const section = parseSettingsSection(hash, sections);
   return (
     <Card surface="reading" className="relative min-w-0 flex-1 overflow-y-auto">
@@ -47,7 +56,7 @@ export function SettingsView({ hash, mailboxes }: { hash: string; mailboxes?: Re
             if (next) openHash(next.href);
           }}
         >
-          {section.id === "mailboxes" ? mailboxes : <AppearanceControls />}
+          {section.id === "appearance" ? <AppearanceControls /> : own?.[section.id]}
         </SettingsLayout>
       </main>
     </Card>

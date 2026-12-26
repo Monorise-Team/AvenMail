@@ -118,7 +118,7 @@ const ROLE_ORDER: FolderRole[] = ["inbox", "flagged", "drafts", "sent", "archive
 
 export async function listFolders(config: MailboxConfig, policy: HostPolicy): Promise<Folder[]> {
   return withImap(config, policy, async (client) => {
-    const list = await client.list({ statusQuery: { messages: true, unseen: true } });
+    const list = await client.list({ statusQuery: { messages: true, unseen: true, uidNext: true } });
     const folders = list
       .filter((folder) => !folder.flags.has("\\Noselect") && !folder.flags.has("\\NonExistent"))
       .map((folder): Folder => ({
@@ -128,6 +128,7 @@ export async function listFolders(config: MailboxConfig, policy: HostPolicy): Pr
         delimiter: folder.delimiter ?? null,
         total: folder.status?.messages ?? 0,
         unread: folder.status?.unseen ?? 0,
+        uidNext: folder.status?.uidNext,
       }));
     const rank = (folder: Folder) => (folder.role ? ROLE_ORDER.indexOf(folder.role) : ROLE_ORDER.length);
     return folders.sort((a, b) => rank(a) - rank(b) || a.path.localeCompare(b.path, "pl"));

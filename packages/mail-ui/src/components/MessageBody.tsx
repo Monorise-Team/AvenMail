@@ -1,9 +1,10 @@
 "use client";
 
+import { isMailto } from "@aven/client/display";
 import { fontScale, resolveColors } from "@monorise-team/tokens";
 import { Button, cn, useTheme } from "@monorise-team/ui";
 import { Image as ImageIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { messageDocument } from "../lib/html.js";
 
 /** Szerokie newslettery zmniejszamy najwyżej do tylu, a resztę można przesunąć w bok. */
@@ -30,17 +31,49 @@ function fitFrame(frame: HTMLIFrameElement): void {
   frame.style.height = `${Math.ceil(body.getBoundingClientRect().height) + scrollbar}px`;
 }
 
+/** Klawisz naciśnięty w treści wiadomości trafia do skrótów aplikacji tak, jakby ramki nie było. */
+function forwardKey(frame: HTMLIFrameElement, event: KeyboardEvent): void {
+  const { key, code, ctrlKey, metaKey, shiftKey, altKey, repeat } = event;
+  const copy = new KeyboardEvent("keydown", {
+    ...{ key, code, ctrlKey, metaKey, shiftKey, altKey, repeat },
+    bubbles: true,
+    cancelable: true,
+  });
+  if (!frame.dispatchEvent(copy)) event.preventDefault();
+}
+
 /**
  * Ramka bez skryptów. `allow-same-origin` pozwala aplikacji zmierzyć treść; wiadomość nic z tego nie ma, bo bez
- * `allow-scripts` nie uruchomi żadnego kodu, a DOMPurify i CSP i tak usuwają skrypty.
+ * `allow-scripts` nie uruchomi żadnego kodu, a DOMPurify i CSP i tak usuwają skrypty. Kliknięcia i klawisze z ramki
+ * słyszą Chrome i Firefox. Safari i aplikacja na Maca ich nie przekazują, więc tam link `mailto:` otwiera program
+ * pocztowy z systemu, a skróty działają po kliknięciu poza treścią.
  */
-function MessageFrame({ page, paper, mode }: { page: string; paper: boolean; mode: "light" | "dark" }) {
+function MessageFrame({
+  page,
+  paper,
+  mode,
+  onMailto,
+}: {
+  page: string;
+  paper: boolean;
+  mode: "light" | "dark";
+  onMailto?: (href: string) => void;
+}) {
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const onClick = useEffectEvent((event: MouseEvent) => {
+    // Element z ramki należy do innego okna, więc `instanceof Element` go nie rozpozna
+    const href = (event.target as Element | null)?.closest?.("a[href]")?.getAttribute("href");
+    if (!onMailto || !href || !isMailto(href)) return;
+    event.preventDefault();
+    onMailto(href);
+  });
 
   useEffect(() => {
     const frame = frameRef.current;
     if (!frame) return;
     let scheduled = 0;
+    const click = (event: MouseEvent) => onClick(event);
+    const keydown = (event: KeyboardEvent) => forwardKey(frame, event);
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(scheduled);
       scheduled = requestAnimationFrame(() => fitFrame(frame));
@@ -52,6 +85,8 @@ function MessageFrame({ page, paper, mode }: { page: string; paper: boolean; mod
       observer.observe(frame);
       const content = frame.contentDocument?.body?.firstElementChild;
       if (content) observer.observe(content);
+      frame.contentDocument?.addEventListener("click", click);
+      frame.contentDocument?.addEventListener("keydown", keydown);
     };
     frame.addEventListener("load", start);
     start();
@@ -76,7 +111,15 @@ function MessageFrame({ page, paper, mode }: { page: string; paper: boolean; mod
 }
 
 /** Treść HTML w kolorach karty albo, na życzenie, w oryginalnych na białej kartce; obrazy z internetu po kliknięciu. */
-export function MessageBody({ html, originalColors }: { html: string; originalColors: boolean }) {
+export function MessageBody({
+  html,
+  originalColors,
+  onMailto,
+}: {
+  html: string;
+  originalColors: boolean;
+  onMailto?: (href: string) => void;
+}) {
   const { appearance, resolvedMode: mode } = useTheme();
   const { theme, fontScale: scale } = appearance;
   const [remoteImages, setRemoteImages] = useState(false);
@@ -107,7 +150,7 @@ export function MessageBody({ html, originalColors }: { html: string; originalCo
           </Button>
         </div>
       ) : null}
-      <MessageFrame page={page} paper={originalColors} mode={mode} />
+      <MessageFrame page={page} paper={originalColors} mode={mode} onMailto={onMailto} />
     </div>
   );
 }

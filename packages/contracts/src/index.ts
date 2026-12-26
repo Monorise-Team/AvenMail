@@ -194,6 +194,8 @@ export const Folder = z.object({
   delimiter: z.string().nullable(),
   total: z.number().int(),
   unread: z.number().int(),
+  /** Numer, który dostanie następna wiadomość w folderze; rośnie tylko wtedy, gdy coś do niego przyszło. */
+  uidNext: z.number().int().optional(),
 });
 export type Folder = z.infer<typeof Folder>;
 

@@ -5,6 +5,7 @@ import {
   canManageMailboxes,
   canReadMail,
   canSendMail,
+  draftFromMailto,
   draftFromMessage,
   emptyDraft,
   errorMessage,
@@ -23,9 +24,11 @@ import {
   Card,
   ConfirmDialog,
   EmptyState,
+  ShortcutsHelp,
   TitleBar,
   ToastProvider,
   TooltipProvider,
+  useCommandPalette,
   useToast,
 } from "@monorise-team/ui";
 import {
@@ -43,10 +46,15 @@ import { useAccounts } from "../lib/accounts.js";
 import { MailContext, useMailClient, type MailContextValue, type Platform } from "../lib/context.js";
 import { downloadInBrowser } from "../lib/files.js";
 import { useMessageActions } from "../lib/message-actions.js";
+import { foldersQuery, useNewMail, useUnreadTitle, type NewMailTarget } from "../lib/new-mail.js";
+import { useOutbox, type ReturnedMessage } from "../lib/outbox.js";
+import { SHORTCUTS } from "../lib/shortcuts.js";
 import { openHash, parseView, useHash, VIEW_HASHES } from "../lib/views.js";
 import { AccountDialog } from "./AccountDialog.js";
 import { useSettingsHotkeys } from "./AppSidebar.js";
 import { Composer } from "./Composer.js";
+import { MailCommands } from "./MailCommands.js";
+import { MailPreferences } from "./MailPreferences.js";
 import { MailSidebar } from "./MailSidebar.js";
 import { messageAt, MessageList } from "./MessageList.js";
 import type { WriteActions } from "./MessageMenu.js";
@@ -165,8 +173,22 @@ interface Selection {
   uid: number | null;
 }
 
+/** Wiadomość w oknie pisania; `ReturnedMessage`, gdy wróciła po „Cofnij” albo nieudanym wysłaniu. */
+interface Writing extends Pick<ReturnedMessage, "accountId" | "draft" | "problem"> {
+  id: number;
+  unsaved?: boolean;
+}
+
+let writingCount = 0;
+/** Każda wiadomość dostaje nowe okno pisania, także gdy otwiera się w chwili zamknięcia poprzedniej. */
+function nextWritingId(): number {
+  writingCount += 1;
+  return writingCount;
+}
+
 const INBOX: Selection = { folder: "INBOX", uid: null };
 const NO_FOLDERS: readonly Folder[] = [];
+const NO_ACCOUNTS: readonly MailAccount[] = [];
 const NOTHING_CHECKED: ReadonlySet<number> = new Set();
 
 function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: () => void }) {
@@ -189,7 +211,10 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   const [activeSearch, setActiveSearch] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const [accountDialog, setAccountDialog] = useState(false);
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const palette = useCommandPalette();
+  /** Wiadomości do pisania; otwarta jest pierwsza, a cofnięta w trakcie pisania innej czeka za nią. */
+  const [writing, setWriting] = useState<readonly Writing[]>([]);
 
   const clearSearch = useCallback(() => {
     setSearchInput("");
@@ -199,11 +224,8 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   const account: MailAccount | undefined = accounts.data?.find((a) => a.id === accountId) ?? accounts.data?.[0];
   const activeId = account?.id ?? null;
 
-  const folders = useQuery({
-    queryKey: ["folders", activeId],
-    queryFn: () => client.mail.folders(activeId!),
-    enabled: Boolean(activeId && allowRead),
-  });
+  const folders = useQuery({ ...foldersQuery(client, activeId), enabled: Boolean(activeId && allowRead) });
+  useUnreadTitle(folders.data);
 
   const messages = useInfiniteQuery({
     queryKey: ["messages", activeId, selection.folder],
@@ -252,8 +274,10 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   const openUid = messageNotFound ? null : selection.uid;
 
   const refreshLists = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: ["folders", activeId] });
-    await queryClient.invalidateQueries({ queryKey: ["messages", activeId] });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["folders", activeId] }),
+      queryClient.invalidateQueries({ queryKey: ["messages", activeId] }),
+    ]);
   }, [activeId, queryClient]);
 
   /** Lista, której dotyczy zaznaczenie; w innym folderze, skrzynce albo wyszukiwaniu nic nie jest zaznaczone. */
@@ -311,11 +335,26 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     if (item) openMessage(item.uid);
   };
 
+  const openWriting = (message: Omit<Writing, "id">) => {
+    const id = nextWritingId();
+    setWriting((current) => [...current, { ...message, id }]);
+  };
+  const startWriting = (draft: Draft) => {
+    if (activeId) openWriting({ accountId: activeId, draft });
+  };
+  // Skrzynka mogła zostać w tym czasie odłączona
+  const writingNow = writing.find(({ accountId: id }) => accounts.data?.some((item) => item.id === id));
+  const writingFrom = accounts.data?.find(({ id }) => id === writingNow?.accountId);
+  const isWriting = useRef(false);
+  useEffect(() => {
+    isWriting.current = writingNow !== undefined;
+  }, [writingNow]);
+
   /** Pobiera wiadomość, jeśli nie jest otwarta, i zaczyna z niej pisać. */
   const writeFrom = async (uid: number, start: (message: Message) => Draft) => {
     const query = messageQuery(uid);
     try {
-      setDraft(start(queryClient.getQueryData(query.queryKey) ?? (await queryClient.fetchQuery(query))));
+      startWriting(start(queryClient.getQueryData(query.queryKey) ?? (await queryClient.fetchQuery(query))));
     } catch (error) {
       toast({ tone: "danger", title: "Nie udało się otworzyć wiadomości", description: errorMessage(error) });
     }
@@ -331,14 +370,28 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
       : undefined;
 
   const handleDraftRemoved = useCallback(
-    (ref: MessageRef) => {
-      queryClient.removeQueries({ queryKey: ["message", activeId, ref.folder, ref.uid] });
+    (from: string, ref: MessageRef) => {
+      queryClient.removeQueries({ queryKey: ["message", from, ref.folder, ref.uid] });
+      if (from !== activeId) return;
       setSelection((current) =>
         current.folder === ref.folder && current.uid === ref.uid ? { ...current, uid: null } : current,
       );
     },
     [activeId, queryClient],
   );
+  const outbox = useOutbox({
+    onReturned: (returned) => {
+      if (isWriting.current) {
+        toast({
+          tone: returned.problem ? "danger" : "neutral",
+          title: "Wiadomość nie została wysłana",
+          description: "Otworzy się, gdy skończysz tę, którą teraz piszesz.",
+        });
+      }
+      openWriting(returned);
+    },
+    onDraftRemoved: handleDraftRemoved,
+  });
 
   const openAccount = useCallback(
     (id: string) => {
@@ -348,6 +401,22 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     },
     [clearSearch],
   );
+
+  const openFolder = (path: string, uid: number | null = null) => {
+    setSelection({ folder: path, uid });
+    clearSearch();
+    openHash(VIEW_HASHES.mail);
+  };
+  useNewMail({
+    accounts: accounts.data ?? NO_ACCOUNTS,
+    activeId,
+    folder: selection.folder,
+    enabled: allowRead,
+    onOpen: (target: NewMailTarget) => {
+      setAccountId(target.accountId);
+      openFolder(target.folder, target.uid);
+    },
+  });
 
   const closeMessage = useCallback(() => setSelection((current) => ({ ...current, uid: null })), []);
 
@@ -359,6 +428,11 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     if (opened) return [opened];
     const focused = messageAt(document.activeElement);
     return list.filter(({ uid }) => uid === focused);
+  };
+
+  const focusSearch = () => {
+    searchRef.current?.focus();
+    searchRef.current?.select();
   };
 
   /** Wykonuje skrót i mówi, czy klawisz był skrótem. */
@@ -373,7 +447,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
         if (allowRead) step(key === "j" ? 1 : -1);
         return allowRead;
       case "c":
-        if (allowSend) setDraft(emptyDraft);
+        if (allowSend) startWriting(emptyDraft);
         return allowSend;
       case "r":
       case "a":
@@ -408,8 +482,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
         return uids.length > 0;
       case "/":
         if (!allowRead || !activeId) return false;
-        searchRef.current?.focus();
-        searchRef.current?.select();
+        focusSearch();
         return true;
       case "Escape":
         if (checkedMessages.length) setChecked(NOTHING_CHECKED);
@@ -420,11 +493,12 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     }
   };
 
+  const windowOpen = writingNow || accountDialog || actions.asked || moving || palette.open || helpOpen;
   // Skróty klawiszowe jak w desktopowym Aven; w „Ustawieniach” nie zmieniają niewidocznej poczty
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     const target = event.target as HTMLElement | null;
     // Escape, który właśnie zamknął okno, np. podgląd pliku, nie zamyka też wiadomości pod nim
-    if (event.defaultPrevented || draft || accountDialog || actions.asked || moving || view !== "mail") return;
+    if (event.defaultPrevented || windowOpen || view !== "mail") return;
     if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key === "a") {
       // Przy otwartej wiadomości Ctrl+A zaznacza jej tekst, chyba że osoba jest na liście
@@ -441,6 +515,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const compose = allowSend ? () => startWriting(emptyDraft) : undefined;
   const titleBar =
     platform === "desktop" ? (
       <TitleBar insetStart={84} className="justify-center">
@@ -459,19 +534,22 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     content = (
       <SettingsView
         hash={hash}
-        mailboxes={
-          <MailboxSettings
-            userName={userName}
-            canManage={allowManageMailboxes}
-            onAdd={() => setAccountDialog(true)}
-            onRemoved={(id) => {
-              if (id !== activeId) return;
-              setAccountId(null);
-              setSelection(INBOX);
-              clearSearch();
-            }}
-          />
-        }
+        own={{
+          mail: <MailPreferences onShowShortcuts={() => setHelpOpen(true)} />,
+          mailboxes: (
+            <MailboxSettings
+              userName={userName}
+              canManage={allowManageMailboxes}
+              onAdd={() => setAccountDialog(true)}
+              onRemoved={(id) => {
+                if (id !== activeId) return;
+                setAccountId(null);
+                setSelection(INBOX);
+                clearSearch();
+              }}
+            />
+          ),
+        }}
       />
     );
   } else if (accounts.isPending) {
@@ -577,6 +655,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
             moving: moving && checkedMessages.length === 0,
             onMovingChange: setMoving,
             onDelete: () => opened && actions.remove([opened.uid]),
+            onMailto: allowSend ? (href) => startWriting(draftFromMailto(href)) : undefined,
           }}
         />
       </>
@@ -599,31 +678,65 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
           openAccount(id);
           openHash(VIEW_HASHES.mail);
         }}
-        onOpenFolder={(folder) => {
-          setSelection({ folder, uid: null });
-          clearSearch();
-          openHash(VIEW_HASHES.mail);
-        }}
+        onOpenFolder={(path) => openFolder(path)}
         onDropMessages={({ folder, uids }, to) => {
           if (folder === selection.folder) actions.move(uids, to);
         }}
         onAddAccount={() => setAccountDialog(true)}
-        onCompose={allowSend ? () => setDraft(emptyDraft) : undefined}
-        onSignOut={onSignOut}
+        onCompose={compose}
+        onSignOut={() => {
+          // Wiadomość czekająca na „Cofnij” wychodzi przed końcem sesji; niewysłana zostaje w oknie pisania
+          void outbox.flush().then((sent) => {
+            if (sent) onSignOut();
+          });
+        }}
       />
       {content}
       {allowManageMailboxes ? (
         <AccountDialog open={accountDialog} onOpenChange={setAccountDialog} onCreated={openAccount} />
       ) : null}
-      {account && draft && allowSend ? (
+      {writingNow && writingFrom && allowSend ? (
         <Composer
-          accountId={account.id}
-          from={account.displayName ? `${account.displayName} <${account.email}>` : account.email}
-          draft={draft}
-          onClose={() => setDraft(null)}
-          onDraftRemoved={handleDraftRemoved}
+          key={writingNow.id}
+          accountId={writingFrom.id}
+          from={writingFrom.displayName ? `${writingFrom.displayName} <${writingFrom.email}>` : writingFrom.email}
+          draft={writingNow.draft}
+          unsaved={writingNow.unsaved}
+          problem={writingNow.problem}
+          onSend={outbox.send}
+          onClose={() => setWriting((current) => current.filter(({ id }) => id !== writingNow.id))}
+          onDraftRemoved={(ref) => handleDraftRemoved(writingFrom.id, ref)}
         />
       ) : null}
+      <MailCommands
+        open={palette.open}
+        onOpenChange={palette.onOpenChange}
+        accounts={accounts.data ?? NO_ACCOUNTS}
+        accountId={activeId}
+        folder={selection.folder}
+        folders={folders.data ?? NO_FOLDERS}
+        messages={view !== "mail" ? [] : checkedMessages.length ? checkedMessages : opened ? [opened] : []}
+        actions={actions}
+        write={write}
+        onCompose={account && compose}
+        onSearch={(query) => {
+          openHash(VIEW_HASHES.mail);
+          if (query) {
+            setSearchInput(query);
+            setActiveSearch(query);
+          }
+          // Zamykana paleta oddaje jeszcze fokus temu, co miało go wcześniej
+          else setTimeout(focusSearch, 50);
+        }}
+        onRefresh={() => void refreshLists()}
+        onOpenFolder={(path) => openFolder(path)}
+        onOpenAccount={(id) => {
+          openAccount(id);
+          openHash(VIEW_HASHES.mail);
+        }}
+        onShowShortcuts={() => setHelpOpen(true)}
+      />
+      <ShortcutsHelp open={helpOpen} onOpenChange={setHelpOpen} categories={SHORTCUTS} bindShortcut />
       <ConfirmDialog
         open={actions.asked !== null}
         onOpenChange={(open) => {
