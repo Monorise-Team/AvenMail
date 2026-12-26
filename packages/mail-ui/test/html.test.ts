@@ -102,12 +102,15 @@ describe("wygląd wiadomości na karcie", () => {
     expect(body.getAttribute("style")).toBe("background:#f4f4f4");
     expect(body.querySelectorAll("[bgcolor]")).toHaveLength(2);
     expect(page).toContain(".t{color:#000}");
+    // Biały tekst nadawcy ma swoje tło także na białej kartce i na wydruku
+    const dark = open('<body bgcolor="#112233"><p style="color:#fff">x</p></body>', { colors: null });
+    expect(dark.body.getAttribute("style")).toBe("background-color:#112233");
   });
 
   it("wiadomość z ciemnym tłem dostaje odstęp i zachowuje jasny tekst", () => {
     const { body } = open('<body bgcolor="#112233" text="#ffffff"><p style="background:#fff;color:#000">x</p></body>');
     expect(body.classList.contains("aven-filled")).toBe(true);
-    expect(body.getAttribute("bgcolor")).toBe("#112233");
+    expect(body.getAttribute("style")).toBe("background-color:#112233;color:#ffffff");
     expect(body.querySelector("p")?.getAttribute("style")).toBe("background:#fff;color:#000");
   });
 });

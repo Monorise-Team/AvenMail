@@ -2,10 +2,10 @@
 
 import { draftToSend, messageHtml, sizeProblem, type Draft } from "@aven/client/display";
 import type { MessageRef } from "@aven/contracts";
-import { Button, cn, Dialog, TextField } from "@monorise-team/ui";
+import { Button, cn, Dialog, formatShortcut, TextField, Tooltip } from "@monorise-team/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Paperclip, PencilLine, Send, X } from "lucide-react";
-import { useRef, useState, type FormEvent } from "react";
+import { Archive, ChevronRight, Paperclip, PencilLine, Send, X } from "lucide-react";
+import { useRef, useState } from "react";
 import { useMailClient } from "../lib/context.js";
 import { useDraftSaving } from "../lib/draft-saving.js";
 import { filesFrom, useFileDrop } from "../lib/files.js";
@@ -28,6 +28,7 @@ export function Composer({
   draft,
   unsaved,
   problem,
+  canArchive,
   onSend,
   onClose,
   onDraftRemoved,
@@ -39,7 +40,9 @@ export function Composer({
   unsaved?: boolean;
   /** Powód, dla którego wiadomość wróciła niewysłana. */
   problem?: string;
-  onSend: (message: OutgoingMessage) => void;
+  /** Pokazuje drugi przycisk „Wyślij i archiwizuj” (odpowiedź z folderu, który można archiwizować). */
+  canArchive?: boolean;
+  onSend: (message: OutgoingMessage, archive?: boolean) => void;
   onClose: () => void;
   onDraftRemoved?: (ref: MessageRef) => void;
 }) {
@@ -111,14 +114,13 @@ export function Composer({
   }
   const dragging = useFileDrop(addFiles);
 
-  function submit(event?: FormEvent) {
-    event?.preventDefault();
+  function submit(archive = false) {
     if (busy) return;
     const latest = saving.getLatest();
     const ready = draftToSend(latest);
     if ("problem" in ready) return setInvalid(ready.problem);
     // Czekająca na „Cofnij” wiadomość leży w wersjach roboczych, więc zamknięcie karty jej nie zgubi
-    onSend({ accountId, subject: latest.subject, prepared: saving.prepareSend({ save: undoSeconds > 0 }) });
+    onSend({ accountId, subject: latest.subject, prepared: saving.prepareSend({ save: undoSeconds > 0 }) }, archive);
     onClose();
   }
 
@@ -157,9 +159,20 @@ export function Composer({
     >
       <form
         className="flex flex-col gap-3"
-        onSubmit={submit}
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit(false);
+        }}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) submit();
+          if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.altKey) return;
+          if (event.shiftKey) {
+            if (!canArchive) return;
+            event.preventDefault();
+            submit(true);
+          } else {
+            event.preventDefault();
+            submit(false);
+          }
         }}
         onPaste={(event) => {
           // Edytor wkleił to już w treść, albo obok pliku jest tekst (Word i Excel dodają obraz tekstu)
@@ -242,8 +255,8 @@ export function Composer({
             {invalid}
           </p>
         ) : null}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="mr-auto flex items-center gap-3">
             <input
               ref={picker}
               type="file"
@@ -265,12 +278,26 @@ export function Composer({
             >
               Dodaj pliki
             </Button>
-            <span className="text-xs text-text-tertiary max-sm:hidden">Ctrl albo ⌘ + Enter wysyła</span>
+            <span className="text-xs text-text-tertiary max-lg:hidden">Ctrl albo ⌘ + Enter wysyła</span>
           </div>
-          <div className="flex gap-2">
-            <Button type="button" variant="secondary" size="md" disabled={busy} onClick={() => void handleDiscard()}>
-              Odrzuć
-            </Button>
+          <Button type="button" variant="secondary" size="md" disabled={busy} onClick={() => void handleDiscard()}>
+            Odrzuć
+          </Button>
+          <div className="flex items-center justify-end gap-2">
+            {canArchive ? (
+              <Tooltip content="Wyślij i przenieś do Archiwum" shortcut={formatShortcut("mod+shift+enter")}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  icon={<Archive />}
+                  disabled={busy}
+                  onClick={() => submit(true)}
+                >
+                  Wyślij i archiwizuj
+                </Button>
+              </Tooltip>
+            ) : null}
             <Button type="submit" variant="primary" size="md" icon={<Send />} disabled={busy}>
               Wyślij
             </Button>

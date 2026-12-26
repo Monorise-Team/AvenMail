@@ -54,17 +54,33 @@ export function isTrackingImage({ src, width, height, style }: ImageLook): boole
 
 const BODY_RULE = /(?:^|[{};,]|\*\/)\s*body\s*(?:,[^{}]*)?\{([^{}]*)\}/gi;
 
+/** Stare atrybuty koloru dopuszczają zapis bez `#`. */
+const legacyColor = (property: string, value: string | null): string[] =>
+  value && /^#?\w+$/.test(value) ? [`${property}:${/^[0-9a-f]{6}$/i.test(value) ? "#" : ""}${value}`] : [];
+
 /**
- * Wygląd znacznika `<body>` jako zwykły styl, bo treść wkładamy do własnej strony. Tło bywa też w arkuszu
- * (`body{background:#111}`), a musimy je znać, żeby wiedzieć, na czym leży reszta wiadomości.
+ * Wygląd znacznika `<body>` jako zwykły styl, bo treść wkładamy do własnej strony, a w `<div>` atrybuty `bgcolor`
+ * i `text` nic nie robią. Tło bywa też w arkuszu (`body{background:#111}`), a musimy je znać, żeby wiedzieć, na czym
+ * leży reszta wiadomości.
  */
-export function bodyStyle(body: { style: string | null; text: string | null; sheet: string }): string | null {
-  const { style, text, sheet } = body;
+export function bodyStyle(body: {
+  style: string | null;
+  text: string | null;
+  bgcolor: string | null;
+  sheet: string;
+}): string | null {
+  const { style, text, bgcolor, sheet } = body;
   const backgrounds = [...sheet.matchAll(BODY_RULE)].flatMap(
     ([, rule]) => rule!.match(/(?<![\w-])background(?:-color|-image)?\s*:[^;]+/gi) ?? [],
   );
-  const color = text && /^#?\w+$/.test(text) ? [`color:${/^[0-9a-f]{6}$/i.test(text) ? "#" : ""}${text}`] : [];
-  return [...backgrounds, ...color, ...(style ? [style] : [])].join(";") || null;
+  return (
+    [
+      ...legacyColor("background-color", bgcolor),
+      ...backgrounds,
+      ...legacyColor("color", text),
+      ...(style ? [style] : []),
+    ].join(";") || null
+  );
 }
 
 /** Klasa opisu w miejscu obrazu, którego nie pokazujemy (z internetu bez zgody albo z błędnym adresem). */

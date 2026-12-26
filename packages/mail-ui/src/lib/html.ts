@@ -110,13 +110,15 @@ function cleanMessage(html: string): { clean: DocumentFragment; styles: string }
   // Znacznik <body> znika przy czyszczeniu, a często ma czcionkę, kolor i tło całej wiadomości
   const { body } = source;
   const wrapper = source.createElement("div");
-  for (const name of ["id", "class", "dir", "lang", "bgcolor", "background"]) {
+  for (const name of ["id", "class", "dir", "lang", "background"]) {
     setAttribute(wrapper, name, body.getAttribute(name));
   }
-  const { style = null, text = null } = Object.fromEntries(
-    [...body.attributes].map(({ name, value }) => [name, value]),
-  );
-  setAttribute(wrapper, "style", bodyStyle({ style, text, sheet: styles }));
+  const {
+    style = null,
+    text = null,
+    bgcolor = null,
+  } = Object.fromEntries([...body.attributes].map(({ name, value }) => [name, value]));
+  setAttribute(wrapper, "style", bodyStyle({ style, text, bgcolor, sheet: styles }));
   wrapper.innerHTML = body.innerHTML;
 
   const clean = DOMPurify.sanitize(wrapper.outerHTML, {

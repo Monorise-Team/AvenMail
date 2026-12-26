@@ -7,7 +7,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useMailClient } from "./context.js";
 import { invalidateDraftQueries } from "./draft-saving.js";
+import type { ArchiveTarget } from "./message-actions.js";
 import { usePreferences } from "./preferences.js";
+
+export type { ArchiveTarget as ArchiveSource };
 
 /** Napis „Wysyłanie…” tylko przy wolnym wysyłaniu, np. z dużymi plikami. */
 const SLOW_SENDING_MS = 800;
@@ -24,10 +27,15 @@ export interface OutgoingMessage {
   subject: string;
   /** Okno pisania zamyka się od razu, a wersja robocza zapisuje się jeszcze w tle. */
   prepared: Promise<PreparedDraft>;
+  /** Oryginalna wiadomość/rozmowa do zarchiwizowania po udanym wysłaniu. */
+  source?: ArchiveTarget;
+  /** Zastępuje domyślny komunikat „Wysłano”, gdy po wysłaniu ma się wykonać np. archiwizacja. */
+  onSent?: () => Promise<void> | void;
 }
 
 export interface ReturnedMessage extends PreparedDraft {
   accountId: string;
+  source?: ArchiveTarget;
   /** Powód, dla którego wiadomość nie wyszła; brak po „Cofnij”. */
   problem?: string;
 }
@@ -64,7 +72,7 @@ export function useOutbox({
     return () => window.removeEventListener("beforeunload", warn);
   }, []);
 
-  const deliver = async ({ accountId, subject, prepared }: OutgoingMessage): Promise<boolean> => {
+  const deliver = async ({ accountId, subject, prepared, source, onSent }: OutgoingMessage): Promise<boolean> => {
     let slowToast: string | undefined;
     const slow = setTimeout(() => {
       slowToast = toast({ title: "Wysyłanie…", description: subject || undefined, duration: Infinity });
@@ -73,23 +81,27 @@ export function useOutbox({
     try {
       const ready = draftToSend(draft);
       if ("problem" in ready) {
-        onReturned({ accountId, draft, unsaved, problem: ready.problem });
+        onReturned({ accountId, draft, unsaved, source, problem: ready.problem });
         return false;
       }
       await client.mail.send(accountId, ready.input, ready.files);
     } catch (error) {
-      onReturned({ accountId, draft, unsaved, problem: errorMessage(error) });
+      onReturned({ accountId, draft, unsaved, source, problem: errorMessage(error) });
       return false;
     } finally {
       clearTimeout(slow);
       if (slowToast) dismiss(slowToast);
     }
-    toast({ tone: "success", title: "Wysłano", description: subject || undefined });
     if (draft.saved) onDraftRemoved(accountId, draft.saved);
     void invalidateDraftQueries(queryClient, accountId, draft.saved?.folder);
     void queryClient.invalidateQueries({ queryKey: ["thread", accountId] });
     // Nowa osoba ma się podpowiadać już w następnej wiadomości
     void queryClient.invalidateQueries({ queryKey: ["contacts", accountId] });
+    if (onSent) {
+      await onSent();
+    } else {
+      toast({ tone: "success", title: "Wysłano", description: subject || undefined });
+    }
     return true;
   };
 
@@ -126,7 +138,9 @@ export function useOutbox({
           label: "Cofnij",
           onClick: () => {
             const undone = take(id);
-            void undone?.prepared.then((prepared) => onReturned({ accountId: undone.accountId, ...prepared }));
+            void undone?.prepared.then((prepared) =>
+              onReturned({ accountId: undone.accountId, source: undone.source, ...prepared }),
+            );
           },
         },
       });

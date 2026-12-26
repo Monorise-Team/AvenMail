@@ -5,9 +5,10 @@ import { displayName, errorMessage, folderLabel, listDate } from "@aven/client/d
 import type { Folder, Message, ThreadMessage } from "@aven/contracts";
 import { Avatar, Button, cn, Menu, MenuContent, MenuItem, MenuTrigger, Skeleton } from "@monorise-team/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Forward, Info, MoreHorizontal, Palette, RefreshCw, Reply, ReplyAll } from "lucide-react";
+import { Forward, Info, MoreHorizontal, Palette, Printer, RefreshCw, Reply, ReplyAll } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useMailClient } from "../lib/context.js";
+import { printMessage } from "../lib/print.js";
 import { threadQuery } from "../lib/thread-query.js";
 import { MessageContent } from "./MessageContent.js";
 import { MessageDetailsDialog } from "./MessageDetailsDialog.js";
@@ -95,8 +96,9 @@ function ExpandedThreadMessage({
   onMailto?: (href: string) => void;
   onCollapse: () => void;
 }) {
-  const { client } = useMailClient();
+  const { client, platform } = useMailClient();
   const [originalColors, setOriginalColors] = useState(false);
+  const [remoteImages, setRemoteImages] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
 
   const query = useQuery({
@@ -175,6 +177,11 @@ function ExpandedThreadMessage({
             {originalColors ? "Kolory aplikacji" : "Oryginalne kolory"}
           </MenuItem>
         ) : null}
+        {platform === "web" ? (
+          <MenuItem icon={<Printer />} onSelect={() => void printMessage(loaded, { remoteImages })}>
+            Drukuj
+          </MenuItem>
+        ) : null}
         <MenuItem icon={<Info />} onSelect={() => setDetailsOpen(true)}>
           Szczegóły wiadomości
         </MenuItem>
@@ -204,6 +211,8 @@ function ExpandedThreadMessage({
         folder={item.folder}
         message={loaded}
         originalColors={originalColors}
+        remoteImages={remoteImages}
+        onShowRemoteImages={() => setRemoteImages(true)}
         onMailto={onMailto}
         folderBadge={folderBadge}
         onCollapse={onCollapse}
@@ -251,6 +260,8 @@ export function Conversation({
   folders,
   message,
   originalColors,
+  remoteImages,
+  onShowRemoteImages,
   enabled,
   unreadUids,
   write,
@@ -262,6 +273,8 @@ export function Conversation({
   folders: readonly Folder[];
   message: Message;
   originalColors: boolean;
+  remoteImages?: boolean;
+  onShowRemoteImages?: () => void;
   enabled: boolean;
   /** Nieprzeczytane wiadomości rozmowy z otwartego folderu. */
   unreadUids?: readonly number[];
@@ -397,6 +410,8 @@ export function Conversation({
           folder={folder}
           message={message}
           originalColors={originalColors}
+          remoteImages={remoteImages}
+          onShowRemoteImages={onShowRemoteImages}
           onMailto={onMailto}
         />
       </div>

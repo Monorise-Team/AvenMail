@@ -8,6 +8,7 @@ import {
   CardHeader,
   cn,
   EmptyState,
+  formatShortcut,
   Menu,
   MenuContent,
   MenuItem,
@@ -28,6 +29,7 @@ import {
   MoreHorizontal,
   Palette,
   Pencil,
+  Printer,
   Reply,
   ReplyAll,
   Star,
@@ -66,6 +68,8 @@ export interface ReaderActions {
   moving: boolean;
   onMovingChange: (open: boolean) => void;
   onDelete: () => void;
+  /** Brak w aplikacji na komputer (WKWebView nie drukuje podramki). */
+  onPrint?: () => void;
   /** Kliknięty w treści link `mailto:`; brak, gdy rola nie pozwala wysyłać wiadomości. */
   onMailto?: (href: string) => void;
 }
@@ -83,6 +87,8 @@ export function Reader({
   message,
   loading,
   error,
+  remoteImages,
+  onShowRemoteImages,
   actions,
   write,
 }: {
@@ -97,6 +103,8 @@ export function Reader({
   message: Message | undefined;
   loading: boolean;
   error: string | null;
+  remoteImages?: boolean;
+  onShowRemoteImages?: () => void;
   actions: ReaderActions;
   write?: ConversationWriteActions;
 }) {
@@ -285,6 +293,11 @@ export function Reader({
                   {originalColors ? "Kolory aplikacji" : "Oryginalne kolory"}
                 </MenuItem>
               ) : null}
+              {actions.onPrint ? (
+                <MenuItem icon={<Printer />} shortcut={formatShortcut("mod+p")} onSelect={actions.onPrint}>
+                  Drukuj
+                </MenuItem>
+              ) : null}
               <MenuItem icon={<Info />} onSelect={() => setDetailsUid(message.uid)}>
                 Szczegóły wiadomości
               </MenuItem>
@@ -305,6 +318,8 @@ export function Reader({
           folders={folders}
           message={message}
           originalColors={originalColors}
+          remoteImages={remoteImages}
+          onShowRemoteImages={onShowRemoteImages}
           enabled={groupThreads && mayHaveThread(message, threadGroup)}
           unreadUids={threadGroup?.messages.filter(({ seen }) => !seen).map(({ uid }) => uid)}
           write={write}
