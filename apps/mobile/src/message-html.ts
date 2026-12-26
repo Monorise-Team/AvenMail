@@ -1,3 +1,20 @@
+import {
+  adaptElement,
+  adaptStyleSheet,
+  bodyStyle,
+  FILLED_BODY,
+  cleanCss,
+  hasRemoteCssImage,
+  HIDDEN_IMAGE,
+  isBackdrop,
+  isEmbeddedImage,
+  isRemoteImage,
+  isSafeLink,
+  isTrackingImage,
+  normalizeUrl,
+  type ColorScope,
+  type MessageMode,
+} from "@aven/client/display";
 import { Parser } from "htmlparser2";
 
 /**
@@ -9,7 +26,7 @@ const TAGS = new Set(
   (
     "a abbr acronym address article aside b bdi bdo big blockquote br caption center cite code col colgroup dd del " +
     "details dfn dir div dl dt em figcaption figure font footer h1 h2 h3 h4 h5 h6 header hr i img ins kbd li main " +
-    "mark nav ol p pre q s samp section small span strike strong style sub summary sup table tbody td tfoot th thead " +
+    "mark nav ol p pre q s samp section small span strike strong sub summary sup table tbody td tfoot th thead " +
     "time tr tt u ul var wbr"
   ).split(" "),
 );
@@ -39,14 +56,6 @@ export interface CleanMessage {
 const escapeText = (value: string): string => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const escapeAttribute = (value: string): string => escapeText(value).replace(/"/g, "&quot;");
 
-/** Adres tak, jak czyta go przeglądarka: bez białych i sterujących znaków, którymi da się ukryć `javascript:`. */
-// eslint-disable-next-line no-control-regex -- właśnie te znaki usuwamy
-const normalizeUrl = (value: string): string => value.replace(/[\u0000-\u0020]/g, "");
-
-const isLink = (url: string): boolean => /^(https?:\/\/|mailto:|tel:|#)/i.test(url);
-const isRemoteImage = (url: string): boolean => /^https?:\/\//i.test(url);
-const isEmbeddedImage = (url: string): boolean => /^data:image\//i.test(url);
-
 /** Tyle mieści się obok marginesów na każdym telefonie; szersze elementy zajmują całą dostępną szerokość. */
 const NARROWEST_PAGE = 320;
 
@@ -64,8 +73,19 @@ const fitWidths = (css: string): string =>
 const fitWidthAttribute = (value: string): string =>
   /^\s*\d+(\.\d+)?(px)?\s*$/i.test(value) && parseFloat(value) > NARROWEST_PAGE ? "100%" : value;
 
-export function cleanMessageHtml(source: string, { remoteImages }: { remoteImages: boolean }): CleanMessage {
+export interface CleanOptions {
+  remoteImages: boolean;
+  /** Tryb karty, do którego dopasowujemy kolory, albo `null` dla oryginalnych kolorów na białej kartce. */
+  mode: MessageMode | null;
+}
+
+export function cleanMessageHtml(source: string, { remoteImages, mode }: CleanOptions): CleanMessage {
+  const colors = mode && { mode, remoteImages };
+  // Na czym leżą kolejne otwarte elementy; ostatni to ten, w którym teraz jesteśmy
+  const scopes: ColorScope[] = ["page"];
   let html = "";
+  let sheet = "";
+  let sheets = "";
   let hasRemoteImages = false;
   // Głębokość wewnątrz usuwanego znacznika; parser zawsze zamyka to, co otworzył
   let dropped = 0;
@@ -81,13 +101,41 @@ export function cleanMessageHtml(source: string, { remoteImages }: { remoteImage
   };
 
   const attribute = (tag: string, name: string, value: string): string | null => {
-    if (name === "style") return fitWidths(value);
+    if (name === "style") return fitWidths(cleanCss(value));
     // Obraz zachowuje proporcje z własnych wymiarów, a zwęża go arkusz strony
     if (name === "width" && tag !== "img") return fitWidthAttribute(value);
     if (ATTRIBUTES.has(name) || name.startsWith("aria-")) return value;
-    if (name === "href" && tag === "a") return isLink(normalizeUrl(value)) ? normalizeUrl(value) : null;
+    if (name === "href" && tag === "a") return isSafeLink(normalizeUrl(value)) ? normalizeUrl(value) : null;
     if ((name === "src" && tag === "img") || name === "background") return image(value);
     return null;
+  };
+
+  /** Bezpieczne atrybuty z kolorami dopasowanymi do karty; zapisuje też, na czym leżą dzieci elementu. */
+  const attributesOf = (tag: string, source: Record<string, string>): Map<string, string> => {
+    const kept = new Map<string, string>();
+    for (const [name, raw] of Object.entries(source)) {
+      const value = attribute(tag, name, raw);
+      if (value !== null) kept.set(name, value);
+    }
+    const look = (name: string) => kept.get(name) ?? null;
+    hasRemoteImages ||= hasRemoteCssImage(look("style") ?? "");
+    if (!colors) return kept;
+    const adapted = adaptElement(
+      { style: look("style"), bgcolor: look("bgcolor"), color: look("color"), image: kept.has("background") },
+      {
+        ...colors,
+        scope: scopes.at(-1)!,
+        backdrop: isBackdrop(tag, source["width"] ?? null, source["style"] ?? null),
+      },
+    );
+    scopes[scopes.length - 1] = adapted.scope;
+    for (const name of ["style", "bgcolor", "color"] as const) {
+      const value = adapted[name];
+      if (value === null) kept.delete(name);
+      else kept.set(name, value);
+    }
+    if (tag === "body" && adapted.scope !== "page") kept.set("class", `${look("class") ?? ""} ${FILLED_BODY}`.trim());
+    return kept;
   };
 
   const parser = new Parser(
@@ -97,27 +145,49 @@ export function cleanMessageHtml(source: string, { remoteImages }: { remoteImage
           dropped += 1;
           return;
         }
-        if (!TAGS.has(tag)) return;
-        inStyle = tag === "style";
-        html += `<${tag}`;
-        for (const [name, raw] of Object.entries(attributes)) {
-          const value = attribute(tag, name, raw);
-          if (value !== null) html += ` ${name}="${escapeAttribute(value)}"`;
+        scopes.push(scopes.at(-1)!);
+        if (tag === "style") {
+          inStyle = true;
+          return;
         }
+        // Znacznik <body> ma często czcionkę, kolor i tło całej wiadomości
+        const { text = null, style = null, ...rest } = tag === "body" ? attributes : {};
+        const look = bodyStyle({ style, text, sheet: sheets });
+        const own = tag === "body" ? { ...rest, ...(look && { style: look }) } : attributes;
+        if (tag !== "body" && !TAGS.has(tag)) return;
+        const { src = "", width = null, height = null, style: css = null } = attributes;
+        if (tag === "img" && isTrackingImage({ src: normalizeUrl(src), width, height, style: css })) return;
+        const safe = attributesOf(tag, own);
+        if (tag === "img" && !safe.has("src")) {
+          const description = safe.get("alt")?.trim();
+          if (description) html += `<span class="${HIDDEN_IMAGE}">${escapeText(description)}</span>`;
+          return;
+        }
+        html += tag === "body" ? "<div" : `<${tag}`;
+        for (const [name, value] of safe) html += ` ${name}="${escapeAttribute(value)}"`;
         html += ">";
       },
       ontext(text) {
         if (dropped > 0) return;
-        // Arkusz stylów przeglądarka czyta dosłownie, więc nie może w nim zostać początek znacznika zamykającego
-        html += inStyle ? fitWidths(text).replace(/<\//g, "<\\/") : escapeText(text);
+        if (inStyle) sheet += text;
+        else html += escapeText(text);
       },
       onclosetag(tag) {
         if (dropped > 0) {
           dropped -= 1;
           return;
         }
-        if (tag === "style") inStyle = false;
-        if (TAGS.has(tag) && !VOID.has(tag)) html += `</${tag}>`;
+        scopes.pop();
+        if (tag === "style") {
+          // Przeglądarka czyta arkusz dosłownie, więc `cleanCss` usuwa z niego początek znacznika zamykającego
+          const css = fitWidths(cleanCss(sheet));
+          sheets += css;
+          hasRemoteImages ||= hasRemoteCssImage(css);
+          html += `<style>${colors ? adaptStyleSheet(css, colors) : css}</style>`;
+          sheet = "";
+          inStyle = false;
+        } else if (tag === "body") html += "</div>";
+        else if (TAGS.has(tag) && !VOID.has(tag)) html += `</${tag}>`;
       },
     },
     { decodeEntities: true },
