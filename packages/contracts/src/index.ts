@@ -278,6 +278,50 @@ export const Message = MessageSummary.extend({
 });
 export type Message = z.infer<typeof Message>;
 
+export const AUTHENTICATION_STATUSES = [
+  "pass",
+  "fail",
+  "softfail",
+  "neutral",
+  "none",
+  "temperror",
+  "permerror",
+] as const;
+export const AuthenticationStatus = z.enum(AUTHENTICATION_STATUSES);
+export type AuthenticationStatus = (typeof AUTHENTICATION_STATUSES)[number];
+
+export const AuthenticationCheck = z.object({
+  result: AuthenticationStatus,
+  domain: z.string().nullable(),
+});
+export type AuthenticationCheck = z.infer<typeof AuthenticationCheck>;
+
+export const MessageAuthentication = z.object({
+  spf: AuthenticationCheck.nullable(),
+  dkim: AuthenticationCheck.nullable(),
+  dmarc: AuthenticationCheck.nullable(),
+  server: z.string().nullable(),
+});
+export type MessageAuthentication = z.infer<typeof MessageAuthentication>;
+
+/** Nagłówki i wynik sprawdzenia nadawcy wiadomości (bez treści i bez zapisu w bazie). */
+export const MessageDetails = z.object({
+  from: Address.nullable(),
+  /** Nagłówek `Sender`, gdy różni się od adresu `From`. */
+  sender: Address.nullable(),
+  replyTo: z.array(Address),
+  returnPath: z.string().nullable(),
+  to: z.array(Address),
+  cc: z.array(Address),
+  date: z.string().nullable(),
+  receivedAt: z.string().nullable(),
+  messageId: z.string().nullable(),
+  size: z.number().int(),
+  authentication: MessageAuthentication.nullable(),
+  mailer: z.string().nullable(),
+});
+export type MessageDetails = z.infer<typeof MessageDetails>;
+
 export const PageQuery = z.object({
   folder: z.string().min(1).max(1000).default("INBOX"),
   page: z.coerce.number().int().min(1).max(100000).default(1),
