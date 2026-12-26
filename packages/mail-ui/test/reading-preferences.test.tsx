@@ -35,6 +35,8 @@ const folders: Folder[] = [
 const summary = (uid: number, subject: string, seen = true): MessageSummary => ({
   uid,
   messageId: `<${uid}@acme.test>`,
+  inReplyTo: null,
+  references: [],
   subject,
   from: { name: "Jan Kowalski", address: "jan@acme.test" },
   to: [
@@ -56,8 +58,6 @@ const detail = (item: MessageSummary): Message => ({
   cc: [{ name: null, address: "kasia@acme.test" }],
   bcc: [],
   replyTo: [],
-  inReplyTo: null,
-  references: [],
   html: null,
   text: `Treść: ${item.subject}`,
   attachments: [],
@@ -124,6 +124,7 @@ describe("ustawienia czytania i filtr nieprzeczytanych", () => {
       readingPane: "right",
       markRead: "instant",
       defaultReply: "sender",
+      groupThreads: true,
     });
 
     window.localStorage.setItem(
@@ -134,6 +135,7 @@ describe("ustawienia czytania i filtr nieprzeczytanych", () => {
         readingPane: "left",
         markRead: "never",
         defaultReply: "nobody",
+        groupThreads: "tak",
       }),
     );
     expect(readPreferences()).toEqual(DEFAULT_PREFERENCES);
@@ -153,11 +155,13 @@ describe("ustawienia czytania i filtr nieprzeczytanych", () => {
     fireEvent.change(screen.getByLabelText(/Okienko czytania/), { target: { value: "bottom" } });
     fireEvent.change(screen.getByLabelText(/Oznaczanie jako przeczytane/), { target: { value: "manual" } });
     fireEvent.change(screen.getByLabelText(/Domyślna odpowiedź/), { target: { value: "all" } });
+    fireEvent.click(screen.getByRole("switch", { name: /Grupuj w rozmowy/ }));
 
     expect(readPreferences()).toMatchObject({
       readingPane: "bottom",
       markRead: "manual",
       defaultReply: "all",
+      groupThreads: false,
     });
   });
 

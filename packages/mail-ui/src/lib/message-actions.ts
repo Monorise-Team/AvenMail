@@ -122,6 +122,7 @@ export function useMessageActions(
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["folders", accountId] }),
         flagsOnly ? null : queryClient.invalidateQueries({ queryKey: ["messages", accountId] }),
+        flagsOnly ? null : queryClient.invalidateQueries({ queryKey: ["thread", accountId] }),
       ]);
     },
   });
