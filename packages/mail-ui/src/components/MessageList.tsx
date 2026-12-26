@@ -542,8 +542,8 @@ export function MessageList({
                           type="button"
                           aria-expanded={!isCollapsed}
                           onClick={() => onToggleGroup(group.id)}
-                          // Samo rozmycie zamiast tła: karta zostaje szklana, a wiersze pod nagłówkiem nie przeszkadzają
-                          className="sticky top-0 z-10 -mx-2 flex items-center gap-2 px-4 py-1.5 text-left text-xs font-semibold text-text-secondary backdrop-blur-xl outline-none hover:text-text-primary focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset"
+                          // Bez przyklejania: przyklejony nagłówek potrzebuje tła, a to daje jasny pas na szklanej karcie
+                          className="-mx-2 flex items-center gap-2 px-4 py-1.5 text-left text-xs font-semibold text-text-secondary outline-none hover:text-text-primary focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset"
                         >
                           <ChevronDown
                             aria-hidden
