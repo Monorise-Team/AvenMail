@@ -10,9 +10,10 @@ export interface MailContextValue {
   platform: Platform;
   /**
    * Logowanie kontem Monorise poza przeglądarką (aplikacja na komputer): przeglądarka systemowa i powrót
-   * do aplikacji, tokeny w systemowym sejfie. W przeglądarce go nie ma, bo logowanie prowadzi serwer (BFF).
+   * do aplikacji, token w systemowym sejfie. Zwraca komunikat dla osoby po nieudanym logowaniu albo `null`, także
+   * gdy osoba je przerwała. W przeglądarce go nie ma, bo logowanie prowadzi serwer (BFF).
    */
-  signIn?: () => Promise<void>;
+  signIn?: () => Promise<string | null>;
   /** Wylogowanie poza przeglądarką: czyści sejf i unieważnia token w Core. */
   signOut?: () => Promise<void>;
 }

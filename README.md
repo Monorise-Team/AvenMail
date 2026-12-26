@@ -51,7 +51,7 @@ pnpm dev:desktop        # aplikacja na komputer (łączy się z http://aven.loca
 pnpm dev:mobile         # aplikacja na telefon (Expo), łączy się z http://127.0.0.1:3000 (EXPO_PUBLIC_AVEN_API)
 ```
 
-Logowanie w aplikacjach: przycisk „Zaloguj się kontem Monorise” otwiera ekran logowania Core w przeglądarce systemowej. Aplikacja na komputer odbiera powrót na `http://127.0.0.1:<port>/oauth/callback` (RFC 8252), aplikacja na telefon przez `avenmail://` (w Expo Go przez `exp://127.0.0.1:8081`, dlatego Metro startuje z `--localhost`). Tokeny trzymają w systemowym sejfie: Pęk kluczy macOS, Credential Manager, Secret Service, Keychain i Keystore na telefonie. Adresy powrotu rejestruje w lokalnym Core `pnpm oauth:seed`.
+Logowanie w aplikacjach: przycisk „Zaloguj się kontem Monorise” otwiera ekran logowania Core w przeglądarce systemowej. Aplikacja na komputer odbiera powrót na `http://127.0.0.1:<port>/oauth/callback` (RFC 8252), aplikacja na telefon przez `avenmail://` (w Expo Go przez `exp://127.0.0.1:8081`, dlatego Metro startuje z `--localhost`). Aplikacja na komputer bierze adresy z `VITE_AVEN_API`, `VITE_CORE_AUTH_URL` i `VITE_CORE_API_URL`, a bez nich łączy się z lokalnymi serwerami. Token odświeżania obie trzymają w systemowym sejfie: Pęk kluczy macOS, Credential Manager, Secret Service, Keychain i Keystore na telefonie. Adresy powrotu rejestruje w lokalnym Core `pnpm oauth:seed`.
 
 ### AvenMail w przeglądarce i na komputerze
 

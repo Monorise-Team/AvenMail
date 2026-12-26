@@ -177,8 +177,8 @@ export const ROUTES = {
     summary: "Możliwości zalogowanej osoby w AvenMail",
     description:
       "Zwraca `capabilities` wyliczone z migawki uprawnień produktu `avenmail`, takie same jak w `GET /api/v1/me`. " +
-      "Dla aplikacji na telefon, która profil osoby i firmy pobiera bezpośrednio z Core API. Osoba bez włączonego " +
-      "AvenMail dostaje `hasProductAccess: false`.",
+      "Dla aplikacji na komputer i telefon, które profil osoby i firmy pobierają bezpośrednio z Core API. Osoba bez " +
+      "włączonego AvenMail dostaje `hasProductAccess: false`.",
     auth: "user",
     successStatus: 200,
     envelope: true,

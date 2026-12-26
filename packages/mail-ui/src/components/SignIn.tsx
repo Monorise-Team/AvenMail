@@ -1,6 +1,5 @@
 "use client";
 
-import { errorMessage } from "@aven/client/display";
 import type { Me } from "@aven/contracts";
 import { AppBackdrop, Banner, Button, Card, ProductIcon, Skeleton } from "@monorise-team/ui";
 import { ArrowLeftRight, LogOut, RefreshCw } from "lucide-react";
@@ -63,14 +62,10 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
     }
     if (!signIn) return;
     setBusy(true);
-    try {
-      await signIn();
-      onSignedIn();
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    const failure = await signIn();
+    setBusy(false);
+    setError(failure);
+    if (failure === null) onSignedIn();
   }
 
   return (

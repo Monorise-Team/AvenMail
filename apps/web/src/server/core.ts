@@ -1,4 +1,5 @@
 import "server-only";
+import { profileFromCore } from "@aven/client";
 import { AVENMAIL_PERMISSIONS, type Me } from "@aven/contracts";
 import type { SupportAccess } from "@monorise-team/auth";
 import type { Session } from "@monorise-team/auth/next";
@@ -111,30 +112,7 @@ export async function getCurrentProfile(caller: Caller): Promise<Omit<Me, "capab
   }
   if (caller.support) return getSupportProfile(caller, caller.support);
   const core = createUserCoreClient(caller.session);
-  const me = await core.getMe();
-  const fullName = `${me.employee.firstName} ${me.employee.lastName}`.trim();
-  return {
-    account: {
-      id: me.account.id,
-      email: me.account.email,
-    },
-    employee: {
-      id: me.employee.id,
-      firstName: me.employee.firstName,
-      lastName: me.employee.lastName,
-      fullName: fullName || me.account.email,
-      jobTitle: me.employee.jobTitle,
-    },
-    organization: {
-      id: me.organization.id,
-      name: me.organization.name,
-    },
-    apps: {
-      products: me.apps.products,
-      portal: me.apps.portal,
-    },
-    support: null,
-  };
+  return profileFromCore(await core.getMe());
 }
 
 /**
