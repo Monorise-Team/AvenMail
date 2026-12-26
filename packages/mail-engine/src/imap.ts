@@ -1,4 +1,14 @@
-import type { Address, Attachment, Folder, FolderRole, Message, MessagePage, MessageSummary } from "@aven/contracts";
+import type {
+  Address,
+  Attachment,
+  DraftResult,
+  Folder,
+  FolderRole,
+  Message,
+  MessagePage,
+  MessageRef,
+  MessageSummary,
+} from "@aven/contracts";
 import {
   ImapFlow,
   type FetchMessageObject,
@@ -7,6 +17,7 @@ import {
   type SearchObject,
 } from "imapflow";
 import { simpleParser, type AddressObject, type Attachment as ParsedAttachment, type ParsedMail } from "mailparser";
+import { composeMessage, type ComposableMessage } from "./compose.js";
 import { MailError, toMailError } from "./errors.js";
 import { resolveMailHost, type HostPolicy } from "./hosts.js";
 import type { AttachmentContent, MailboxConfig } from "./types.js";
@@ -168,6 +179,7 @@ async function toSummary(message: FetchMessageObject): Promise<MessageSummary> {
     seen: flags.has("\\Seen"),
     flagged: flags.has("\\Flagged"),
     answered: flags.has("\\Answered"),
+    draft: flags.has("\\Draft"),
     hasAttachments: hasAttachments(message.bodyStructure),
     preview: await preview(message.source),
     size: message.size ?? 0,
@@ -298,6 +310,17 @@ const attachmentId = (attachment: ParsedAttachment): string => attachment.partId
 const attachmentFilename = ({ filename, contentType }: ParsedAttachment): string | null =>
   filename ?? (contentType === "message/rfc822" ? "wiadomość.eml" : null);
 
+/** Lista załączników z wiadomości sparsowanej przez `mailparser`, z numerami części jak w IMAP. */
+function parsedAttachmentsList(parsed: ParsedMail, shown: ReadonlySet<ParsedAttachment> = new Set()): Attachment[] {
+  return parsed.attachments.map((attachment) => ({
+    id: attachmentId(attachment),
+    filename: attachmentFilename(attachment),
+    contentType: attachment.contentType,
+    size: attachment.size,
+    inline: shown.has(attachment),
+  }));
+}
+
 /** Cała wiadomość: treść HTML i tekst, adresy, lista załączników (bez ich zawartości). */
 export async function getMessage(
   config: MailboxConfig,
@@ -321,13 +344,7 @@ export async function getMessage(
           ? [parsed.references]
           : [];
       const { html, shown } = inlineImages(parsed);
-      const attachments: Attachment[] = parsed.attachments.map((attachment) => ({
-        id: attachmentId(attachment),
-        filename: attachmentFilename(attachment),
-        contentType: attachment.contentType,
-        size: attachment.size,
-        inline: shown.has(attachment),
-      }));
+      const attachments = parsedAttachmentsList(parsed, shown);
       const text = parsed.text?.trim() ? parsed.text : null;
       return {
         ...summary,
@@ -335,6 +352,7 @@ export async function getMessage(
         preview: text ? text.replace(/\s+/g, " ").trim().slice(0, 200) : summary.preview,
         hasAttachments: attachments.some((attachment) => !attachment.inline),
         cc: parsedAddresses(parsed.cc),
+        bcc: parsedAddresses(parsed.bcc),
         replyTo: parsedAddresses(parsed.replyTo),
         inReplyTo: parsed.inReplyTo ?? null,
         references,
@@ -436,5 +454,86 @@ export async function appendToSent(config: MailboxConfig, policy: HostPolicy, ra
     if (!sent) return false;
     await client.append(sent, raw, ["\\Seen"]);
     return true;
+  });
+}
+
+async function resolveDraftsFolder(client: ImapFlow): Promise<string> {
+  const existing = await findFolder(client, "drafts");
+  if (existing) return existing;
+  try {
+    const created = await client.mailboxCreate("Drafts");
+    return created.path || "Drafts";
+  } catch (error) {
+    // Równoległy zapis mógł już utworzyć folder Drafts
+    const retry = await findFolder(client, "drafts");
+    if (retry) return retry;
+    throw error;
+  }
+}
+
+/** Usuwa na stałe wyłącznie wiadomość, która leży w folderze wersji roboczych i ma flagę `\Draft`. */
+async function removeDraftIfValid(client: ImapFlow, draftsFolder: string, ref: MessageRef): Promise<boolean> {
+  if (ref.folder !== draftsFolder) return false;
+  const lock = await client.getMailboxLock(draftsFolder);
+  try {
+    const existing = await client.fetchOne(String(ref.uid), { uid: true, flags: true }, { uid: true });
+    if (!existing || !existing.flags?.has("\\Draft")) return false;
+    await client.messageDelete(String(ref.uid), { uid: true });
+    return true;
+  } finally {
+    lock.release();
+  }
+}
+
+/**
+ * Zapisuje wersję roboczą w folderze wersji roboczych IMAP (tworzy `Drafts`, gdy go nie ma).
+ * Po zapisaniu nowej wersji usuwa poprzednią, jeśli leży w tym samym folderze i ma flagę `\Draft`.
+ */
+export async function saveDraft(
+  config: MailboxConfig,
+  policy: HostPolicy,
+  request: ComposableMessage & { replaces?: MessageRef },
+  attachments: readonly AttachmentContent[] = [],
+): Promise<DraftResult> {
+  const { messageId, raw } = await composeMessage(config, request, attachments, { keepBcc: true });
+  const parsed = await simpleParser(raw, { keepCidLinks: true });
+  const storedAttachments = parsedAttachmentsList(parsed);
+
+  return withImap(config, policy, async (client) => {
+    const folder = await resolveDraftsFolder(client);
+    const appended = await client.append(folder, raw, ["\\Draft", "\\Seen"]);
+    if (!appended) {
+      throw new MailError("MAIL_REJECTED", "IMAP: serwer odrzucił zapis wersji roboczej");
+    }
+
+    let uid = typeof appended.uid === "number" && appended.uid > 0 ? appended.uid : 0;
+    if (!uid) {
+      const lock = await client.getMailboxLock(folder, { readOnly: true });
+      try {
+        const found = await client.search({ header: { "message-id": messageId } }, { uid: true });
+        if (found && found.length > 0) uid = Math.max(...found);
+      } finally {
+        lock.release();
+      }
+    }
+    if (!uid) {
+      throw new MailError("MAIL_REJECTED", "IMAP: nie udało się ustalić identyfikatora wersji roboczej");
+    }
+
+    if (request.replaces && (request.replaces.folder !== folder || request.replaces.uid !== uid)) {
+      await removeDraftIfValid(client, folder, request.replaces).catch(() => false);
+    }
+
+    return { folder, uid, attachments: storedAttachments };
+  });
+}
+
+/** Usuwa na stałe jedną wersję roboczą; odmawia dla wiadomości spoza folderu wersji roboczych albo bez `\Draft`. */
+export async function deleteDraft(config: MailboxConfig, policy: HostPolicy, ref: MessageRef): Promise<void> {
+  await withImap(config, policy, async (client) => {
+    const drafts = await findFolder(client, "drafts");
+    if (!drafts || !(await removeDraftIfValid(client, drafts, ref))) {
+      throw new MailError("NOT_FOUND", `Nie ma wersji roboczej ${ref.uid} w ${ref.folder}`);
+    }
   });
 }
