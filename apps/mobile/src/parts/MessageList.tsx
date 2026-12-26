@@ -1,30 +1,34 @@
 import type { Folder, MessageSummary } from "@aven/client";
-import { listDate, listPerson } from "@aven/client/display";
-import { AppText, EmptyState, ListItem, Separator, useMobileTheme, type IconComponent } from "@monorise-team/mobile/ui";
+import { listDate, listPerson, searchCountLabel, threadSenders, type Thread } from "@aven/client/display";
+import {
+  AppText,
+  Badge,
+  EmptyState,
+  ListItem,
+  Separator,
+  useMobileTheme,
+  type IconComponent,
+} from "@monorise-team/mobile/ui";
 import { useNavigation } from "@react-navigation/native";
-import { useState, type ReactElement } from "react";
+import { useMemo, useState, type ReactElement } from "react";
 import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
 import { describeError } from "../api";
+import { useAppState } from "../app-state";
 import type { RootNavigation } from "../navigation";
 import { useFolder } from "../queries";
+import { threadsForFolder } from "../threads";
 import { ListBanner, ListSkeleton, LoadingMore } from "./ListStatus";
 import { RowAvatar } from "./RowAvatar";
 
-export function MessageRow({
-  message,
-  role,
-  onOpen,
-}: {
-  message: MessageSummary;
-  role: Folder["role"];
-  onOpen: () => void;
-}) {
+export function MessageRow({ thread, role, onOpen }: { thread: Thread; role: Folder["role"]; onOpen: () => void }) {
   const { colors } = useMobileTheme();
+  const message = thread.latest;
+  const count = thread.messages.length;
   const person = listPerson(message, role);
-  const unread = !message.seen;
+  const unread = thread.messages.some((item) => !item.seen);
   return (
     <ListItem
-      title={person.title}
+      title={threadSenders(thread, role)}
       meta={listDate(message.date)}
       unread={unread}
       leading={
@@ -41,9 +45,20 @@ export function MessageRow({
       }
       onPress={onOpen}
     >
-      <AppText variant="secondary" numberOfLines={1} style={unread ? [styles.unread, { color: colors.text }] : null}>
-        {message.subject || "(bez tematu)"}
-      </AppText>
+      <View style={styles.subjectRow}>
+        <AppText
+          variant="secondary"
+          numberOfLines={1}
+          style={[styles.subject, unread ? [styles.unread, { color: colors.text }] : null]}
+        >
+          {message.subject || "(bez tematu)"}
+        </AppText>
+        {count > 1 ? (
+          <View accessible aria-label={searchCountLabel(count)}>
+            <Badge label={String(count)} />
+          </View>
+        ) : null}
+      </View>
       {message.preview ? (
         <AppText variant="muted" numberOfLines={1}>
           {message.preview}
@@ -88,9 +103,14 @@ export function MessageList({
   keyboardShouldPersistTaps,
 }: MessageListProps) {
   const { colors } = useMobileTheme();
+  const { preferences } = useAppState();
   const navigation = useNavigation<RootNavigation>();
   const role = useFolder(accountId, folder)?.role ?? null;
   const [refreshing, setRefreshing] = useState(false);
+  const rows = useMemo(
+    () => (messages === null ? [] : threadsForFolder(messages, preferences.groupThreads, role)),
+    [messages, preferences.groupThreads, role],
+  );
 
   if (messages === null && !isError) return <ListSkeleton label="Wczytywanie wiadomości" />;
   return (
@@ -99,13 +119,13 @@ export function MessageList({
         <ListBanner tone="danger" title="Nie udało się pobrać wiadomości" message={describeError(error)} />
       ) : null}
       <FlatList
-        data={messages ?? []}
-        keyExtractor={(message) => String(message.uid)}
+        data={rows}
+        keyExtractor={(thread) => String(thread.latest.uid)}
         renderItem={({ item }) => (
           <MessageRow
-            message={item}
+            thread={item}
             role={role}
-            onOpen={() => navigation.navigate("Message", { accountId, folder, uid: item.uid })}
+            onOpen={() => navigation.navigate("Message", { accountId, folder, uid: item.latest.uid })}
           />
         )}
         ItemSeparatorComponent={Separator}
@@ -141,5 +161,7 @@ export function MessageList({
 
 const styles = StyleSheet.create({
   dot: { position: "absolute", top: -2, right: -2, width: 12, height: 12, borderRadius: 6, borderWidth: 2 },
+  subjectRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  subject: { flex: 1 },
   unread: { fontWeight: "600" },
 });

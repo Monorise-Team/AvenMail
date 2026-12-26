@@ -1,4 +1,4 @@
-import type { Message } from "@aven/client";
+import type { Message, ThreadMessage } from "@aven/client";
 import {
   canSendMail,
   displayName,
@@ -7,9 +7,13 @@ import {
   formatAddresses,
   forwardDraft,
   isForwarded,
+  mayHaveThread,
   messageFiles,
+  moveTargets,
   newDraft,
+  permanentRemovalQuestion,
   readerDate,
+  removesPermanently,
   replyDraft,
   type Draft,
 } from "@aven/client/display";
@@ -27,8 +31,10 @@ import {
   type IconComponent,
 } from "@monorise-team/mobile/ui";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import Ellipsis from "lucide-react-native/icons/ellipsis";
 import FolderInput from "lucide-react-native/icons/folder-input";
 import Forward from "lucide-react-native/icons/forward";
+import Info from "lucide-react-native/icons/info";
 import MailOpen from "lucide-react-native/icons/mail-open";
 import Palette from "lucide-react-native/icons/palette";
 import Pencil from "lucide-react-native/icons/pencil";
@@ -43,12 +49,33 @@ import { useAppState } from "../app-state";
 import type { MessageRef, RootStackParams } from "../navigation";
 import { ActionBar, type Action } from "../parts/ActionBar";
 import { Attachments } from "../parts/Attachments";
+import { ConversationBar } from "../parts/ConversationBar";
+import { ConversationRows } from "../parts/ConversationRows";
 import { FolderIcon } from "../parts/FolderIcon";
 import { HtmlMessage } from "../parts/HtmlMessage";
 import { ListBanner, ListSkeleton } from "../parts/ListStatus";
+import { MessageDetails } from "../parts/MessageDetails";
 import { MessageText } from "../parts/MessageText";
 import { Unsubscribe } from "../parts/Unsubscribe";
-import { useAccounts, useFolders, useMessage, useSetFlags, useTakeAway } from "../queries";
+import {
+  useAccounts,
+  useCachedThreadGroup,
+  useChangeMessages,
+  useFolders,
+  useMessage,
+  usePreloadNeighbours,
+  useThread,
+} from "../queries";
+import { actionTargetUids, threadPosition, unreadUidsOnOpen } from "../threads";
+
+type ActiveSheet = "move" | "more" | "details" | "conversation";
+
+const SHEET_TITLES: Record<ActiveSheet, string> = {
+  move: "Przenieś do folderu",
+  more: "Więcej",
+  details: "Szczegóły wiadomości",
+  conversation: "Rozmowa",
+};
 
 /** Wypełniona gwiazdka oznaczonej wiadomości, w tym samym kolorze co w przeglądarce. */
 const FilledStar: IconComponent = ({ size }) => {
@@ -142,45 +169,89 @@ function MessageContent({ message, messageRef, originalColors, onWriteTo }: Mess
   );
 }
 
-/** Otwarta wiadomość: czytanie, odpowiedź, gwiazdka, przeniesienie i usunięcie. */
+/** Otwarta wiadomość: rozmowa, szczegóły, odpowiedź, gwiazdka, przeniesienie i usunięcie. */
 export function MessageView({ route, navigation }: NativeStackScreenProps<RootStackParams, "Message">) {
   const ref = route.params;
-  const { capabilities } = useAppState();
+  const sceneKey = `${ref.folder}\0${ref.uid}`;
+  const { capabilities, preferences } = useAppState();
   const { gap, colors } = useMobileTheme();
+  const [originFolder] = useState(route.params.folder);
+  const [visited, setVisited] = useState<ReadonlySet<string>>(
+    () => new Set([`${route.params.folder}\0${route.params.uid}`]),
+  );
   const { data: message, error } = useMessage(ref);
   const account = useAccounts().data?.find((item) => item.id === ref.accountId);
   const { data: folders = [] } = useFolders(ref.accountId);
-  const setFlags = useSetFlags(ref);
-  const takeAway = useTakeAway(ref);
-  const [moving, setMoving] = useState(false);
-  const [originalColors, setOriginalColors] = useState(false);
-
-  // Otwarta wiadomość staje się przeczytana
-  const { mutate: changeFlags } = setFlags;
-  const opened = useRef(false);
-  useEffect(() => {
-    if (!message || opened.current) return;
-    opened.current = true;
-    if (!message.seen) changeFlags({ seen: true });
-  }, [message, changeFlags]);
-
   const folder = folders.find((item) => item.path === ref.folder);
-  const trash = folders.find((item) => item.role === "trash");
-  // „Oznaczone” i „Cała poczta” to widoki, a nie miejsca, do których da się coś przenieść
-  const targets = folders.filter(
-    (item) => item.path !== ref.folder && item.role !== "flagged" && item.role !== "all" && item.role !== "drafts",
+  const folderRole = folder?.role ?? null;
+  const threading = preferences.groupThreads && folderRole !== "drafts";
+  const group = useCachedThreadGroup(ref, ref.folder === originFolder);
+  // Zapisane raz przy otwarciu rozmowy, zanim pierwsza wiadomość stanie się przeczytana
+  const [unreadAtOpen] = useState<ReadonlySet<number>>(
+    () => new Set(group?.messages.filter((item) => !item.seen).map((item) => item.uid) ?? []),
   );
+  const threadQuery = useThread(ref, threading, message !== undefined && mayHaveThread(message, group));
+  const threadItems = threading ? threadQuery.data : undefined;
+  const position = useMemo(() => threadPosition(threadItems, ref), [threadItems, ref]);
+  const threadLoading = threading && threadQuery.isPending && (group?.messages.length ?? 0) > 1;
+  usePreloadNeighbours(ref.accountId, position, message !== undefined);
+
+  const setFlags = useChangeMessages(ref.accountId);
+  const takeAway = useChangeMessages(ref.accountId);
+  const [originalColorsKey, setOriginalColorsKey] = useState<string | null>(null);
+  // Treść zostaje po zamknięciu, żeby arkusz nie znikał pusty
+  const [sheet, setSheet] = useState<{ kind: ActiveSheet; open: boolean }>({ kind: "more", open: false });
+  const originalColors = originalColorsKey === sceneKey;
+  const openSheet = (kind: ActiveSheet) => setSheet({ kind, open: true });
+  const closeSheet = () => setSheet(({ kind }) => ({ kind, open: false }));
+
+  // Otwarta wiadomość (i nieprzeczytana reszta wątku w folderze wejściowym) staje się przeczytana
+  const { mutate: changeFlags } = setFlags;
+  const markedReadKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (!message || message.uid !== ref.uid || markedReadKey.current === sceneKey) return;
+    markedReadKey.current = sceneKey;
+    const uids = unreadUidsOnOpen({
+      message,
+      folder: ref.folder,
+      originFolder,
+      groupThreads: preferences.groupThreads,
+      folderRole,
+      group,
+    });
+    if (uids.length > 0) changeFlags({ folder: ref.folder, uids, action: { type: "flags", seen: true } });
+  }, [message, ref.folder, ref.uid, sceneKey, originFolder, preferences.groupThreads, folderRole, group, changeFlags]);
+
+  const targets = moveTargets(folders, ref.folder);
+  const targetUids = actionTargetUids({
+    folder: ref.folder,
+    originFolder,
+    uid: ref.uid,
+    groupThreads: preferences.groupThreads,
+    folderRole,
+    group,
+  });
   const back = () => navigation.goBack();
   const write = (draft: Draft) => navigation.navigate("Compose", { accountId: ref.accountId, draft });
+  const stepTo = (target: ThreadMessage) => {
+    closeSheet();
+    if (target.folder === ref.folder && target.uid === ref.uid) return;
+    setFlags.reset();
+    takeAway.reset();
+    setVisited((current) => new Set([...current, `${target.folder}\0${target.uid}`]));
+    navigation.setParams({ accountId: ref.accountId, folder: target.folder, uid: target.uid });
+  };
 
   const remove = () => {
-    if (trash && trash.path !== ref.folder) {
-      takeAway.mutate(null, { onSuccess: back });
+    const run = () =>
+      takeAway.mutate({ folder: ref.folder, uids: targetUids, action: { type: "delete" } }, { onSuccess: back });
+    if (!removesPermanently(folders, ref.folder)) {
+      run();
       return;
     }
-    Alert.alert("Usunąć na stałe?", "Tej wiadomości nie da się potem odzyskać.", [
+    Alert.alert("Usunąć na stałe?", permanentRemovalQuestion(targetUids.length), [
       { text: "Anuluj", style: "cancel" },
-      { text: "Usuń", style: "destructive", onPress: () => takeAway.mutate(null, { onSuccess: back }) },
+      { text: "Usuń", style: "destructive", onPress: run },
     ]);
   };
 
@@ -222,7 +293,7 @@ export function MessageView({ route, navigation }: NativeStackScreenProps<RootSt
             label: "Przenieś",
             description: "Przenieś do folderu",
             disabled: targets.length === 0,
-            onPress: () => setMoving(true),
+            onPress: () => openSheet("move"),
           },
           { icon: Trash2, label: "Usuń", onPress: remove },
         ]
@@ -235,30 +306,29 @@ export function MessageView({ route, navigation }: NativeStackScreenProps<RootSt
         <ScreenHeader title={folder ? folderLabel(folder) : "Wiadomość"} subtitle={account?.email} onBack={back}>
           {message ? (
             <>
-              {message.html ? (
-                <IconButton
-                  icon={Palette}
-                  label={originalColors ? "Kolory aplikacji" : "Oryginalne kolory"}
-                  onPress={() => setOriginalColors(!originalColors)}
-                />
-              ) : null}
               <IconButton
                 icon={message.flagged ? FilledStar : Star}
                 label={message.flagged ? "Usuń gwiazdkę" : "Oznacz gwiazdką"}
-                onPress={() => changeFlags({ flagged: !message.flagged })}
+                onPress={() =>
+                  changeFlags({
+                    folder: ref.folder,
+                    uids: [ref.uid],
+                    action: { type: "flags", flagged: !message.flagged },
+                  })
+                }
               />
-              <IconButton
-                icon={MailOpen}
-                label="Oznacz jako nieprzeczytane"
-                onPress={() => changeFlags({ seen: false }, { onSuccess: back })}
-              />
+              <IconButton icon={Ellipsis} label="Więcej" onPress={() => openSheet("more")} />
             </>
           ) : null}
         </ScreenHeader>
         <Card fill>
+          {position || threadLoading ? (
+            <ConversationBar position={position} onStep={stepTo} onOpenList={() => openSheet("conversation")} />
+          ) : null}
           {problem ? <ListBanner tone="danger" message={describeError(problem)} /> : null}
           {message ? (
             <MessageContent
+              key={sceneKey}
               message={message}
               messageRef={ref}
               originalColors={originalColors}
@@ -272,18 +342,65 @@ export function MessageView({ route, navigation }: NativeStackScreenProps<RootSt
         </Card>
         {actions.length > 0 ? <ActionBar label="Działania na wiadomości" actions={actions} /> : null}
       </View>
-      <Sheet open={moving} title="Przenieś do folderu" onClose={() => setMoving(false)}>
-        {targets.map((target) => (
-          <OptionItem
-            key={target.path}
-            label={folderLabel(target)}
-            leading={<FolderIcon role={target.role} color={colors.textSecondary} />}
-            onPress={() => {
-              setMoving(false);
-              takeAway.mutate(target.path, { onSuccess: back });
-            }}
+      <Sheet open={sheet.open} title={SHEET_TITLES[sheet.kind]} onClose={closeSheet}>
+        {sheet.kind === "move"
+          ? targets.map((target) => (
+              <OptionItem
+                key={target.path}
+                label={folderLabel(target)}
+                leading={<FolderIcon role={target.role} color={colors.textSecondary} />}
+                onPress={() => {
+                  closeSheet();
+                  takeAway.mutate(
+                    { folder: ref.folder, uids: targetUids, action: { type: "move", to: target.path } },
+                    { onSuccess: back },
+                  );
+                }}
+              />
+            ))
+          : null}
+        {sheet.kind === "more" && message ? (
+          <>
+            {message.html ? (
+              <OptionItem
+                label={originalColors ? "Kolory aplikacji" : "Oryginalne kolory"}
+                leading={<Palette size={20} color={colors.textSecondary} />}
+                onPress={() => {
+                  setOriginalColorsKey(originalColors ? null : sceneKey);
+                  closeSheet();
+                }}
+              />
+            ) : null}
+            <OptionItem
+              label="Oznacz jako nieprzeczytane"
+              leading={<MailOpen size={20} color={colors.textSecondary} />}
+              onPress={() => {
+                closeSheet();
+                changeFlags(
+                  { folder: ref.folder, uids: [ref.uid], action: { type: "flags", seen: false } },
+                  { onSuccess: back },
+                );
+              }}
+            />
+            <OptionItem
+              label="Szczegóły wiadomości"
+              leading={<Info size={20} color={colors.textSecondary} />}
+              onPress={() => openSheet("details")}
+            />
+          </>
+        ) : null}
+        {sheet.kind === "details" ? <MessageDetails messageRef={ref} /> : null}
+        {sheet.kind === "conversation" && threadItems ? (
+          <ConversationRows
+            items={threadItems}
+            current={ref}
+            originFolder={originFolder}
+            folders={folders}
+            unreadAtOpen={unreadAtOpen}
+            visited={visited}
+            onSelect={stepTo}
           />
-        ))}
+        ) : null}
       </Sheet>
     </Screen>
   );

@@ -2,6 +2,7 @@ import type { Capabilities } from "@aven/client";
 import type { MobileAppearance } from "@monorise-team/mobile/ui";
 import type { Me as CoreMe } from "@monorise-team/sdk";
 import { createContext, useContext } from "react";
+import type { MailPreferences } from "./preferences";
 
 /** Wspólny stan zalogowanej aplikacji; żyje tylko w pamięci i znika przy wylogowaniu (ADR-0124). */
 export interface AppState {
@@ -17,6 +18,8 @@ export interface AppState {
   readonly openFolder: (folder: string) => void;
   readonly appearance: MobileAppearance;
   readonly changeAppearance: (appearance: MobileAppearance) => void;
+  readonly preferences: MailPreferences;
+  readonly changePreferences: (change: Partial<MailPreferences>) => void;
   readonly signOut: () => Promise<void>;
 }
 

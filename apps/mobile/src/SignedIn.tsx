@@ -17,6 +17,7 @@ import { client, coreClient, describeError, isUpdateRequired, personLine } from 
 import { AppStateContext, type AppState } from "./app-state";
 import { clearFiles } from "./files";
 import type { RootStackParams } from "./navigation";
+import type { MailPreferences } from "./preferences";
 import { AddAccount } from "./screens/AddAccount";
 import { Compose } from "./screens/Compose";
 import { MessageView } from "./screens/MessageView";
@@ -46,6 +47,8 @@ function createQueryClient(onUpdateRequired: () => void): QueryClient {
 export interface SignedInProps {
   appearance: MobileAppearance;
   onAppearanceChange: (appearance: MobileAppearance) => void;
+  preferences: MailPreferences;
+  onPreferencesChange: (change: Partial<MailPreferences>) => void;
   onSignOut: () => Promise<void>;
   onUpdateRequired: () => void;
 }
@@ -81,7 +84,13 @@ export function SignedIn({ onUpdateRequired, ...props }: SignedInProps) {
 }
 
 /** Sprawdza dostęp do AvenMail, a potem pokazuje ekrany. */
-function Mail({ appearance, onAppearanceChange, onSignOut }: Omit<SignedInProps, "onUpdateRequired">) {
+function Mail({
+  appearance,
+  onAppearanceChange,
+  preferences,
+  onPreferencesChange,
+  onSignOut,
+}: Omit<SignedInProps, "onUpdateRequired">) {
   const { colors, mode } = useMobileTheme();
   const { data: me = null } = useQuery({ queryKey: ["me"], queryFn: () => coreClient.getMe() });
   const access = useQuery({ queryKey: ["capabilities"], queryFn: () => client.session.capabilities() });
@@ -105,10 +114,24 @@ function Mail({ appearance, onAppearanceChange, onSignOut }: Omit<SignedInProps,
             openFolder,
             appearance,
             changeAppearance: onAppearanceChange,
+            preferences,
+            changePreferences: onPreferencesChange,
             signOut: onSignOut,
           }
         : null,
-    [me, capabilities, denial, selection, openAccount, openFolder, appearance, onAppearanceChange, onSignOut],
+    [
+      me,
+      capabilities,
+      denial,
+      selection,
+      openAccount,
+      openFolder,
+      appearance,
+      onAppearanceChange,
+      preferences,
+      onPreferencesChange,
+      onSignOut,
+    ],
   );
   // Tło pod ekranami w kolorze motywu, żeby przejście między nimi nie błysnęło bielą
   const navigationTheme = useMemo(() => {

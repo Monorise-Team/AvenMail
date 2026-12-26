@@ -1,5 +1,14 @@
-import type { Folder, MailAccount, Message, MessagePage, MessageSummary } from "@aven/client";
-import { canReadMail, isStored, limitConcurrency, type MailFile, type UnsubscribeStep } from "@aven/client/display";
+import type { Folder, MailAccount, Message, MessagePage, ThreadMessage } from "@aven/client";
+import {
+  canReadMail,
+  changePages,
+  isStored,
+  limitConcurrency,
+  type MailFile,
+  type Thread,
+  type UnsubscribeStep,
+} from "@aven/client/display";
+import { MAX_BATCH, type BatchAction } from "@aven/contracts";
 import {
   queryOptions,
   useInfiniteQuery,
@@ -9,10 +18,11 @@ import {
   type InfiniteData,
   type QueryClient,
 } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { client } from "./api";
 import { useAppState } from "./app-state";
 import type { MessageRef } from "./navigation";
+import { findThreadGroup, uniqueMessages, type ThreadPosition } from "./threads";
 
 /*
  * Poczta w pamięci aplikacji (ADR-0124): nic z tych danych nie trafia do pamięci telefonu, a wylogowanie je usuwa.
@@ -20,6 +30,7 @@ import type { MessageRef } from "./navigation";
  */
 const PAGE_SIZE = 50;
 const MESSAGE_STALE_TIME = 5 * 60_000;
+const THREAD_STALE_TIME = 60_000;
 
 type Pages = InfiniteData<MessagePage, number>;
 
@@ -30,6 +41,10 @@ const searchKey = (accountId: string, folder: string, query: string) =>
   ["messages", accountId, folder, "search", query] as const;
 const contactsKey = (accountId: string) => ["contacts", accountId] as const;
 const messageKey = ({ accountId, folder, uid }: MessageRef) => ["message", accountId, folder, uid] as const;
+const threadPrefix = (accountId: string) => ["thread", accountId] as const;
+const threadKey = ({ accountId, folder, uid }: MessageRef) => ["thread", accountId, folder, uid] as const;
+const messageDetailsKey = ({ accountId, folder, uid }: MessageRef) =>
+  ["message-details", accountId, folder, uid] as const;
 
 export const useAccounts = () => useQuery({ queryKey: ["accounts"], queryFn: () => client.accounts.list() });
 
@@ -51,13 +66,6 @@ export function useFolders(accountId: string | undefined) {
 
 export function useFolder(accountId: string | undefined, path: string): Folder | undefined {
   return useFolders(accountId).data?.find((folder) => folder.path === path);
-}
-
-/** Nowa poczta przesuwa strony, więc ta sama wiadomość może przyjść na dwóch; lista pokazuje ją raz. */
-function uniqueMessages(pages: readonly MessagePage[]): MessageSummary[] {
-  const messages = new Map<number, MessageSummary>();
-  for (const page of pages) for (const message of page.messages) messages.set(message.uid, message);
-  return [...messages.values()];
 }
 
 export function useMessages(accountId: string, folder: string) {
@@ -92,10 +100,78 @@ export function useSearch(accountId: string, folder: string, query: string | nul
   return { ...result, messages, total };
 }
 
-export const useMessage = (ref: MessageRef) =>
-  useQuery({
+const messageQuery = (ref: MessageRef) =>
+  queryOptions({
     queryKey: messageKey(ref),
     queryFn: () => client.mail.message(ref.accountId, ref.folder, ref.uid),
+    staleTime: MESSAGE_STALE_TIME,
+  });
+
+export const useMessage = (ref: MessageRef) => useQuery(messageQuery(ref));
+
+/** Grupa rozmowy otwartej wiadomości z pamięci list tego folderu (najpierw lista folderu, potem wyszukiwanie). */
+export function useCachedThreadGroup(ref: MessageRef, enabled = true): Thread | null {
+  const queryClient = useQueryClient();
+  const { preferences } = useAppState();
+  const role = useFolder(ref.accountId, ref.folder)?.role ?? null;
+  return useMemo(() => {
+    if (!enabled || !preferences.groupThreads || role === "drafts") return null;
+    const pagesList: (readonly MessagePage[])[] = [];
+    const folderData = queryClient.getQueryData<Pages>(messagesKey(ref.accountId, ref.folder));
+    if (folderData) pagesList.push(folderData.pages);
+    for (const [key, data] of queryClient.getQueriesData<Pages>({ queryKey: messagesKey(ref.accountId, ref.folder) })) {
+      if (data && data !== folderData && key.length > 3) pagesList.push(data.pages);
+    }
+    return findThreadGroup(pagesList, ref.uid, preferences.groupThreads, role);
+  }, [queryClient, ref.accountId, ref.folder, ref.uid, enabled, preferences.groupThreads, role]);
+}
+
+/**
+ * Rozmowa wiadomości. Po pobraniu zapisuje ten sam wynik pod kluczami pozostałych wiadomości,
+ * żeby przejście strzałką (także do najstarszej, bez `In-Reply-To`) nie pytało serwera ponownie.
+ */
+export function useThread(ref: MessageRef, groupEnabled: boolean, mayHave: boolean) {
+  const queryClient = useQueryClient();
+  const cached = queryClient.getQueryData<ThreadMessage[]>(threadKey(ref)) !== undefined;
+  return useQuery({
+    queryKey: threadKey(ref),
+    queryFn: async () => {
+      const items = await client.mail.thread(ref.accountId, ref.folder, ref.uid);
+      for (const item of items) {
+        if (item.folder === ref.folder && item.uid === ref.uid) continue;
+        queryClient.setQueryData(threadKey({ accountId: ref.accountId, folder: item.folder, uid: item.uid }), items);
+      }
+      return items;
+    },
+    staleTime: THREAD_STALE_TIME,
+    enabled: groupEnabled && (cached || mayHave),
+  });
+}
+
+/** Pobiera z wyprzedzeniem sąsiednie wiadomości rozmowy, jedną po drugiej, żeby strzałki działały od razu. */
+export function usePreloadNeighbours(accountId: string, position: ThreadPosition | null, ready: boolean) {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (!ready || !position) return;
+    let cancelled = false;
+    void (async () => {
+      for (const neighbour of [position.newer, position.older]) {
+        if (cancelled || !neighbour) continue;
+        const { folder, uid } = neighbour;
+        await queryClient.prefetchQuery(messageQuery({ accountId, folder, uid }));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [queryClient, accountId, position, ready]);
+}
+
+export const useMessageDetails = (ref: MessageRef, enabled: boolean) =>
+  useQuery({
+    queryKey: messageDetailsKey(ref),
+    queryFn: () => client.mail.messageDetails(ref.accountId, ref.folder, ref.uid),
+    enabled,
     staleTime: MESSAGE_STALE_TIME,
   });
 
@@ -118,53 +194,77 @@ async function refreshLists(queryClient: QueryClient, accountId: string): Promis
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: foldersKey(accountId) }),
     queryClient.invalidateQueries({ queryKey: messagesKey(accountId) }),
+    queryClient.invalidateQueries({ queryKey: threadPrefix(accountId) }),
   ]);
 }
 
-/** Zmienia wiadomości we wczytanych listach folderu i wynikach wyszukiwania, zanim odpowie serwer poczty. */
-function changeList(
-  queryClient: QueryClient,
-  { accountId, folder }: MessageRef,
-  change: (messages: MessageSummary[]) => MessageSummary[],
-): void {
-  queryClient.setQueriesData<Pages>({ queryKey: messagesKey(accountId, folder) }, (data) =>
-    data ? { ...data, pages: data.pages.map((page) => ({ ...page, messages: change(page.messages) })) } : data,
-  );
+export interface MessageChange {
+  folder: string;
+  uids: readonly number[];
+  action: BatchAction;
 }
 
-export interface MessageFlags {
-  seen?: boolean;
-  flagged?: boolean;
-}
-
-/** Przeczytana albo nie, z gwiazdką albo bez; na ekranie zmienia się od razu, a po błędzie wraca stan z serwera. */
-export function useSetFlags(ref: MessageRef) {
+/**
+ * Zmiana flag, przeniesienie albo usunięcie wiadomości jednego folderu w partiach po `MAX_BATCH`.
+ * Lista i otwarte widoki zmieniają się od razu, a po błędzie wracają do stanu z serwera.
+ */
+export function useChangeMessages(accountId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (flags: MessageFlags) => client.mail.setFlags(ref.accountId, ref.folder, ref.uid, flags),
-    onMutate: (flags) => {
-      queryClient.setQueryData<Message>(messageKey(ref), (message) => (message ? { ...message, ...flags } : message));
-      changeList(queryClient, ref, (messages) =>
-        messages.map((message) => (message.uid === ref.uid ? { ...message, ...flags } : message)),
+    mutationFn: async ({ folder, uids, action }: MessageChange): Promise<void> => {
+      for (let start = 0; start < uids.length; start += MAX_BATCH) {
+        const part = uids.slice(start, start + MAX_BATCH);
+        await client.mail.change(accountId, { folder, uids: part, action });
+      }
+    },
+    onMutate: async ({ folder, uids, action }) => {
+      const listKey = messagesKey(accountId, folder);
+      await queryClient.cancelQueries({ queryKey: listKey });
+      const beforeLists = queryClient.getQueriesData<Pages>({ queryKey: listKey });
+      const changed = new Set(uids);
+      queryClient.setQueriesData<Pages>({ queryKey: listKey }, (data) =>
+        data ? { ...data, pages: changePages(data.pages, changed, action) } : data,
       );
+      const beforeMessages: (readonly [readonly unknown[], Message | undefined])[] = [];
+      let beforeThreads: (readonly [readonly unknown[], ThreadMessage[] | undefined])[] = [];
+      if (action.type === "flags") {
+        const { seen, flagged } = action;
+        for (const uid of uids) {
+          const key = messageKey({ accountId, folder, uid });
+          beforeMessages.push([key, queryClient.getQueryData<Message>(key)]);
+          queryClient.setQueryData<Message>(key, (message) =>
+            message ? { ...message, seen: seen ?? message.seen, flagged: flagged ?? message.flagged } : message,
+          );
+        }
+        beforeThreads = queryClient.getQueriesData<ThreadMessage[]>({ queryKey: threadPrefix(accountId) });
+        queryClient.setQueriesData<ThreadMessage[]>({ queryKey: threadPrefix(accountId) }, (items) =>
+          items?.map((item) =>
+            item.folder === folder && changed.has(item.uid)
+              ? { ...item, seen: seen ?? item.seen, flagged: flagged ?? item.flagged }
+              : item,
+          ),
+        );
+      }
+      return { beforeLists, beforeMessages, beforeThreads };
     },
-    onError: () => queryClient.invalidateQueries({ queryKey: messageKey(ref) }),
-    onSettled: () => refreshLists(queryClient, ref.accountId),
-  });
-}
-
-/** Zabiera wiadomość z folderu: przeniesienie do `to` albo usunięcie (`to` puste). */
-export function useTakeAway(ref: MessageRef) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (to: string | null): Promise<void> => {
-      if (to === null) await client.mail.remove(ref.accountId, ref.folder, ref.uid);
-      else await client.mail.move(ref.accountId, ref.folder, ref.uid, to);
+    onError: (_, { folder, uids, action }, context) => {
+      for (const [key, data] of context?.beforeLists ?? []) queryClient.setQueryData(key, data);
+      for (const [key, data] of context?.beforeMessages ?? []) queryClient.setQueryData(key, data);
+      for (const [key, data] of context?.beforeThreads ?? []) queryClient.setQueryData(key, data);
+      void queryClient.invalidateQueries({ queryKey: messagesKey(accountId, folder) });
+      if (action.type === "flags") {
+        for (const uid of uids) {
+          void queryClient.invalidateQueries({ queryKey: messageKey({ accountId, folder, uid }) });
+        }
+      }
     },
-    onSuccess: () => {
-      changeList(queryClient, ref, (messages) => messages.filter((message) => message.uid !== ref.uid));
-      // Listy odświeżają się w tle, a osoba od razu wraca do folderu
-      void refreshLists(queryClient, ref.accountId);
+    onSettled: (_, error, { action }) => {
+      // Po udanej zmianie flag pamięć list i rozmowy jest już aktualna; odświeżamy tylko liczniki folderów
+      if (action.type === "flags" && !error) {
+        void queryClient.invalidateQueries({ queryKey: foldersKey(accountId) });
+        return;
+      }
+      void refreshLists(queryClient, accountId);
     },
   });
 }
