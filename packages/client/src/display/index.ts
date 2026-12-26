@@ -3,6 +3,7 @@
  * aplikacji. Bez Reacta i bez stylów; kolory i ikony dobiera aplikacja.
  */
 export * from "./access.js";
+export * from "./details.js";
 export * from "./drafts.js";
 export * from "./errors.js";
 export * from "./format.js";
