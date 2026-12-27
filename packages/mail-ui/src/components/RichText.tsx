@@ -1,13 +1,25 @@
 "use client";
 
-import { linkAddress } from "@aven/client/display";
-import { Button, cn, formatShortcut, InputDialog, Tooltip } from "@monorise-team/ui";
+import { fieldHtml, fieldTitle, linkAddress, type FieldValues } from "@aven/client/display";
+import type { TemplateField } from "@aven/contracts";
+import {
+  Button,
+  cn,
+  formatShortcut,
+  InputDialog,
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuTrigger,
+  Tooltip,
+} from "@monorise-team/ui";
 import { Image } from "@tiptap/extension-image";
 import { Placeholder } from "@tiptap/extensions";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
 import {
   Bold,
+  Braces,
   Code,
   Heading1,
   Heading2,
@@ -23,8 +35,9 @@ import {
   Underline,
   Undo2,
 } from "lucide-react";
-import { useRef, useState, type KeyboardEvent, type ReactNode, type SyntheticEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type SyntheticEvent } from "react";
 import { embeddedImage } from "../lib/images.js";
+import { showFieldValues, TemplateFieldNode } from "../lib/template-field.js";
 
 /** Tylko obrazy zapisane w treści: adres z internetu powiedziałby obcemu serwerowi, że ktoś otworzył wiadomość. */
 const EmbeddedImage = Image.extend({
@@ -42,6 +55,8 @@ export interface RichEditorOptions {
   images?: boolean;
   /** Obraz ze schowka trafia do treści; bez tego edytor oddaje go dalej, np. do załączników. */
   onImages?: (images: File[]) => void;
+  /** Znane wartości pól szablonu; pole bez wartości jest wyróżnione. Brak pokazuje same nazwy, np. przy pisaniu szablonu. */
+  fieldValues?: FieldValues;
   onChange: (html: string) => void;
 }
 
@@ -53,9 +68,10 @@ export function useRichEditor({
   autoFocus,
   images = true,
   onImages,
+  fieldValues,
   onChange,
 }: RichEditorOptions) {
-  return useEditor({
+  const editor = useEditor({
     immediatelyRender: true,
     injectCSS: false,
     content,
@@ -65,6 +81,7 @@ export function useRichEditor({
         heading: { levels: [1, 2, 3] },
         link: { openOnClick: false, defaultProtocol: "https", HTMLAttributes: { target: null, rel: null } },
       }),
+      TemplateFieldNode,
       ...(images ? [EmbeddedImage.configure({ inline: true, allowBase64: true })] : []),
       Placeholder.configure({ placeholder: placeholder ?? "" }),
     ],
@@ -83,8 +100,12 @@ export function useRichEditor({
         return true;
       },
     },
-    onUpdate: ({ editor }) => onChange(editor.getHTML()),
+    onUpdate: ({ editor: updated }) => onChange(updated.getHTML()),
   });
+  useEffect(() => {
+    if (fieldValues) showFieldValues(editor, fieldValues);
+  }, [editor, fieldValues]);
+  return editor;
 }
 
 /** Wstawia obrazy w miejscu kursora; oddaje te, których nie dało się odczytać. */
@@ -96,6 +117,22 @@ export async function insertImages(editor: Editor, files: readonly File[]): Prom
     else if (!editor.isDestroyed) editor.chain().focus().setImage(image).run();
   }
   return failed;
+}
+
+/** Wstawianie do treści z menu: po zamknięciu menu fokus wraca do treści, a nie do przycisku. */
+export function useMenuInsert(editor: Editor) {
+  const inserted = useRef(false);
+  return {
+    insert: (html: string) => {
+      inserted.current = editor.commands.insertContent(html);
+    },
+    onCloseAutoFocus: (event: Event) => {
+      if (!inserted.current) return;
+      inserted.current = false;
+      event.preventDefault();
+      editor.commands.focus();
+    },
+  };
 }
 
 interface Tool {
@@ -273,7 +310,42 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>): void {
   event.preventDefault();
 }
 
-function EditorToolbar({ editor, onPickImages }: { editor: Editor; onPickImages?: (files: File[]) => void }) {
+/** „Wstaw pole” przy pisaniu szablonu i podpisu firmowego. */
+function FieldMenu({ editor, fields }: { editor: Editor; fields: readonly TemplateField[] }) {
+  const { insert, onCloseAutoFocus } = useMenuInsert(editor);
+  return (
+    <Menu>
+      <MenuTrigger asChild>
+        <Button variant="ghost" size="sm" icon={<Braces />} tabIndex={-1}>
+          Wstaw pole
+        </Button>
+      </MenuTrigger>
+      <MenuContent
+        align="end"
+        // Edytor szablonu stoi w oknie, a menu ma być nad nim
+        className="z-[var(--mr-z-popover)]"
+        onCloseAutoFocus={onCloseAutoFocus}
+        onKeyDown={(event) => event.stopPropagation()}
+      >
+        {fields.map((field) => (
+          <MenuItem key={field} onSelect={() => insert(fieldHtml(field))}>
+            {fieldTitle(field)}
+          </MenuItem>
+        ))}
+      </MenuContent>
+    </Menu>
+  );
+}
+
+function EditorToolbar({
+  editor,
+  fields,
+  onPickImages,
+}: {
+  editor: Editor;
+  fields?: readonly TemplateField[];
+  onPickImages?: (files: File[]) => void;
+}) {
   const picker = useRef<HTMLInputElement>(null);
   const [linking, setLinking] = useState(false);
   const state = useEditorState({
@@ -369,6 +441,7 @@ function EditorToolbar({ editor, onPickImages }: { editor: Editor; onPickImages?
         ) : null}
       </div>
       <div className="flex items-center gap-0.5">{HISTORY.map(button)}</div>
+      {fields ? <FieldMenu editor={editor} fields={fields} /> : null}
       {dialog}
     </div>
   );
@@ -377,11 +450,14 @@ function EditorToolbar({ editor, onPickImages }: { editor: Editor; onPickImages?
 /** Pole z formatowaniem: treść i pasek narzędzi pod nią. */
 export function RichText({
   editor,
+  fields,
   onPickImages,
   className,
   fill,
 }: {
   editor: Editor;
+  /** Pola do wstawienia w szablon albo podpis firmowy; brak ukrywa „Wstaw pole”. */
+  fields?: readonly TemplateField[];
   /** Brak ukrywa przycisk „Wstaw obraz”. */
   onPickImages?: (files: File[]) => void;
   /** Wysokość pola; `fill` zajmuje całe wolne miejsce. */
@@ -404,7 +480,7 @@ export function RichText({
           className,
         )}
       />
-      <EditorToolbar editor={editor} onPickImages={onPickImages} />
+      <EditorToolbar editor={editor} fields={fields} onPickImages={onPickImages} />
     </div>
   );
 }

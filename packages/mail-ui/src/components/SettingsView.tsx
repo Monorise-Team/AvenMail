@@ -8,7 +8,7 @@ import {
   errorMessage,
   readerDate,
 } from "@aven/client/display";
-import type { MailAccount } from "@aven/contracts";
+import type { MailAccount, Me } from "@aven/contracts";
 import {
   AppearanceControls,
   Banner,
@@ -20,7 +20,18 @@ import {
   Skeleton,
 } from "@monorise-team/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Inbox, Keyboard, Mail, Palette, PencilLine, Plus, RefreshCw, ShieldAlert, Unplug } from "lucide-react";
+import {
+  Inbox,
+  Keyboard,
+  LayoutTemplate,
+  Mail,
+  Palette,
+  PencilLine,
+  Plus,
+  RefreshCw,
+  ShieldAlert,
+  Unplug,
+} from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useAccounts } from "../lib/accounts.js";
 import { ALL_MAILBOXES } from "../lib/all-mailboxes.js";
@@ -32,6 +43,7 @@ import {
   openHash,
   parseSettingsSection,
   SHORTCUTS_SECTION,
+  TEMPLATES_SECTION,
   type SettingsSection,
 } from "../lib/views.js";
 import { MailboxCard, MailboxDetail } from "./MailboxCard.js";
@@ -40,22 +52,23 @@ import { MailboxDialog } from "./MailboxDialog.js";
 const SECTION_ICONS: Record<SettingsSection, ReactNode> = {
   appearance: <Palette aria-hidden />,
   mail: <Mail aria-hidden />,
+  templates: <LayoutTemplate aria-hidden />,
   shortcuts: <Keyboard aria-hidden />,
   mailboxes: <Inbox aria-hidden />,
 };
 
-/** „Ustawienia” jak w każdej aplikacji Monorise: „Wygląd”, a u osoby z firmy także jej poczta, skróty i skrzynki. */
+const SECTIONS = [APPEARANCE_SECTION, MAIL_SECTION, TEMPLATES_SECTION, SHORTCUTS_SECTION, MAILBOXES_SECTION];
+
+/** „Ustawienia” jak w każdej aplikacji Monorise: „Wygląd”, a u osoby z firmy także jej poczta, szablony, skróty i skrzynki. */
 export function SettingsView({
   hash,
   own,
 }: {
   hash: string;
-  /** Sekcje osoby z firmy; operator w trybie wsparcia ich nie ma. */
-  own?: Record<Exclude<SettingsSection, "appearance">, ReactNode>;
+  /** Sekcje osoby z firmy, bez tych, których jej rola nie używa; operator w trybie wsparcia nie ma żadnej. */
+  own?: Partial<Record<Exclude<SettingsSection, "appearance">, ReactNode>>;
 }) {
-  const sections = own
-    ? [APPEARANCE_SECTION, MAIL_SECTION, SHORTCUTS_SECTION, MAILBOXES_SECTION]
-    : [APPEARANCE_SECTION];
+  const sections = SECTIONS.filter(({ id }) => id === "appearance" || own?.[id]);
   const section = parseSettingsSection(hash, sections);
   return (
     <Card surface="reading" className="relative min-w-0 flex-1 overflow-y-auto">
@@ -78,12 +91,14 @@ export function SettingsView({
 
 /** Skrzynki osoby: ustawienia połączeń, podpis, dodawanie i odłączanie. Haseł serwer nigdy nie oddaje. */
 export function MailboxSettings({
+  person,
   userName,
   canManage,
   canSend,
   onAdd,
   onRemoved,
 }: {
+  person: Pick<Me, "employee" | "organization">;
   userName: string;
   canManage: boolean;
   /** Nazwę nadawcy i podpis zmienia każdy, kto może pisać wiadomości. */
@@ -196,7 +211,7 @@ export function MailboxSettings({
           </ul>
         </>
       )}
-      {edited ? <MailboxDialog account={edited} onClose={() => setEdited(null)} /> : null}
+      {edited ? <MailboxDialog person={person} account={edited} onClose={() => setEdited(null)} /> : null}
       <ConfirmDialog
         open={asked !== null}
         onOpenChange={(open) => (open ? undefined : setAsked(null))}

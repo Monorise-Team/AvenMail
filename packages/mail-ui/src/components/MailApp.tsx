@@ -5,6 +5,7 @@ import {
   ALL_MAILBOXES_LABEL,
   ALL_MAILBOXES_SEARCH,
   canManageMailboxes,
+  canManageTemplates,
   canReadMail,
   canSendMail,
   canShowStarredFirst,
@@ -101,6 +102,7 @@ import {
   useShortcuts,
   type ShortcutActionId,
 } from "../lib/shortcuts.js";
+import { companySignatureQuery } from "../lib/templates.js";
 import { threadQuery } from "../lib/thread-query.js";
 import { APPEARANCE_SECTION, openHash, parseView, SHORTCUTS_SECTION, useHash, VIEW_HASHES } from "../lib/views.js";
 import { announceSignOut, useWindowSync } from "../lib/window-sync.js";
@@ -110,6 +112,7 @@ import { ComposerDock } from "./ComposerDock.js";
 import { ContactCardProvider } from "./ContactCard.js";
 import { FilesView } from "./FilesView.js";
 import { FolderDialogs } from "./FolderDialogs.js";
+import { MailboxDialog } from "./MailboxDialog.js";
 import { MailCommands } from "./MailCommands.js";
 import { MailPreferences } from "./MailPreferences.js";
 import { MailSidebar } from "./MailSidebar.js";
@@ -122,6 +125,7 @@ import { MailboxSettings, SettingsView } from "./SettingsView.js";
 import { ShortcutSettings } from "./ShortcutSettings.js";
 import { LoadErrorView, LoadingView, NoAccessView, SignIn, SupportEndedView } from "./SignIn.js";
 import { SupportView } from "./SupportView.js";
+import { TemplateSettings } from "./TemplateSettings.js";
 
 const PAGE_SIZE = 50;
 const MARK_READ_DELAY_MS = 2_000;
@@ -298,6 +302,7 @@ function Mailbox({ me, busy, windowed, onSignOut }: MailboxProps) {
   const allowRead = canReadMail(me.capabilities);
   const allowSend = canSendMail(me.capabilities);
   const allowManageMailboxes = canManageMailboxes(me.capabilities);
+  const allowManageTemplates = canManageTemplates(me.capabilities);
 
   const accounts = useAccounts();
   const preferences = usePreferences();
@@ -316,6 +321,8 @@ function Mailbox({ me, busy, windowed, onSignOut }: MailboxProps) {
   const [activeSearch, setActiveSearch] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const [accountDialog, setAccountDialog] = useState(false);
+  /** Nowa skrzynka, której podpowiadamy podpis firmowy. */
+  const [suggested, setSuggested] = useState<{ account: MailAccount; signature: string } | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const palette = useCommandPalette();
   /** Wybór w „Załącznikach” i „Newsletterach”; folder jest wspólny z `account`, bo w innej skrzynce może go nie być. */
@@ -782,6 +789,14 @@ function Mailbox({ me, busy, windowed, onSignOut }: MailboxProps) {
     [clearSearch],
   );
 
+  const handleCreated = async (created: MailAccount) => {
+    openAccount(created.id);
+    if (!allowSend) return;
+    // Bez podpisu firmowego nowa skrzynka działa tak samo
+    const signature = await queryClient.fetchQuery(companySignatureQuery(client)).catch(() => null);
+    if (signature) setSuggested({ account: created, signature });
+  };
+
   /** Wybór z menu, paska albo palety zostaje na następny raz. */
   const chooseAccount = (id: string) => {
     openAccount(id);
@@ -1083,9 +1098,12 @@ function Mailbox({ me, busy, windowed, onSignOut }: MailboxProps) {
         hash={hash}
         own={{
           mail: <MailPreferences />,
+          templates:
+            allowSend || allowManageTemplates ? <TemplateSettings canManage={allowManageTemplates} /> : undefined,
           shortcuts: <ShortcutSettings onShowShortcuts={() => setHelpOpen(true)} />,
           mailboxes: (
             <MailboxSettings
+              person={me}
               userName={userName}
               canManage={allowManageMailboxes}
               canSend={allowSend}
@@ -1368,10 +1386,23 @@ function Mailbox({ me, busy, windowed, onSignOut }: MailboxProps) {
       )}
       {content}
       {allowManageMailboxes ? (
-        <AccountDialog open={accountDialog} onOpenChange={setAccountDialog} onCreated={openAccount} />
+        <AccountDialog
+          open={accountDialog}
+          onOpenChange={setAccountDialog}
+          onCreated={(created) => void handleCreated(created)}
+        />
+      ) : null}
+      {suggested ? (
+        <MailboxDialog
+          person={me}
+          account={suggested.account}
+          suggestion={suggested.signature}
+          onClose={() => setSuggested(null)}
+        />
       ) : null}
       {allowSend ? (
         <ComposerDock
+          person={me}
           writing={writing}
           accounts={accounts.data ?? NO_ACCOUNTS}
           inlineSlot={composeSlot}

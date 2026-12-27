@@ -14,6 +14,10 @@ export const FIELD_LABELS: Readonly<Record<TemplateField, string>> = {
   company: "nazwa firmy",
 };
 
+/** Nazwa pola na początku wiersza, np. w menu albo jako etykieta. */
+export const fieldTitle = (field: TemplateField): string =>
+  FIELD_LABELS[field].charAt(0).toUpperCase() + FIELD_LABELS[field].slice(1);
+
 /** Pola, które mają sens w podpisie: odbiorcy jeszcze wtedy nie ma. */
 export const SIGNATURE_FIELDS = TEMPLATE_FIELDS.filter((field) => field !== "recipient");
 
@@ -46,7 +50,8 @@ export function recipientName(to: string, contacts: readonly Contact[] = []): st
 
 const FIELD_SPAN = /<span\b[^>]*\bdata-field="([a-z]+)"[^>]*>([\s\S]*?)<\/span>/g;
 
-const isField = (name: string): name is TemplateField => (TEMPLATE_FIELDS as readonly string[]).includes(name);
+export const isTemplateField = (name: string): name is TemplateField =>
+  (TEMPLATE_FIELDS as readonly string[]).includes(name);
 
 /** Wypełnia pola w zwykłym tekście. */
 export function fillText(text: string, values: FieldValues): string {
@@ -62,7 +67,7 @@ export function fillHtml(html: string, values: FieldValues): string {
     Object.entries(values).map(([field, value]) => [field, value && escapeHtml(value.trim())]),
   ) as FieldValues;
   const spans = html.replace(FIELD_SPAN, (span, name: string, label: string) =>
-    isField(name) ? escaped[name] || span : label,
+    isTemplateField(name) ? escaped[name] || span : label,
   );
   return fillText(spans, escaped);
 }
@@ -104,13 +109,13 @@ export function missingFields(draft: Content): TemplateField[] {
     return own;
   };
   const findHtml = (own: string) => {
-    for (const [, name = ""] of own.matchAll(FIELD_SPAN)) if (isField(name)) missing.add(name);
+    for (const [, name = ""] of own.matchAll(FIELD_SPAN)) if (isTemplateField(name)) missing.add(name);
     return find(own);
   };
   mapOwn(draft, { html: findHtml, text: find });
   return TEMPLATE_FIELDS.filter((field) => missing.has(field));
 }
 
-/** Powód, dla którego wiadomość z pustymi polami nie wychodzi. */
-export const missingFieldsProblem = (fields: readonly TemplateField[]): string =>
-  `Uzupełnij przed wysłaniem: ${fields.map((field) => FIELD_LABELS[field]).join(", ")}`;
+/** Powód, dla którego wiadomość albo podpis z pustymi polami nie wychodzi dalej. */
+export const missingFieldsProblem = (fields: readonly TemplateField[], before = "wysłaniem"): string =>
+  `Uzupełnij przed ${before}: ${fields.map((field) => FIELD_LABELS[field]).join(", ")}`;

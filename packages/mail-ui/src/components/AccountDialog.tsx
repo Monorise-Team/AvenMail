@@ -1,7 +1,7 @@
 "use client";
 
 import { errorMessage, SECURITY_LABELS } from "@aven/client/display";
-import { detectProvider, guessServers, type MailAccountInput, type Security } from "@aven/contracts";
+import { detectProvider, guessServers, type MailAccount, type MailAccountInput, type Security } from "@aven/contracts";
 import { Button, Dialog, Select, TextField } from "@monorise-team/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
@@ -70,7 +70,7 @@ export function AccountDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreated: (id: string) => void;
+  onCreated: (account: MailAccount) => void;
 }) {
   const { client } = useMailClient();
   const queryClient = useQueryClient();
@@ -87,7 +87,7 @@ export function AccountDialog({
     mutationFn: (input: MailAccountInput) => client.accounts.create(input),
     onSuccess: async (account) => {
       await queryClient.invalidateQueries({ queryKey: ["accounts"] });
-      onCreated(account.id);
+      onCreated(account);
       onOpenChange(false);
       // Okno zostaje w pamięci, a następna skrzynka ma mieć puste pola
       for (const clear of [setEmail, setPassword, setDisplayName, setUsername]) clear("");

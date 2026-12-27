@@ -13,6 +13,7 @@ import type { OutgoingMessage, ReplyOrigin } from "../src/lib/outbox.js";
 import { changePreferences } from "../src/lib/preferences.js";
 import { richDraft, richNew } from "../src/lib/rich-drafts.js";
 import { editorOf, writeContent } from "./editor.js";
+import { EWA } from "./person.js";
 
 const box = (id: string, email: string, signature: string | null): MailAccount => ({
   id,
@@ -39,6 +40,7 @@ function Dock({ draft, kind }: { draft: Draft; kind?: ReplyOrigin["kind"] }) {
   const senders = [JAN, BIURO, MAGAZYN];
   return (
     <Composer
+      person={EWA}
       account={senders.find((sender) => sender.id === id)!}
       senders={senders}
       kind={kind}
