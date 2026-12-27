@@ -9,6 +9,7 @@ import { useMailClient } from "./context.js";
 import { invalidateDraftQueries } from "./draft-saving.js";
 import type { ArchiveTarget } from "./message-actions.js";
 import { usePreferences } from "./preferences.js";
+import { announceMailChange } from "./window-sync.js";
 
 export type { ArchiveTarget as ArchiveSource };
 
@@ -107,6 +108,7 @@ export function useOutbox({
     void queryClient.invalidateQueries({ queryKey: ["thread", accountId] });
     // Nowa osoba ma się podpowiadać już w następnej wiadomości
     void queryClient.invalidateQueries({ queryKey: ["contacts", accountId] });
+    announceMailChange(accountId);
     if (onSent) {
       await onSent();
     } else {

@@ -399,6 +399,8 @@ describe("odczyt zaproszeń na spotkania", () => {
       answer: "accepted",
       canAnswer: true,
     });
+    // Znacznik wiadomości jest nowszy niż stan zapisany w pliku
+    expect(updated?.attendees).toEqual([expect.objectContaining({ self: true, status: "accepted" })]);
   });
 
   it("odrzuca nieobsługiwane metody, eksport wielu spotkań i za duże pliki", () => {

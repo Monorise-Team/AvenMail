@@ -32,6 +32,7 @@ import {
   Printer,
   Reply,
   ReplyAll,
+  SquareArrowOutUpRight,
   Star,
   Trash2,
 } from "lucide-react";
@@ -40,7 +41,7 @@ import type { DefaultReply, ReadingPane } from "../lib/preferences.js";
 import { shortcutHint, type ShortcutKeys } from "../lib/shortcuts.js";
 import { Conversation, type ConversationWriteActions } from "./Conversation.js";
 import { MessageDetailsDialog } from "./MessageDetailsDialog.js";
-import { MoveMenuItems } from "./MessageMenu.js";
+import { MoveMenuItems, OPEN_WINDOW_LABEL } from "./MessageMenu.js";
 
 /** Szersza lista nie ściska treści poniżej wygodnej szerokości; w wąskim oknie karta zajmuje całe miejsce. */
 const CARD_BY_PANE: Record<ReadingPane, string> = {
@@ -54,8 +55,8 @@ const WIDE = "max-[520px]:hidden";
 const NARROW = "min-[521px]:hidden";
 
 export interface ReaderActions {
-  /** Zamyka wiadomość; w wąskim oknie i przy wyłączonym okienku czytania to powrót do listy. */
-  onBack: () => void;
+  /** Zamyka wiadomość; w wąskim oknie i przy wyłączonym okienku czytania to powrót do listy. Brak, gdy listy nie ma. */
+  onBack?: () => void;
   onContinueDraft?: () => void;
   onReply: () => void;
   onReplyAll: () => void;
@@ -69,6 +70,8 @@ export interface ReaderActions {
   moving: boolean;
   onMovingChange: (open: boolean) => void;
   onDelete: () => void;
+  /** Brak w aplikacji na komputer i w samym osobnym oknie. */
+  onOpenWindow?: () => void;
   /** Brak w aplikacji na komputer (WKWebView nie drukuje podramki). */
   onPrint?: () => void;
   /** Kliknięty w treści link `mailto:`; brak, gdy rola nie pozwala wysyłać wiadomości. */
@@ -120,7 +123,7 @@ export function Reader({
   const articleRef = useRef<HTMLElement>(null);
   const card = CARD_BY_PANE[readingPane];
   const hideBackOnWide = readingPane !== "hidden";
-  const back = (
+  const back = actions.onBack ? (
     <Button
       iconOnly
       variant="ghost"
@@ -130,7 +133,7 @@ export function Reader({
     >
       <ArrowLeft />
     </Button>
-  );
+  ) : null;
   if (readingPane === "hidden" && !open) return null;
   if (loading) {
     return (
@@ -160,7 +163,7 @@ export function Reader({
               : "Kliknij wiadomość na liście.")
           }
           action={
-            open ? (
+            open && actions.onBack ? (
               <Button
                 variant="secondary"
                 icon={<ArrowLeft />}
@@ -305,6 +308,11 @@ export function Reader({
               <MenuItem icon={seenIcon} className={NARROW} onSelect={actions.onToggleSeen}>
                 {seenLabel}
               </MenuItem>
+              {actions.onOpenWindow && !message.draft ? (
+                <MenuItem icon={<SquareArrowOutUpRight />} onSelect={actions.onOpenWindow}>
+                  {OPEN_WINDOW_LABEL}
+                </MenuItem>
+              ) : null}
               {message.html ? (
                 <MenuItem icon={<Palette />} onSelect={() => setOriginalColorsUid(originalColors ? null : message.uid)}>
                   {originalColors ? "Kolory aplikacji" : "Oryginalne kolory"}

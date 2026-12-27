@@ -14,6 +14,7 @@ import {
   isInvitationOver,
   moreAttendeesLabel,
   repeatLabel,
+  withInvitationAnswer,
 } from "@aven/client/display";
 import { INVITATION_ANSWERS, type Invitation, type InvitationAnswer, type Message } from "@aven/contracts";
 import { Banner, Button, cn, useToast } from "@monorise-team/ui";
@@ -21,6 +22,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Calendar, Check, Clock, MapPin, UserRound, Users, Video } from "lucide-react";
 import { useState } from "react";
 import { useMailClient } from "../lib/context.js";
+import { announceMailChange } from "../lib/window-sync.js";
 
 /**
  * Karta zaproszenia na spotkanie nad treścią wiadomości (wspólna dla otwartej wiadomości i rozmowy).
@@ -49,21 +51,13 @@ export function InvitationCard({
     mutationFn: (chosen: InvitationAnswer) => client.mail.answerInvitation(accountId, folder, uid, chosen),
     onSuccess: (result) => {
       // Kartę rysuje ta sama wiadomość z pamięci, więc odpowiedź widać od razu, także w rozmowie
-      queryClient.setQueryData<Message>(["message", accountId, folder, uid], (current) => {
-        if (!current?.invitation) return current;
-        return {
-          ...current,
-          invitation: {
-            ...current.invitation,
-            answer: result.answer,
-            attendees: current.invitation.attendees.map((person) =>
-              person.self ? { ...person, status: result.answer } : person,
-            ),
-          },
-        };
-      });
+      queryClient.setQueryData<Message>(
+        ["message", accountId, folder, uid],
+        (current) => current && withInvitationAnswer(current, result.answer),
+      );
       // Kopia odpowiedzi trafia do folderu Wysłane
       void queryClient.invalidateQueries({ queryKey: ["messages", accountId] });
+      announceMailChange(accountId);
       toast({
         tone: "success",
         title: "Wysłano odpowiedź",

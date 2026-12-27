@@ -13,6 +13,7 @@ import {
   ReplyAll,
   ShieldAlert,
   ShieldCheck,
+  SquareArrowOutUpRight,
   Star,
   StarOff,
   Trash2,
@@ -22,6 +23,8 @@ import type { MessageActions } from "../lib/message-actions.js";
 import { shortcutHint, type ShortcutKeys } from "../lib/shortcuts.js";
 import { FOLDER_ICONS } from "./FolderIcon.js";
 import { MENU_KITS, type MenuKind } from "./menu-kits.js";
+
+export const OPEN_WINDOW_LABEL = "Otwórz w osobnym oknie";
 
 /** Jedno działanie: pozycja menu albo polecenie w palecie. */
 export interface MessageEntry {
@@ -78,7 +81,17 @@ export function messageEntries({ threads, folder, folders, actions, write, keys 
   const role = folders.find(({ path }) => path === folder)?.role;
   const junk = folders.find((target) => target.role === "junk");
   const only = threads.length === 1 ? threads[0]!.latest : undefined;
-  const { archive } = actions;
+  const { archive, openWindow } = actions;
+
+  const opening: MessageEntry[] = [];
+  // Wersja robocza po każdym zapisie ma nowy numer, więc okno szybko by ją zgubiło
+  if (only && !only.draft && openWindow) {
+    opening.push({
+      label: OPEN_WINDOW_LABEL,
+      icon: <SquareArrowOutUpRight />,
+      onSelect: () => openWindow(only.uid),
+    });
+  }
 
   const writing: MessageEntry[] = [];
   if (only && write) {
@@ -167,14 +180,14 @@ export function messageEntries({ threads, folder, folders, actions, write, keys 
     danger: true,
     onSelect: () => actions.remove(uids),
   };
-  return { writing, marking, taking, removing };
+  return { opening, writing, marking, taking, removing };
 }
 
 export function MessageMenuItems({ kind, ...props }: MessageMenuItemsProps) {
   const { Item, Separator, Sub, SubTrigger, SubContent } = MENU_KITS[kind];
   const { threads, folder, folders, actions } = props;
   const uids = threads.flatMap((thread) => thread.messages.map(({ uid }) => uid));
-  const { writing, marking, taking, removing } = messageEntries(props);
+  const { opening, writing, marking, taking, removing } = messageEntries(props);
 
   const item = ({ label, shortcut, ...entry }: MessageEntry) => (
     <Item key={label} {...entry} shortcut={shortcut ? shortcutHint(shortcut) : undefined}>
@@ -186,7 +199,7 @@ export function MessageMenuItems({ kind, ...props }: MessageMenuItemsProps) {
   );
   return (
     <>
-      {[writing, marking].map((entries, index) =>
+      {[opening, writing, marking].map((entries, index) =>
         entries.length ? (
           <Fragment key={index}>
             {entries.map(item)}

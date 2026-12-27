@@ -21,6 +21,7 @@ import {
   nextMailboxesPage,
   periodStart,
   STARRED_SEARCH,
+  withInvitationAnswer,
   withoutMessages,
   withStarred,
   type AutomaticStep,
@@ -32,7 +33,14 @@ import {
   type MailFile,
   type Thread,
 } from "@aven/client/display";
-import { MAX_BATCH, type BatchAction, type FilesPage, type FolderRole, type NewsletterList } from "@aven/contracts";
+import {
+  MAX_BATCH,
+  type BatchAction,
+  type FilesPage,
+  type FolderRole,
+  type InvitationAnswer,
+  type NewsletterList,
+} from "@aven/contracts";
 import {
   infiniteQueryOptions,
   queryOptions,
@@ -713,6 +721,19 @@ export function useUnsubscribe() {
         (message) => message && { ...message, unsubscribe: undefined },
       );
       if (step.type === "mail") void refreshLists(queryClient, ref.accountId);
+    },
+  });
+}
+
+/** Odpowiedź na zaproszenie na spotkanie; kartę rysuje ta sama wiadomość z pamięci, więc widać ją od razu. */
+export function useAnswerInvitation(ref: MessageRef) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (answer: InvitationAnswer) => client.mail.answerInvitation(ref.accountId, ref.folder, ref.uid, answer),
+    onSuccess: ({ answer }) => {
+      queryClient.setQueryData<Message>(messageKey(ref), (message) => message && withInvitationAnswer(message, answer));
+      // Kopia odpowiedzi trafia do folderu Wysłane
+      void refreshLists(queryClient, ref.accountId);
     },
   });
 }

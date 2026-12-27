@@ -48,7 +48,8 @@ export interface ContactCardProviderProps {
   children: ReactNode;
   /** Brak, gdy rola nie pozwala wysyłać wiadomości. */
   onCompose?: (to: Address) => void;
-  onSearch: (address: string) => void;
+  /** Brak w osobnym oknie wiadomości, bo nie ma w nim listy. */
+  onSearch?: (address: string) => void;
   onOpenMessage: (folder: string, uid: number) => void;
 }
 
@@ -122,7 +123,7 @@ function ContactCardDialog({
   onClose: () => void;
   onSelectContact: (address: Address) => void;
   onCompose?: (to: Address) => void;
-  onSearch: (address: string) => void;
+  onSearch?: (address: string) => void;
   onOpenMessage: (folder: string, uid: number) => void;
 }) {
   const { client } = useMailClient();
@@ -226,18 +227,20 @@ function ContactCardDialog({
           <Button variant="secondary" size="sm" icon={<Copy aria-hidden />} onClick={() => void copyAddress()}>
             {CONTACT_COPY_ADDRESS_LABEL}
           </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={<Search aria-hidden />}
-            disabled={!canSearch}
-            onClick={() => {
-              onClose();
-              onSearch(address.address);
-            }}
-          >
-            {CONTACT_ALL_MESSAGES_LABEL}
-          </Button>
+          {onSearch ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<Search aria-hidden />}
+              disabled={!canSearch}
+              onClick={() => {
+                onClose();
+                onSearch(address.address);
+              }}
+            >
+              {CONTACT_ALL_MESSAGES_LABEL}
+            </Button>
+          ) : null}
         </div>
 
         <div className="flex max-h-[60vh] flex-col gap-4 overflow-y-auto pr-1">
