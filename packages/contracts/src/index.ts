@@ -396,7 +396,8 @@ export const Invitation = z.object({
   repeats: InvitationRepeat.nullable(),
   link: z.string().nullable(),
   updated: z.boolean(),
-  organizer: Address.nullable(),
+  /** `self`: spotkanie założone z tej skrzynki. */
+  organizer: Address.extend({ self: z.boolean() }).nullable(),
   attendees: z.array(InvitationAttendee).max(50),
   attendeeCount: z.number().int().min(0),
   answer: InvitationAnswer.nullable(),

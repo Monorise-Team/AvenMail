@@ -43,25 +43,12 @@ export function InvitationCard({
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [showPeople, setShowPeople] = useState(false);
-  const messageKey = `${accountId}\0${folder}\0${uid}`;
-  const [confirmed, setConfirmed] = useState<{ key: string; answer: InvitationAnswer } | null>(null);
-
-  const answer = confirmed?.key === messageKey ? confirmed.answer : invitation.answer;
-  const effective: Invitation =
-    confirmed?.key === messageKey
-      ? {
-          ...invitation,
-          answer: confirmed.answer,
-          attendees: invitation.attendees.map((person) =>
-            person.self ? { ...person, status: confirmed.answer } : person,
-          ),
-        }
-      : invitation;
+  const { answer, organizer } = invitation;
 
   const sendAnswer = useMutation({
     mutationFn: (chosen: InvitationAnswer) => client.mail.answerInvitation(accountId, folder, uid, chosen),
     onSuccess: (result) => {
-      setConfirmed({ key: messageKey, answer: result.answer });
+      // Kartę rysuje ta sama wiadomość z pamięci, więc odpowiedź widać od razu, także w rozmowie
       queryClient.setQueryData<Message>(["message", accountId, folder, uid], (current) => {
         if (!current?.invitation) return current;
         return {
@@ -85,18 +72,17 @@ export function InvitationCard({
     },
   });
 
-  const cancelled = effective.type === "cancel";
-  const over = isInvitationOver(effective);
-  const leaf = invitationLeaf(effective.start);
-  const repeat = repeatLabel(effective.repeats);
-  const timeText = invitationTime(effective);
-  const summary = attendeesSummary(effective);
-  const linkHost = effective.link ? invitationLinkHost(effective.link) : null;
-  const showJoin = Boolean(effective.link && !over && (effective.type === "request" || effective.type === "event"));
-  const showButtons = effective.canAnswer && canSend && !over;
-  const note = showButtons ? null : invitationNote(effective, canSend);
-  const organizer = effective.organizer;
-  const hiddenCount = Math.max(0, effective.attendeeCount - effective.attendees.length);
+  const cancelled = invitation.type === "cancel";
+  const over = isInvitationOver(invitation);
+  const leaf = invitationLeaf(invitation.start);
+  const repeat = repeatLabel(invitation.repeats);
+  const timeText = invitationTime(invitation);
+  const summary = attendeesSummary(invitation);
+  const linkHost = invitation.link ? invitationLinkHost(invitation.link) : null;
+  const showJoin = Boolean(invitation.link && !over && (invitation.type === "request" || invitation.type === "event"));
+  const showButtons = invitation.canAnswer && canSend && !over;
+  const note = showButtons ? null : invitationNote(invitation);
+  const hiddenCount = Math.max(0, invitation.attendeeCount - invitation.attendees.length);
 
   const handleAnswer = (chosen: InvitationAnswer) => {
     if (sendAnswer.isPending || chosen === answer) return;
@@ -105,7 +91,7 @@ export function InvitationCard({
 
   return (
     <section
-      aria-label={invitationHeading(effective)}
+      aria-label={invitationHeading(invitation)}
       className="@container rounded-row border border-border-secondary bg-bg-secondary p-4"
     >
       <div className="flex items-start gap-4">
@@ -135,7 +121,7 @@ export function InvitationCard({
               )}
             >
               <Calendar className="size-3.5 shrink-0" aria-hidden="true" />
-              <span className="break-words">{invitationHeading(effective)}</span>
+              <span className="break-words">{invitationHeading(invitation)}</span>
             </p>
             <h2
               className={cn(
@@ -143,7 +129,7 @@ export function InvitationCard({
                 cancelled && "line-through",
               )}
             >
-              {effective.title || "Bez tytułu"}
+              {invitation.title || "Bez tytułu"}
             </h2>
           </div>
 
@@ -156,10 +142,10 @@ export function InvitationCard({
               </div>
             </div>
 
-            {effective.location ? (
+            {invitation.location ? (
               <div className="flex items-start gap-2">
                 <MapPin className="mt-0.5 size-3.5 shrink-0 text-text-tertiary" aria-hidden="true" />
-                <div className="min-w-0 break-words">{effective.location}</div>
+                <div className="min-w-0 break-words">{invitation.location}</div>
               </div>
             ) : null}
 
@@ -176,6 +162,7 @@ export function InvitationCard({
                   ) : (
                     <span className="font-medium text-text-primary">{organizer.address}</span>
                   )}
+                  {organizer.self ? <span className="ml-1.5 font-medium text-text-secondary">Ty</span> : null}
                 </div>
               </div>
             ) : null}
@@ -184,7 +171,7 @@ export function InvitationCard({
               <div className="flex flex-col gap-1.5">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="break-words">{summary}</span>
-                  {effective.attendees.length > 0 ? (
+                  {invitation.attendees.length > 0 ? (
                     <Button
                       variant="ghost"
                       size="xs"
@@ -197,7 +184,7 @@ export function InvitationCard({
                 </div>
                 {showPeople ? (
                   <ul className="flex flex-col gap-1 rounded-control border border-border-secondary bg-bg-tertiary p-2.5">
-                    {effective.attendees.map((person) => (
+                    {invitation.attendees.map((person) => (
                       <li
                         key={person.address.toLowerCase()}
                         className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs"
@@ -221,10 +208,10 @@ export function InvitationCard({
             ) : null}
           </div>
 
-          {showJoin && effective.link ? (
+          {showJoin && invitation.link ? (
             <div className="flex flex-wrap items-center gap-2">
               <Button variant="outline" size="sm" asChild>
-                <a href={effective.link} target="_blank" rel="noopener noreferrer">
+                <a href={invitation.link} target="_blank" rel="noopener noreferrer">
                   <Video aria-hidden="true" />
                   Dołącz
                 </a>

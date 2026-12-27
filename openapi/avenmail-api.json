@@ -5357,7 +5357,26 @@
           "organizer": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Address"
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "address": {
+                    "type": "string"
+                  },
+                  "self": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "address",
+                  "self"
+                ]
               },
               {
                 "type": "null"

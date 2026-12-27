@@ -2,7 +2,7 @@
 import { ApiError, type AvenClient } from "@aven/client";
 import type { Invitation, Message } from "@aven/contracts";
 import { ThemeProvider, ToastProvider } from "@monorise-team/ui";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { InvitationCard } from "../src/components/InvitationCard.js";
@@ -18,7 +18,7 @@ const requestInvitation: Invitation = {
   repeats: { every: "week", interval: 1 },
   link: "https://meet.google.com/abc-defg-hij",
   updated: false,
-  organizer: { name: "Jan Kowalski", address: "jan@acme.test" },
+  organizer: { name: "Jan Kowalski", address: "jan@acme.test", self: false },
   attendees: [
     { name: "Anna Nowak", address: "anna@acme.test", status: null, self: true },
     { name: "Ewa Maj", address: "ewa@acme.test", status: "accepted", self: false },
@@ -55,6 +55,14 @@ const makeMessage = (invitation: Invitation): Message => ({
 
 const answerInvitation = vi.fn<AvenClient["mail"]["answerInvitation"]>();
 
+/** Karta z wiadomości w pamięci, jak w czytaniu i w rozmowie. */
+function OpenedMessage({ canSend }: { canSend: boolean }) {
+  const { data } = useQuery<Message>({ queryKey: ["message", "box", "INBOX", 12], enabled: false });
+  return data?.invitation ? (
+    <InvitationCard accountId="box" folder="INBOX" uid={12} invitation={data.invitation} canSend={canSend} />
+  ) : null;
+}
+
 function renderCard(invitation: Invitation = requestInvitation, canSend = true) {
   const queryClient = new QueryClient();
   const messageKey = ["message", "box", "INBOX", 12];
@@ -66,7 +74,7 @@ function renderCard(invitation: Invitation = requestInvitation, canSend = true) 
       <ToastProvider>
         <QueryClientProvider client={queryClient}>
           <MailContext value={{ client, platform: "web", saveFile: async () => null }}>
-            <InvitationCard accountId="box" folder="INBOX" uid={12} invitation={invitation} canSend={canSend} />
+            <OpenedMessage canSend={canSend} />
           </MailContext>
         </QueryClientProvider>
       </ToastProvider>
@@ -159,54 +167,19 @@ describe("InvitationCard", () => {
     expect(screen.queryByRole("group", { name: "Odpowiedź na zaproszenie" })).not.toBeInTheDocument();
   });
 
-  it("nie pokazuje przycisków odpowiedzi bez prawa wysyłania oraz pokazuje uwagę dla przeszłego spotkania", () => {
-    const { rerender } = render(
-      <ThemeProvider>
-        <ToastProvider>
-          <QueryClientProvider client={new QueryClient()}>
-            <MailContext
-              value={{
-                client: { mail: { answerInvitation } } as unknown as AvenClient,
-                platform: "web",
-                saveFile: async () => null,
-              }}
-            >
-              <InvitationCard accountId="box" folder="INBOX" uid={12} invitation={requestInvitation} canSend={false} />
-            </MailContext>
-          </QueryClientProvider>
-        </ToastProvider>
-      </ThemeProvider>,
-    );
+  it("nie pokazuje przycisków bez prawa wysyłania", () => {
+    renderCard(requestInvitation, false);
+    expect(screen.getByRole("link", { name: "Dołącz" })).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Odpowiedź na zaproszenie" })).not.toBeInTheDocument();
+  });
 
-    rerender(
-      <ThemeProvider>
-        <ToastProvider>
-          <QueryClientProvider client={new QueryClient()}>
-            <MailContext
-              value={{
-                client: { mail: { answerInvitation } } as unknown as AvenClient,
-                platform: "web",
-                saveFile: async () => null,
-              }}
-            >
-              <InvitationCard
-                accountId="box"
-                folder="INBOX"
-                uid={12}
-                invitation={{
-                  ...requestInvitation,
-                  repeats: null,
-                  start: "2026-12-20T09:00:00.000Z",
-                  end: "2026-12-20T10:00:00.000Z",
-                }}
-                canSend
-              />
-            </MailContext>
-          </QueryClientProvider>
-        </ToastProvider>
-      </ThemeProvider>,
-    );
+  it("po spotkaniu zamiast przycisków i linku mówi, że już się odbyło", () => {
+    renderCard({
+      ...requestInvitation,
+      repeats: null,
+      start: "2026-12-20T09:00:00.000Z",
+      end: "2026-12-20T10:00:00.000Z",
+    });
     expect(screen.queryByRole("group", { name: "Odpowiedź na zaproszenie" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Dołącz" })).not.toBeInTheDocument();
     expect(screen.getByText("To spotkanie już się odbyło.")).toBeInTheDocument();

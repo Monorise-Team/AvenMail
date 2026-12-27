@@ -26,7 +26,7 @@ const base: Invitation = {
   repeats: null,
   link: "https://meet.google.com/abc-defg-hij",
   updated: false,
-  organizer: { name: "Jan Kowalski", address: "jan@acme.test" },
+  organizer: { name: "Jan Kowalski", address: "jan@acme.test", self: false },
   attendees: [
     { name: "Anna Nowak", address: "anna@acme.test", status: "accepted", self: true },
     { name: "Ewa", address: "ewa@acme.test", status: "tentative", self: false },
@@ -158,12 +158,13 @@ describe("teksty zaproszeń na spotkania", () => {
       }),
     ).toBe("3 osoby");
     expect(attendeesSummary({ ...base, attendees: [], attendeeCount: 0 })).toBeNull();
+    expect(attendeesSummary({ ...base, attendeeCount: 60 })).toBe("60 osób");
     expect(moreAttendeesLabel(1)).toBe("i jeszcze 1 osoba");
     expect(moreAttendeesLabel(4)).toBe("i jeszcze 4 osoby");
     expect(moreAttendeesLabel(12)).toBe("i jeszcze 12 osób");
 
-    expect(invitationNote(base, true, before)).toBeNull();
-    expect(invitationNote(base, true, after)).toBe("To spotkanie już się odbyło.");
+    expect(invitationNote(base, before)).toBeNull();
+    expect(invitationNote(base, after)).toBe("To spotkanie już się odbyło.");
     expect(
       invitationNote(
         {
@@ -171,10 +172,15 @@ describe("teksty zaproszeń na spotkania", () => {
           attendees: [{ name: "Ewa", address: "ewa@acme.test", status: null, self: false }],
           canAnswer: false,
         },
-        true,
         before,
       ),
     ).toBe("Zaproszenie przyszło na inny adres. Odpowiedz zwykłą wiadomością.");
-    expect(invitationNote({ ...base, type: "cancel" }, true, after)).toBeNull();
+    expect(invitationNote({ ...base, type: "cancel" }, after)).toBeNull();
+    const blocked = { ...base, canAnswer: false };
+    expect(invitationNote(blocked, before)).toBe(
+      "Nie odpowiesz na to zaproszenie, bo jest w spamie albo ktoś podszywa się pod nadawcę.",
+    );
+    expect(invitationNote({ ...blocked, organizer: null }, before)).toContain("nie ma adresu organizatora");
+    expect(invitationNote({ ...blocked, organizer: { ...base.organizer!, self: true } }, before)).toBeNull();
   });
 });

@@ -5,13 +5,7 @@
  * (`zoneOffsetMs`), bo jego rozwijanie reguł spreparowanego pliku potrafi zająć serwer na dziesiątki sekund.
  * Dlatego nie używaj tu `ICAL.Timezone`, `ICAL.Event`, `toJSDate` ani `ICAL.TimezoneService`.
  */
-import {
-  isValidEmail,
-  type Address,
-  type Invitation,
-  type InvitationAnswer,
-  type InvitationAttendee,
-} from "@aven/contracts";
+import { isValidEmail, type Invitation, type InvitationAnswer, type InvitationAttendee } from "@aven/contracts";
 import ICAL from "ical.js";
 import { isIP } from "node:net";
 import { isSpoofed } from "./details.js";
@@ -712,11 +706,14 @@ export function parseInvitation(
 
     const organizerProp = chosen.getFirstProperty("organizer");
     const parsedOrganizer = organizerProp ? parseAddressProperty(organizerProp) : null;
-    const organizer: Address | null = parsedOrganizer
-      ? { name: parsedOrganizer.name, address: parsedOrganizer.address }
-      : null;
-
     const ownLower = context.ownEmail.trim().toLowerCase();
+    const organizer: Invitation["organizer"] = parsedOrganizer
+      ? {
+          name: parsedOrganizer.name,
+          address: parsedOrganizer.address,
+          self: parsedOrganizer.address.toLowerCase() === ownLower,
+        }
+      : null;
     const seen = new Set<string>();
     const allAttendees: { entry: InvitationAttendee; rawAddress: string }[] = [];
     for (const prop of chosen.getAllProperties("attendee")) {
@@ -749,7 +746,7 @@ export function parseInvitation(
       type === "request" &&
       Boolean(selfItem) &&
       organizer !== null &&
-      organizer.address.toLowerCase() !== ownLower &&
+      !organizer.self &&
       !context.junk &&
       !context.spoofed;
 
@@ -909,13 +906,14 @@ export async function answerInvitation(
   });
 
   const { found, inReplyTo, references } = loaded;
+  const { name, address } = found.invitation.organizer!;
   const replyIcs = buildInvitationReply(found, answer, config.displayName);
   const label = found.invitation.title || "spotkanie";
   const subject = `${REPLY_SUBJECT_PREFIX[answer]}: ${label}`;
   const text = `Odpowiedź na zaproszenie „${label}”: ${REPLY_BODY_ANSWER[answer]}.`;
 
   const sent = await sendMessage(config, policy, {
-    to: [found.invitation.organizer!],
+    to: [{ name, address }],
     cc: [],
     bcc: [],
     subject,

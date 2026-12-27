@@ -293,7 +293,7 @@ describe("schematy", () => {
       repeats: { every: "week" as const, interval: 1 },
       link: "https://meet.google.com/abc-defg-hij",
       updated: false,
-      organizer: { name: "Jan Kowalski", address: "jan@acme.test" },
+      organizer: { name: "Jan Kowalski", address: "jan@acme.test", self: false },
       attendees: [attendee],
       attendeeCount: 1,
       answer: "accepted" as const,

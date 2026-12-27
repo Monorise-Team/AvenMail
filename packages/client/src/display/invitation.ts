@@ -179,7 +179,8 @@ export function attendeesSummary(invitation: Invitation): string | null {
     else if (person.status === "declined") declined += 1;
     else unanswered += 1;
   }
-  if (accepted + tentative + declined === 0) return header;
+  // Z uciętej listy nie wiadomo, co odpowiedziała reszta osób
+  if (accepted + tentative + declined === 0 || total > invitation.attendees.length) return header;
 
   const groups: string[] = [];
   if (accepted > 0) groups.push(`${accepted} będzie`);
@@ -189,14 +190,16 @@ export function attendeesSummary(invitation: Invitation): string | null {
   return `${header}: ${groups.join(", ")}`;
 }
 
-/** Zdanie wyświetlane zamiast przycisków odpowiedzi albo `null`. */
-export function invitationNote(invitation: Invitation, _canSend: boolean, now = new Date()): string | null {
+/** Dlaczego na zaproszenie nie da się odpowiedzieć przyciskiem, albo `null`. */
+export function invitationNote(invitation: Invitation, now = new Date()): string | null {
   if (invitation.type === "cancel" || invitation.type === "reply") return null;
   if (isInvitationOver(invitation, now)) return "To spotkanie już się odbyło.";
-  if (invitation.type === "request" && !invitation.attendees.some((person) => person.self)) {
+  if (invitation.type === "event" || invitation.canAnswer || invitation.organizer?.self) return null;
+  if (!invitation.organizer) return "Zaproszenie nie ma adresu organizatora, więc nie ma komu odpowiedzieć.";
+  if (!invitation.attendees.some((person) => person.self)) {
     return "Zaproszenie przyszło na inny adres. Odpowiedz zwykłą wiadomością.";
   }
-  return null;
+  return "Nie odpowiesz na to zaproszenie, bo jest w spamie albo ktoś podszywa się pod nadawcę.";
 }
 
 /** Krótka nazwa hosta linku do spotkania online. */

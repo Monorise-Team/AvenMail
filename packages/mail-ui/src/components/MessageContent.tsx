@@ -210,6 +210,7 @@ export function MessageContent({
       ) : null}
       {message.invitation ? (
         <InvitationCard
+          key={`${folder}:${message.uid}`}
           accountId={accountId}
           folder={folder}
           uid={message.uid}

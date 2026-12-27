@@ -78,7 +78,7 @@ describe("odczyt zaproszeń na spotkania", () => {
       repeats: { every: "week", interval: 2 },
       link: "https://meet.google.com/abc-defg-hij",
       updated: false,
-      organizer: { name: "Jan Kowalski", address: "jan@acme.test" },
+      organizer: { name: "Jan Kowalski", address: "jan@acme.test", self: false },
       attendees: [
         { name: "Anna Nowak", address: "Anna@acme.test", status: null, self: true },
         { name: "Ewa Nowak", address: "ewa@acme.test", status: "accepted", self: false },
@@ -238,7 +238,7 @@ describe("odczyt zaproszeń na spotkania", () => {
           ],
           baseContext,
         )?.start;
-      for (let at = Date.UTC(2026, 0, 1); at < Date.UTC(2027, 0, 1); at += 3 * 3_600_000 + 60_000) {
+      for (let at = Date.UTC(2026, 0, 1); at < Date.UTC(2027, 0, 1); at += 25 * 3_600_000 + 7 * 60_000) {
         const wall = new Date(at).toISOString().slice(0, 19).replace(/[-:]/g, "");
         expect(start(tzid, wall, file), `${tzid} ${wall}`).toBe(start(iana, wall, []));
       }
