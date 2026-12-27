@@ -30,6 +30,7 @@ const mailEngine = vi.hoisted(() => ({
   sendMessage: vi.fn(),
   searchMessages: vi.fn(),
   listFiles: vi.fn(),
+  listNewsletters: vi.fn(),
   listContacts: vi.fn(),
   getMessageDetails: vi.fn(),
   getMessageSource: vi.fn(),

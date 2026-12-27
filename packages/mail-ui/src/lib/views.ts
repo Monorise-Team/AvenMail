@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 export const VIEW_HASHES = {
   mail: "#poczta",
   files: "#zalaczniki",
+  newsletters: "#newslettery",
   settings: "#ustawienia",
 } as const;
 
@@ -43,6 +44,7 @@ export const MAILBOXES_SECTION: SettingsSectionDefinition = {
 export function parseView(hash: string): AppView {
   const normalized = hash.trim().toLowerCase();
   if (normalized === VIEW_HASHES.files) return "files";
+  if (normalized === VIEW_HASHES.newsletters) return "newsletters";
   return normalized === VIEW_HASHES.settings || normalized.startsWith(`${VIEW_HASHES.settings}/`) ? "settings" : "mail";
 }
 

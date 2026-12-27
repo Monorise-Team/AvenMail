@@ -39,7 +39,7 @@ describe("adresy widoków", () => {
   it("nieznany fragment otwiera pocztę, a nieznana albo ukryta sekcja „Wygląd”", () => {
     expect(["", "#poczta", "#ustawieniax", "#cokolwiek"].map(parseView)).toEqual(["mail", "mail", "mail", "mail"]);
     expect(["#ustawienia", "#Ustawienia/skrzynki"].map(parseView)).toEqual(["settings", "settings"]);
-    expect(parseView("#zalaczniki")).toBe("files");
+    expect(["#zalaczniki", "#newslettery"].map(parseView)).toEqual(["files", "newsletters"]);
     const all = [APPEARANCE_SECTION, MAILBOXES_SECTION];
     expect(parseSettingsSection("#ustawienia/skrzynki", all)).toBe(MAILBOXES_SECTION);
     expect(parseSettingsSection("#ustawienia/skrzynki", [APPEARANCE_SECTION])).toBe(APPEARANCE_SECTION);

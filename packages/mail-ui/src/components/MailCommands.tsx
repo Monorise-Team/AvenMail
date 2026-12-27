@@ -7,6 +7,7 @@ import {
   folderLabel,
   folderNodes,
   moveTargets,
+  NEWSLETTERS_LABEL,
   normalizeSearch,
   type Thread,
 } from "@aven/client/display";
@@ -18,6 +19,7 @@ import {
   Inbox,
   Keyboard,
   Mails,
+  Newspaper,
   Palette,
   Paperclip,
   PenSquare,
@@ -204,6 +206,13 @@ function commandGroups({
         icon: <Paperclip aria-hidden />,
         keywords: ["pliki", "zdjęcia", "dokumenty"],
         onSelect: () => openHash(VIEW_HASHES.files),
+      },
+      {
+        id: "newsletters",
+        label: NEWSLETTERS_LABEL,
+        icon: <Newspaper aria-hidden />,
+        keywords: ["wypisz się", "subskrypcje", "reklamy"],
+        onSelect: () => openHash(VIEW_HASHES.newsletters),
       },
     );
   }

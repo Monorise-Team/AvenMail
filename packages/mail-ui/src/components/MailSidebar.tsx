@@ -1,6 +1,13 @@
 "use client";
 
-import { ALL_MAILBOXES_LABEL, errorMessage, FILES_LABEL, folderTree, moveTargets } from "@aven/client/display";
+import {
+  ALL_MAILBOXES_LABEL,
+  errorMessage,
+  FILES_LABEL,
+  folderTree,
+  moveTargets,
+  NEWSLETTERS_LABEL,
+} from "@aven/client/display";
 import type { Folder, MailAccount, Me } from "@aven/contracts";
 import {
   Avatar,
@@ -21,7 +28,7 @@ import {
   cn,
   useSidebar,
 } from "@monorise-team/ui";
-import { ChevronsUpDown, Mails, Paperclip, PenSquare, Plus } from "lucide-react";
+import { ChevronsUpDown, Mails, Newspaper, Paperclip, PenSquare, Plus } from "lucide-react";
 import type { FolderActions } from "../lib/folder-actions.js";
 import type { DraggedMessages } from "../lib/message-drag.js";
 import { openHash, VIEW_HASHES, type AppView } from "../lib/views.js";
@@ -101,13 +108,21 @@ function MailNavigation({
     onOpen: onOpenFolder,
     onDropMessages,
   };
-  const files = (
-    <SidebarItem
-      icon={<Paperclip />}
-      label={FILES_LABEL}
-      active={view === "files"}
-      onClick={() => openHash(VIEW_HASHES.files)}
-    />
+  const collections = (
+    <>
+      <SidebarItem
+        icon={<Paperclip />}
+        label={FILES_LABEL}
+        active={view === "files"}
+        onClick={() => openHash(VIEW_HASHES.files)}
+      />
+      <SidebarItem
+        icon={<Newspaper />}
+        label={NEWSLETTERS_LABEL}
+        active={view === "newsletters"}
+        onClick={() => openHash(VIEW_HASHES.newsletters)}
+      />
+    </>
   );
 
   return (
@@ -205,7 +220,7 @@ function MailNavigation({
                 active={view === "mail"}
                 onClick={onOpenAll}
               />
-              {files}
+              {collections}
             </SidebarSection>
             <SidebarSection title="Skrzynki">
               {accounts.map(({ id, email, displayName }) => (
@@ -231,7 +246,7 @@ function MailNavigation({
           <>
             <SidebarSection>
               <FolderRows nodes={system} {...rows} />
-              {files}
+              {collections}
             </SidebarSection>
             <SidebarSection
               title="Foldery"

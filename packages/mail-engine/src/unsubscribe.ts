@@ -73,7 +73,8 @@ const failed = (message: string, cause?: unknown) => new MailError("UNSUBSCRIBE_
  * sprawdził (podmiana DNS nic nie da), nie idzie za przekierowaniami i nie czyta odpowiedzi poza kodem.
  */
 export async function sendUnsubscribeRequest(url: URL, policy: HostPolicy): Promise<void> {
-  const addresses = await lookup(url.hostname, { all: true, verbatim: true }).catch((error: unknown) => {
+  // Najpierw IPv4, bo z serwera bez IPv6 nadawca z oboma adresami byłby nieosiągalny
+  const addresses = await lookup(url.hostname, { all: true, order: "ipv4first" }).catch((error: unknown) => {
     throw failed("Nie znaleziono serwera nadawcy", error);
   });
   const address = addresses[0]?.address;

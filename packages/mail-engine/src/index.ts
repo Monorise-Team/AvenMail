@@ -12,6 +12,7 @@ export { listContacts, rankContacts, type ContactObservation, type RankContactsO
 export { getMessageDetails, getMessageSource, parseAuthenticationResults } from "./details.js";
 export { MailError, toMailError } from "./errors.js";
 export { fileParts, listFiles } from "./files.js";
+export { listNewsletters } from "./newsletters.js";
 export { changeFolderMessages, createFolder, deleteFolder, listFolders, updateFolder } from "./folders.js";
 export { isPrivateAddress, resolveMailHost, type HostPolicy } from "./hosts.js";
 export {

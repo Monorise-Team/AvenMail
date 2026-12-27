@@ -455,6 +455,28 @@ export const FilesPage = z.object({
 });
 export type FilesPage = z.infer<typeof FilesPage>;
 
+export const NewslettersQuery = z.object({
+  folder: z.string().min(1).max(1000).default("INBOX"),
+  /** Tylko wiadomości od tego dnia. */
+  since: z.iso.date().optional(),
+});
+export type NewslettersQuery = z.infer<typeof NewslettersQuery>;
+
+/** Nadawca newslettera. Temat, data i sposoby wypisania się są z jego najnowszej wiadomości, czyli `uids[0]`. */
+export const Newsletter = z.object({
+  from: Address,
+  subject: z.string(),
+  date: z.string(),
+  unsubscribe: z.array(UnsubscribeOption).min(1),
+  /** Wszystkie jego newslettery w tym folderze; zwykłych wiadomości, np. o zamówieniu, tu nie ma. */
+  uids: z.array(z.number().int().positive()).min(1),
+  unread: z.number().int().min(0),
+});
+export type Newsletter = z.infer<typeof Newsletter>;
+
+export const NewsletterList = z.object({ newsletters: z.array(Newsletter) });
+export type NewsletterList = z.infer<typeof NewsletterList>;
+
 export const SearchRequest = z.object({
   folder: z.string().min(1).max(1000).default("INBOX"),
   query: z
