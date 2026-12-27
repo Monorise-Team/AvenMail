@@ -13,7 +13,7 @@ import {
 import { ImapFlow, type FetchMessageObject, type FetchQueryObject } from "imapflow";
 import { simpleParser, type AddressObject, type Attachment as ParsedAttachment, type ParsedMail } from "mailparser";
 import { composeMessage, type ComposableMessage } from "./compose.js";
-import { isSpoofed } from "./details.js";
+import { isSpoofed, parseAuthenticationResults } from "./details.js";
 import { MailError, toMailError } from "./errors.js";
 import { attachmentFilename, fileParts } from "./files.js";
 import { resolveMailHost, type HostPolicy } from "./hosts.js";
@@ -286,6 +286,10 @@ export async function getMessage(
       const { html, shown } = inlineImages(parsed);
       const rawHeaders = parsed.headerLines.map(({ line }) => line).join("\r\n");
       const unsubscribe = unsubscribeOptions(rawHeaders, config.imap.host, policy);
+      const authentication = parseAuthenticationResults(rawHeaders, {
+        fromDomain: summary.from?.address,
+        imapHost: config.imap.host,
+      });
       const hasCalendar = Boolean(pickCalendarPart(parsed.attachments));
       const junk = unsubscribe.length > 0 || hasCalendar ? await isJunk(client, folder) : false;
       const parsedInvitation = hasCalendar
@@ -317,6 +321,7 @@ export async function getMessage(
         attachments,
         ...(unsubscribe.length > 0 && !junk ? { unsubscribe } : {}),
         ...(parsedInvitation ? { invitation: parsedInvitation.invitation } : {}),
+        ...(authentication ? { authentication } : {}),
       };
     } finally {
       lock.release();

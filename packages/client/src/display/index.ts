@@ -30,4 +30,6 @@ export * from "./quotes.js";
 export * from "./rich.js";
 export * from "./search.js";
 export * from "./sending.js";
+export * from "./templates.js";
 export * from "./threads.js";
+export * from "./trusted-senders.js";

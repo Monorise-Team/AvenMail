@@ -222,6 +222,7 @@ describe("schematy", () => {
       readMail: true,
       sendMail: true,
       manageMailboxes: false,
+      manageTemplates: false,
     });
     const me = Me.parse({
       account: { id: "acc-1", email: "anna@acme.test" },
@@ -353,6 +354,7 @@ describe("uprawnienia i gotowe role AvenMail", () => {
       "avenmail.mail.read",
       "avenmail.mail.send",
       "avenmail.mailboxes.manage",
+      "avenmail.templates.manage",
       "avenmail.mailboxes.read",
     ]);
     for (const entry of AVENMAIL_PERMISSION_MANIFEST) {

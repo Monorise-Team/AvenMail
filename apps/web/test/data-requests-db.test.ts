@@ -9,6 +9,7 @@ import {
   uuidv7,
   withCompanyRead,
   withCompanyRemoval,
+  withCompanyWrite,
   withUser,
   type Actor,
   type Tx,
@@ -86,6 +87,24 @@ const addSession = ({ organizationId, userId }: Person) =>
   getDb().session.create({
     data: { id: uuidv7(), userId, organizationId, expiresAt: new Date(Date.now() + 60_000), data: "zaszyfrowane" },
   });
+
+/** Osobisty szablon i zaufany nadawca osoby; szablon firmowy i podpis firmowy zostają po niej w firmie. */
+const addTemplates = (person: Person) =>
+  withCompanyWrite(getDb(), person, async (tx) => {
+    const { organizationId, userId } = person;
+    const template = { organizationId, subject: "Oferta", contentHtml: "<p>Dzień dobry</p>" };
+    await tx.mailTemplate.create({ data: { id: uuidv7(), ...template, userId, name: "Osobisty" } });
+    await tx.mailTemplate.create({ data: { id: uuidv7(), ...template, userId: null, name: "Firmowy" } });
+    await tx.companySignature.create({ data: { organizationId, contentHtml: "<p>Podpis firmy</p>" } });
+    await tx.trustedSender.create({ data: { id: uuidv7(), organizationId, userId, address: "biuro@bilans.test" } });
+  });
+
+const templatesOf = (person: Person) =>
+  withUser(getDb(), person, async (tx) => ({
+    templates: (await tx.mailTemplate.findMany({ orderBy: { name: "asc" } })).map(({ name }) => name),
+    signature: await tx.companySignature.count(),
+    senders: await tx.trustedSender.count(),
+  }));
 
 /** Skrzynki, które osoba widzi u siebie, i jej sesje. */
 const recordsOf = async (person: Person) => ({
@@ -178,6 +197,14 @@ describe("usunięcie danych osoby", () => {
     expect(await createPersonRemovalStore(getDb()).listUnconfirmed()).toEqual([]);
   });
 
+  it("usuwa osobiste szablony i zaufanych nadawców, a firmowe szablony i podpis firmy zostawia", async () => {
+    await addTemplates(jan);
+    expect(await templatesOf(jan)).toEqual({ templates: ["Firmowy", "Osobisty"], signature: 1, senders: 1 });
+    await removeInCore(jan);
+    expect(await templatesOf(jan)).toEqual({ templates: ["Firmowy"], signature: 1, senders: 0 });
+    expect(await templatesOf(anna)).toEqual({ templates: ["Firmowy"], signature: 1, senders: 0 });
+  });
+
   it("osoba bez konta też dostaje potwierdzenie", async () => {
     const { event } = await removeInCore(jan);
     const requestId = uuidv7();
@@ -244,7 +271,7 @@ describe("eksport danych firmy", () => {
   it("oddaje skrzynki wszystkich osób z firmy, bez haseł i bez danych innej firmy", async () => {
     // Małe strony, żeby sprawdzić przejście między nimi
     const tables = await collect(acme.id, { pageSize: 1 });
-    expect([...tables.keys()]).toEqual(["skrzynki"]);
+    expect([...tables.keys()]).toEqual(["skrzynki", "szablony", "podpis-firmowy", "zaufani-nadawcy"]);
     expect(tables.get("skrzynki")).toMatchObject([
       {
         employee: "Anna Nowak",
@@ -262,6 +289,18 @@ describe("eksport danych firmy", () => {
     const content = JSON.stringify([...tables.values()]);
     expect(content).not.toContain(CIPHERTEXT);
     expect(content).not.toMatch(/password|beta\.test/i);
+  });
+
+  it("oddaje szablony z autorem, podpis firmowy i zaufanych nadawców, bez danych innej firmy", async () => {
+    await addTemplates(jan);
+    await addTemplates(ola);
+    const tables = await collect(acme.id, { pageSize: 1 });
+    expect(tables.get("szablony")).toMatchObject([
+      { name: "Osobisty", scope: "osobisty", employee: "Jan Kowalski", accountId: jan.userId, subject: "Oferta" },
+      { name: "Firmowy", scope: "firmowy", employee: undefined, accountId: null, content: "<p>Dzień dobry</p>" },
+    ]);
+    expect(tables.get("podpis-firmowy")).toMatchObject([{ content: "<p>Podpis firmy</p>" }]);
+    expect(tables.get("zaufani-nadawcy")).toMatchObject([{ employee: "Jan Kowalski", address: "biuro@bilans.test" }]);
   });
 
   it("po końcu dostępu oddaje dane bez nazwisk, a przy awarii Core przerywa próbę", async () => {
@@ -303,11 +342,21 @@ async function removedCompanyRows(organizationId: string): Promise<Record<string
   });
 }
 
-const EMPTY_COMPANY = { company_removals: 1, mail_accounts: 0, person_removals: 0, sessions: 0 };
+const EMPTY_COMPANY = {
+  company_removals: 1,
+  company_signatures: 0,
+  mail_accounts: 0,
+  mail_templates: 0,
+  person_removals: 0,
+  sessions: 0,
+  trusted_senders: 0,
+};
 
 describe("usunięcie danych firmy", () => {
   it("usuwa wszystko, co AvenMail ma o firmie, i potwierdza to w Core, a dane innej firmy zostawia", async () => {
     await removeInCore(jan);
+    await addTemplates(anna);
+    await addTemplates(ola);
     const { id } = fakeCore.requestDataDeletion(acme.id);
     await createAvenMailDataDeletions().runOnce();
     expect(await removedCompanyRows(acme.id)).toEqual(EMPTY_COMPANY);
@@ -315,6 +364,7 @@ describe("usunięcie danych firmy", () => {
       { product: "avenmail", status: "COMPLETED", retention: null },
     ]);
     expect(await recordsOf(ola)).toEqual({ mailboxes: 1, sessions: 1 });
+    expect(await templatesOf(ola)).toEqual({ templates: ["Firmowy", "Osobisty"], signature: 1, senders: 1 });
   });
 
   it("powtórzone zlecenie się udaje, a spóźniony zapis i spóźnione zdarzenie niczego nie odtwarzają", async () => {

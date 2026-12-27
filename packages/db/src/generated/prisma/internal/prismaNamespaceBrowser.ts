@@ -53,6 +53,9 @@ export const AnyNull = runtime.AnyNull
 export const ModelName = {
   Session: 'Session',
   MailAccount: 'MailAccount',
+  MailTemplate: 'MailTemplate',
+  CompanySignature: 'CompanySignature',
+  TrustedSender: 'TrustedSender',
   EventFeedCursor: 'EventFeedCursor',
   ProcessedEvent: 'ProcessedEvent',
   PersonRemoval: 'PersonRemoval',
@@ -108,6 +111,40 @@ export const MailAccountScalarFieldEnum = {
 } as const
 
 export type MailAccountScalarFieldEnum = (typeof MailAccountScalarFieldEnum)[keyof typeof MailAccountScalarFieldEnum]
+
+
+export const MailTemplateScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  userId: 'userId',
+  name: 'name',
+  subject: 'subject',
+  contentHtml: 'contentHtml',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type MailTemplateScalarFieldEnum = (typeof MailTemplateScalarFieldEnum)[keyof typeof MailTemplateScalarFieldEnum]
+
+
+export const CompanySignatureScalarFieldEnum = {
+  organizationId: 'organizationId',
+  contentHtml: 'contentHtml',
+  updatedAt: 'updatedAt'
+} as const
+
+export type CompanySignatureScalarFieldEnum = (typeof CompanySignatureScalarFieldEnum)[keyof typeof CompanySignatureScalarFieldEnum]
+
+
+export const TrustedSenderScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  userId: 'userId',
+  address: 'address',
+  createdAt: 'createdAt'
+} as const
+
+export type TrustedSenderScalarFieldEnum = (typeof TrustedSenderScalarFieldEnum)[keyof typeof TrustedSenderScalarFieldEnum]
 
 
 export const EventFeedCursorScalarFieldEnum = {

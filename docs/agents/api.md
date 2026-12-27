@@ -23,6 +23,8 @@ Każda chroniona trasa poza `GET /api/v1/me` i `GET /api/v1/me/capabilities` wym
 - Odpowiedź na zaproszenie na spotkanie (`POST /api/v1/accounts/{id}/messages/{uid}/invitation`): `avenmail.mail.read` i `avenmail.mail.send` (wspólny limit wysyłki 60/h na osobę). Trasa jest zamknięta w trybie wsparcia.
 - Wersje robocze (`POST /api/v1/accounts/{id}/drafts`, `DELETE /api/v1/accounts/{id}/drafts/{uid}`): `avenmail.mail.send`; zapis z plikami ze skrzynki albo z `replaces` oraz usuwanie wymagają także `avenmail.mail.read`. Obie trasy są zamknięte w trybie wsparcia.
 - Osoby do podpowiedzi przy pisaniu (`GET /api/v1/accounts/{id}/contacts`): `avenmail.mail.read` i `avenmail.mail.send`. Trasa jest zamknięta w trybie wsparcia.
+- Szablony i podpis firmowy (`GET /templates`, `GET /company-signature`): `avenmail.mail.send` albo `avenmail.templates.manage`. Osobisty szablon zmienia tylko jego autor, także z `avenmail.mail.send`. Szablon firmowy (`scope: "company"`) i podpis firmowy zmienia osoba z `avenmail.templates.manage` w zakresie całej firmy.
+- Zaufani nadawcy (`/trusted-senders`): `avenmail.mail.read`, tylko własna lista.
 - Każda operacja na zapisanej skrzynce dodatkowo działa w transakcji `withUser` (RLS ogranicza odczyt wyłącznie do właściciela skrzynki w jego firmie). Gdy operacja na podłączonej skrzynce zwróci `MAIL_AUTH_FAILED`, pomocnik `withConnectedMailbox` zleca best-effort powiadomienie `avenmail.alerts` w Core.
 
 ## Katalog tras (`/api/v1`)
@@ -57,6 +59,23 @@ Trasy logowania BFF (poza `/api/v1`, bez koperty JSON): `GET /api/auth/sign-in`,
 | `POST /api/v1/accounts/test`   | `user`           | `avenmail.mailboxes.manage` | Sprawdza logowanie do IMAP i SMTP bez zapisywania danych w bazie.               |
 | `PATCH /api/v1/accounts/{id}`  | `user`           | `avenmail.mail.send`        | Zmienia nazwę nadawcy i podpis (HTML do 20 000 znaków). Pusty napis usuwa.      |
 | `DELETE /api/v1/accounts/{id}` | `user`           | `avenmail.mailboxes.manage` | Usuwa konfigurację skrzynki z AvenMail (u dostawcy poczty pozostaje bez zmian). |
+
+### Szablony, podpis firmowy i zaufani nadawcy
+
+| Metoda i ścieżka                      | Uwierzytelnienie | Uprawnienie                                         | Opis                                                                                           |
+| ------------------------------------- | ---------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `GET /api/v1/templates`               | `user`           | `avenmail.mail.send`                                | Osobiste szablony osoby i szablony firmowe.                                                    |
+| `POST /api/v1/templates`              | `user`           | `mail.send`, dla firmowego także `templates.manage` | Nowy szablon (`201`), najwyżej 100 osobistych na osobę i 100 firmowych na firmę (potem `409`). |
+| `PATCH /api/v1/templates/{id}`        | `user`           | jak wyżej                                           | Zmienia nazwę, temat albo treść. Rodzaju szablonu nie da się zmienić.                          |
+| `DELETE /api/v1/templates/{id}`       | `user`           | jak wyżej                                           | Usuwa szablon.                                                                                 |
+| `GET /api/v1/company-signature`       | `user`           | `avenmail.mail.send`                                | Wzór podpisu firmowego albo `null`.                                                            |
+| `PUT /api/v1/company-signature`       | `user`           | `avenmail.templates.manage`                         | Zapisuje wzór podpisu. Pusta treść go usuwa.                                                   |
+| `GET /api/v1/trusted-senders`         | `user`           | `avenmail.mail.read`                                | Adresy, od których osoba zawsze pokazuje obrazy.                                               |
+| `POST /api/v1/trusted-senders`        | `user`           | `avenmail.mail.read`                                | Dodaje adres, najwyżej 500 na osobę. Drugi raz ten sam adres niczego nie zmienia.              |
+| `DELETE /api/v1/trusted-senders/{id}` | `user`           | `avenmail.mail.read`                                | Usuwa jeden adres.                                                                             |
+| `DELETE /api/v1/trusted-senders`      | `user`           | `avenmail.mail.read`                                | Czyści całą listę.                                                                             |
+
+Wszystkie są zamknięte w trybie wsparcia. Zasady pól i obrazów opisuje [`message-content.md`](message-content.md).
 
 ### Foldery, wiadomości i wysyłka
 
@@ -143,7 +162,7 @@ Przykład: Ewa z biura rachunkowego przysyła Annie fakturę w PDF, Anna ją otw
 ## Kontrakty i klient
 
 - `packages/contracts`: wspólne schematy Zod, `ERROR_CODES`, `ApiErrorResponse`, `apiSuccessSchema`, `apiErrorSchema`, `Health`, `Capabilities`, `Me`, schematy skrzynek i wiadomości, dostawcy poczty (`MAIL_PROVIDERS`) oraz `permissions.ts` (`AVENMAIL_PERMISSIONS`, `AVENMAIL_PERMISSION_MANIFEST`, `AVENMAIL_ROLE_TEMPLATES`).
-- `packages/client`: `createClient({ baseUrl, getToken, mobileVersion, fetch })` z `health()` i modułami `session`, `support`, `accounts` i `mail`, `profileFromCore` (profil z odpowiedzi Core, wspólny dla serwera i aplikacji na komputer), `ApiError` oraz `@aven/client/display` (teksty, daty, szkice odpowiedzi i strona wiadomości wspólne dla przeglądarki, komputera i telefonu).
+- `packages/client`: `createClient({ baseUrl, getToken, mobileVersion, fetch })` z `health()` i modułami `session`, `support`, `accounts`, `mail`, `templates`, `companySignature` i `trustedSenders`, `profileFromCore` (profil z odpowiedzi Core, wspólny dla serwera i aplikacji na komputer), `ApiError` oraz `@aven/client/display` (teksty, daty, szkice odpowiedzi i strona wiadomości wspólne dla przeglądarki, komputera i telefonu).
 
 ## Zestawy testów
 

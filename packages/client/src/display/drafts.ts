@@ -10,9 +10,11 @@ import {
   type Message,
   type MessageRef,
   type SendRequest,
+  type TemplateField,
 } from "@aven/contracts";
 import { forwardHeader, formatAddresses, formatSize, parseAddresses, prefixSubject, quoteForReply } from "./format.js";
 import { editorText, htmlToText } from "./rich.js";
+import { missingFields, missingFieldsProblem } from "./templates.js";
 
 /** Plik przy pisanej wiadomości: nowy z urządzenia (`file`) albo z innej wiadomości w skrzynce (`ref`). */
 export type DraftAttachment = {
@@ -249,14 +251,22 @@ export function afterSave(current: Draft, savedSnapshot: Draft, result: DraftRes
   };
 }
 
+/** Powód, dla którego nie można wysłać wiadomości; `missing` to puste pola z szablonu, o które aplikacja zapyta. */
+export interface SendProblem {
+  problem: string;
+  missing?: TemplateField[];
+}
+
 /** Wiadomość gotowa do wysłania albo powód, dla którego nie można jej wysłać. */
-export function draftToSend(draft: Draft): { input: SendRequest; files: Blob[] } | { problem: string } {
+export function draftToSend(draft: Draft): { input: SendRequest; files: Blob[] } | SendProblem {
   const to = parseAddresses(draft.to);
   const cc = parseAddresses(draft.cc);
   const bcc = parseAddresses(draft.bcc);
   const invalid = [...to.invalid, ...cc.invalid, ...bcc.invalid];
   if (invalid.length) return { problem: `Niepoprawny adres: ${invalid.join(", ")}` };
   if (!to.addresses.length) return { problem: "Podaj co najmniej jednego odbiorcę" };
+  const missing = missingFields(draft);
+  if (missing.length) return { problem: missingFieldsProblem(missing), missing };
   const tooLarge = sizeProblem(draft);
   if (tooLarge) return { problem: tooLarge };
   return {

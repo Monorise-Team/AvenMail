@@ -16,6 +16,7 @@ describe("stan dostępu do AvenMail", () => {
         readMail: false,
         sendMail: false,
         manageMailboxes: false,
+        manageTemplates: false,
       }),
     ).toBe(DEFAULT_NO_ACCESS_MESSAGE);
   });
@@ -27,6 +28,7 @@ describe("stan dostępu do AvenMail", () => {
         readMail: false,
         sendMail: false,
         manageMailboxes: false,
+        manageTemplates: false,
       }),
     ).toBe(DEFAULT_NO_ROLE_MESSAGE);
   });
@@ -37,6 +39,7 @@ describe("stan dostępu do AvenMail", () => {
       readMail: true,
       sendMail: true,
       manageMailboxes: false,
+      manageTemplates: false,
     };
     expect(resolveAccessDenialMessage(userCaps)).toBeNull();
     expect(canReadMail(userCaps)).toBe(true);

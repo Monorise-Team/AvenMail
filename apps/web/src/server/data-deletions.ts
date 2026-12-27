@@ -15,6 +15,9 @@ import { getDb } from "./db";
 const DELETE_BY_MODEL = {
   Session: (tx, where) => tx.session.deleteMany({ where }),
   MailAccount: (tx, where) => tx.mailAccount.deleteMany({ where }),
+  MailTemplate: (tx, where) => tx.mailTemplate.deleteMany({ where }),
+  CompanySignature: (tx, where) => tx.companySignature.deleteMany({ where }),
+  TrustedSender: (tx, where) => tx.trustedSender.deleteMany({ where }),
   PersonRemoval: (tx, where) => tx.personRemoval.deleteMany({ where }),
 } satisfies Record<string, (tx: Tx, where: { organizationId: string }) => Promise<unknown>>;
 

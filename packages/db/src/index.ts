@@ -39,6 +39,17 @@ export async function withUser<T>(db: PrismaClient, actor: Actor, fn: (tx: Tx) =
   });
 }
 
+/**
+ * Zmiana wspólnych rzeczy firmy (szablony firmowe i podpis firmowy) w imieniu osoby. Uprawnienie
+ * `avenmail.templates.manage` serwer sprawdza wcześniej; bez tej transakcji baza odrzuci zapis (ADR-0129).
+ */
+export async function withCompanyWrite<T>(db: PrismaClient, actor: Actor, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  return withUser(db, actor, async (tx) => {
+    await tx.$executeRaw`SELECT set_config('app.company_write', 'on', true)`;
+    return fn(tx);
+  });
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function assertUuid(value: string, label: string): string {
@@ -47,8 +58,8 @@ function assertUuid(value: string, label: string): string {
 }
 
 /**
- * Odczyt skrzynek wszystkich osób z jednej firmy: do eksportu danych (ADR-0120, firmę wskazuje Core w zleceniu) i dla
- * operatora w trybie wsparcia (ADR-0119, firma z jego sesji). Transakcja jest tylko do odczytu.
+ * Odczyt danych wszystkich osób z jednej firmy: do eksportu danych (ADR-0120, firmę wskazuje Core w zleceniu) i dla
+ * operatora w trybie wsparcia (ADR-0119, firma z jego sesji, tylko skrzynki). Transakcja jest tylko do odczytu.
  */
 export async function withCompanyRead<T>(
   db: PrismaClient,

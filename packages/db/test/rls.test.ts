@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
-import { createDb, uuidv7, withUser, type Actor } from "../src/index.js";
+import { createDb, uuidv7, withCompanyWrite, withUser, type Actor } from "../src/index.js";
 
 // Rola aplikacji (aven_mail_app): RLS obowiązuje ją zawsze. Lokalnie: pnpm db:up && pnpm db:migrate.
 const url =
@@ -28,7 +28,12 @@ const mailbox = (actor: Actor, email: string) => ({
 
 afterAll(async () => {
   for (const actor of [anna, bartek, celina]) {
-    await withUser(db, actor, (tx) => tx.mailAccount.deleteMany({}));
+    await withCompanyWrite(db, actor, async (tx) => {
+      await tx.mailAccount.deleteMany();
+      await tx.mailTemplate.deleteMany();
+      await tx.companySignature.deleteMany();
+      await tx.trustedSender.deleteMany();
+    });
   }
   await db.session.deleteMany({ where: { organizationId: { in: [acme, globex] } } });
   await db.$executeRaw`DELETE FROM "public"."processed_events" WHERE "consumer" = 'avenmail-rls-test'`;
@@ -44,14 +49,22 @@ describe("RLS: skrzynki widzi tylko ich właściciel w swojej firmie", () => {
     expect(rows).toEqual([{ rolsuper: false, rolbypassrls: false }]);
   });
 
-  it("tabela mail_accounts ma włączone i wymuszone RLS (ENABLE + FORCE ROW LEVEL SECURITY)", async () => {
+  it("tabele z danymi osób i firm mają włączone i wymuszone RLS (ENABLE + FORCE ROW LEVEL SECURITY)", async () => {
     const rows = await db.$queryRaw<{ relname: string; relrowsecurity: boolean; relforcerowsecurity: boolean }[]>`
       SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
       FROM pg_class c
       JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = 'public' AND c.relname = 'mail_accounts'
+      WHERE n.nspname = 'public'
+        AND c.relname IN ('mail_accounts', 'mail_templates', 'company_signatures', 'trusted_senders')
+      ORDER BY c.relname
     `;
-    expect(rows).toEqual([{ relname: "mail_accounts", relrowsecurity: true, relforcerowsecurity: true }]);
+    expect(rows).toEqual(
+      ["company_signatures", "mail_accounts", "mail_templates", "trusted_senders"].map((relname) => ({
+        relname,
+        relrowsecurity: true,
+        relforcerowsecurity: true,
+      })),
+    );
   });
 
   it("Anna widzi swoją skrzynkę, Bartek z tej samej firmy i Celina z innej nie", async () => {
@@ -115,5 +128,83 @@ describe("RLS: skrzynki widzi tylko ich właściciel w swojej firmie", () => {
 
   it("rola aplikacji nie widzi historii migracji", async () => {
     await expect(db.$queryRaw`SELECT count(*) FROM public._prisma_migrations`).rejects.toThrow(/permission denied/);
+  });
+});
+
+const template = (actor: Actor, name: string, userId: string | null = actor.userId) => ({
+  id: uuidv7(),
+  organizationId: actor.organizationId,
+  userId,
+  name,
+  subject: "",
+  contentHtml: "<p>Dzień dobry</p>",
+});
+const namesOf = async (actor: Actor) =>
+  (await withUser(db, actor, (tx) => tx.mailTemplate.findMany({ orderBy: { name: "asc" } }))).map(({ name }) => name);
+
+describe("RLS: szablony, podpis firmowy i zaufani nadawcy (ADR-0129)", () => {
+  it("osobisty szablon widzi tylko autor, a firmowy cała firma i nikt spoza niej", async () => {
+    await withUser(db, anna, (tx) => tx.mailTemplate.create({ data: template(anna, "Osobisty Anny") }));
+    await withCompanyWrite(db, anna, (tx) => tx.mailTemplate.create({ data: template(anna, "Firmowy", null) }));
+    await withUser(db, celina, (tx) => tx.mailTemplate.create({ data: template(celina, "Osobisty Celiny") }));
+    expect(await namesOf(anna)).toEqual(["Firmowy", "Osobisty Anny"]);
+    expect(await namesOf(bartek)).toEqual(["Firmowy"]);
+    expect(await namesOf(celina)).toEqual(["Osobisty Celiny"]);
+  });
+
+  it("zwykła transakcja osoby nie zapisze, nie zmieni i nie usunie niczego firmowego", async () => {
+    await withCompanyWrite(db, anna, (tx) =>
+      tx.companySignature.upsert({
+        where: { organizationId: acme },
+        create: { organizationId: acme, contentHtml: "<p>Acme</p>" },
+        update: { contentHtml: "<p>Acme</p>" },
+      }),
+    );
+    await expect(
+      withUser(db, bartek, (tx) => tx.mailTemplate.create({ data: template(bartek, "Podrzucony", null) })),
+    ).rejects.toThrow(/row-level security/);
+    await withUser(db, bartek, async (tx) => {
+      expect(await tx.companySignature.findMany({ select: { contentHtml: true } })).toEqual([
+        { contentHtml: "<p>Acme</p>" },
+      ]);
+      const firmowe = { where: { userId: null } };
+      expect(await tx.mailTemplate.updateMany({ ...firmowe, data: { name: "Zmieniony" } })).toEqual({ count: 0 });
+      expect(await tx.mailTemplate.deleteMany(firmowe)).toEqual({ count: 0 });
+      expect(await tx.companySignature.updateMany({ data: { contentHtml: "x" } })).toEqual({ count: 0 });
+      expect(await tx.companySignature.deleteMany()).toEqual({ count: 0 });
+    });
+    // Osobistego szablonu nie da się też zamienić w firmowy
+    await expect(
+      withUser(db, anna, (tx) =>
+        tx.mailTemplate.updateMany({ where: { userId: anna.userId }, data: { userId: null } }),
+      ),
+    ).rejects.toThrow(/row-level security/);
+    expect(await namesOf(bartek)).toEqual(["Firmowy"]);
+  });
+
+  it("zapis firmowy nie sięga osobistych szablonów innych osób ani innej firmy", async () => {
+    await withCompanyWrite(db, bartek, async (tx) => {
+      expect(await tx.mailTemplate.updateMany({ data: { subject: "Oferta" } })).toEqual({ count: 1 });
+    });
+    await expect(
+      withCompanyWrite(db, celina, (tx) => tx.mailTemplate.create({ data: template(anna, "Obcy", null) })),
+    ).rejects.toThrow(/row-level security/);
+    await withCompanyWrite(db, celina, async (tx) => {
+      expect(await tx.companySignature.count()).toBe(0);
+      expect(await tx.mailTemplate.count({ where: { userId: null } })).toBe(0);
+    });
+  });
+
+  it("zaufanych nadawców widzi tylko osoba, a adres jest zapisany małymi literami", async () => {
+    const sender = (address: string) => ({ id: uuidv7(), organizationId: acme, userId: anna.userId, address });
+    await withUser(db, anna, (tx) => tx.trustedSender.create({ data: sender("biuro@bilans.test") }));
+    expect(await withUser(db, anna, (tx) => tx.trustedSender.count())).toBe(1);
+    expect(await withCompanyWrite(db, bartek, (tx) => tx.trustedSender.count())).toBe(0);
+    await expect(
+      withUser(db, anna, (tx) => tx.trustedSender.create({ data: sender("Biuro@Bilans.test") })),
+    ).rejects.toThrow(/trusted_senders_address_lowercase/);
+    await expect(
+      withUser(db, bartek, (tx) => tx.trustedSender.create({ data: sender("inny@bilans.test") })),
+    ).rejects.toThrow(/row-level security/);
   });
 });

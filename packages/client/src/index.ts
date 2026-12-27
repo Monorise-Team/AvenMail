@@ -11,8 +11,11 @@ import {
   type BatchRequest,
   type BatchResult,
   type Capabilities,
+  type CompanySignature,
+  type CompanySignatureUpdate,
   type Contact,
   type CreateFolderRequest,
+  type CreateTemplateRequest,
   type DraftRequest,
   type DraftResult,
   type ErrorCode,
@@ -28,6 +31,7 @@ import {
   type MailAccount,
   type MailAccountInput,
   type MailAccountUpdate,
+  type MailTemplate,
   type Me,
   type Message,
   type MessageDetails,
@@ -38,7 +42,9 @@ import {
   type SendResult,
   type SupportMailbox,
   type ThreadMessage,
+  type TrustedSender,
   type UpdateFolderRequest,
+  type UpdateTemplateRequest,
 } from "@aven/contracts";
 
 export class ApiError extends Error {
@@ -109,6 +115,7 @@ export function createClient({ baseUrl = "", getToken, mobileVersion, fetch: fet
     unwrap<T>(await call(method, path, "application/json", body));
 
   const account = (id: string) => `/accounts/${encodeURIComponent(id)}`;
+  const template = (id: string) => `/templates/${encodeURIComponent(id)}`;
   const message = (id: string, folder: string, uid: number) =>
     `${account(id)}/messages/${uid}?folder=${encodeURIComponent(folder)}`;
   const composedBody = (input: SendRequest | DraftRequest, files: readonly Blob[]) => {
@@ -150,6 +157,25 @@ export function createClient({ baseUrl = "", getToken, mobileVersion, fetch: fet
       /** Nazwa nadawcy i podpis; hasło i serwery zostają. */
       update: (id: string, input: MailAccountUpdate) => request<MailAccount>("PATCH", account(id), input),
       remove: (id: string) => request<null>("DELETE", account(id)),
+    },
+    /** Szablony osobiste i firmowe (ADR-0129). */
+    templates: {
+      list: () => request<MailTemplate[]>("GET", "/templates"),
+      create: (input: CreateTemplateRequest) => request<MailTemplate>("POST", "/templates", input),
+      update: (id: string, input: UpdateTemplateRequest) => request<MailTemplate>("PATCH", template(id), input),
+      remove: (id: string) => request<null>("DELETE", template(id)),
+    },
+    /** Wzór podpisu całej firmy; pusty napis go usuwa. */
+    companySignature: {
+      get: () => request<CompanySignature>("GET", "/company-signature"),
+      set: (input: CompanySignatureUpdate) => request<CompanySignature>("PUT", "/company-signature", input),
+    },
+    /** Nadawcy, od których osoba zawsze chce widzieć obrazy z internetu. */
+    trustedSenders: {
+      list: () => request<TrustedSender[]>("GET", "/trusted-senders"),
+      add: (address: string) => request<TrustedSender>("POST", "/trusted-senders", { address }),
+      remove: (id: string) => request<null>("DELETE", `/trusted-senders/${encodeURIComponent(id)}`),
+      clear: () => request<null>("DELETE", "/trusted-senders"),
     },
     mail: {
       folders: (id: string) => request<Folder[]>("GET", `${account(id)}/folders`),
@@ -245,7 +271,9 @@ export type {
   AuthenticationCheck,
   AuthenticationStatus,
   Capabilities,
+  CompanySignature,
   Contact,
+  CreateTemplateRequest,
   DraftRequest,
   DraftResult,
   Folder,
@@ -257,6 +285,7 @@ export type {
   MailAccount,
   MailAccountInput,
   MailAccountUpdate,
+  MailTemplate,
   Me,
   Message,
   MessageAuthentication,
@@ -265,7 +294,11 @@ export type {
   MessageRef,
   MessageSummary,
   SupportMailbox,
+  TemplateField,
+  TemplateScope,
   ThreadMessage,
+  TrustedSender,
+  UpdateTemplateRequest,
 } from "@aven/contracts";
 
 export { profileFromCore, type CoreProfile } from "./profile.js";

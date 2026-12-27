@@ -13,7 +13,8 @@ export function resolveAccessDenialMessage(capabilities: Capabilities): string |
   if (!capabilities.hasProductAccess) {
     return DEFAULT_NO_ACCESS_MESSAGE;
   }
-  const hasAnyPermission = capabilities.readMail || capabilities.sendMail || capabilities.manageMailboxes;
+  const hasAnyPermission =
+    capabilities.readMail || capabilities.sendMail || capabilities.manageMailboxes || capabilities.manageTemplates;
   if (!hasAnyPermission) {
     return DEFAULT_NO_ROLE_MESSAGE;
   }
@@ -30,4 +31,9 @@ export function canSendMail(capabilities: Capabilities): boolean {
 
 export function canManageMailboxes(capabilities: Capabilities): boolean {
   return capabilities.hasProductAccess && capabilities.manageMailboxes;
+}
+
+/** Szablony firmowe i podpis firmowy (ADR-0129). */
+export function canManageTemplates(capabilities: Capabilities): boolean {
+  return capabilities.hasProductAccess && capabilities.manageTemplates;
 }

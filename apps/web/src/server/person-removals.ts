@@ -8,8 +8,9 @@ import { getDb } from "./db";
 
 /**
  * Usunięcie danych osoby (K-26, ADR-0120). Core zastępuje imię i nazwisko wpisem „Usunięta osoba #1”, a AvenMail usuwa
- * jej podłączone skrzynki razem z hasłami i jej sesje. Wiadomości leżą na serwerze poczty, więc nic się z nimi nie
- * dzieje. Niczego nie trzeba przechowywać z mocy prawa, więc całość dzieje się od razu.
+ * jej podłączone skrzynki razem z hasłami, osobiste szablony, zaufanych nadawców i sesje. Szablony firmowe zostają, bo
+ * nie mają autora. Wiadomości leżą na serwerze poczty, więc nic się z nimi nie dzieje. Niczego nie trzeba przechowywać
+ * z mocy prawa, więc całość dzieje się od razu.
  */
 
 export interface RemovedPerson {
@@ -37,6 +38,10 @@ export async function removePersonInTx(
   if (added === 0 || accountId === null) return;
 
   await tx.$executeRaw`DELETE FROM "public"."mail_accounts"
+    WHERE "organization_id" = ${organizationId}::uuid AND "user_id" = ${accountId}::uuid`;
+  await tx.$executeRaw`DELETE FROM "public"."mail_templates"
+    WHERE "organization_id" = ${organizationId}::uuid AND "user_id" = ${accountId}::uuid`;
+  await tx.$executeRaw`DELETE FROM "public"."trusted_senders"
     WHERE "organization_id" = ${organizationId}::uuid AND "user_id" = ${accountId}::uuid`;
   await tx.$executeRaw`DELETE FROM "auth"."sessions" WHERE "user_id" = ${accountId}::uuid`;
 }

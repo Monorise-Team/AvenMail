@@ -10,7 +10,13 @@ const anna: Me = {
   account: { id: "acc-1", email: "anna@acme.test" },
   employee: { id: "emp-1", firstName: "Anna", lastName: "Nowak", fullName: "Anna Nowak", jobTitle: null },
   organization: { id: "org-1", name: "Acme" },
-  capabilities: { hasProductAccess: false, readMail: false, sendMail: false, manageMailboxes: false },
+  capabilities: {
+    hasProductAccess: false,
+    readMail: false,
+    sendMail: false,
+    manageMailboxes: false,
+    manageTemplates: false,
+  },
   apps: { products: [], portal: false },
   support: null,
 };

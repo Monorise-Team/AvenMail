@@ -93,6 +93,8 @@ export const Capabilities = z.object({
   readMail: z.boolean(),
   sendMail: z.boolean(),
   manageMailboxes: z.boolean(),
+  /** Szablony firmowe i podpis firmowy; tylko z uprawnieniem w zakresie całej firmy (ADR-0129). */
+  manageTemplates: z.boolean(),
 });
 export type Capabilities = z.infer<typeof Capabilities>;
 
@@ -198,6 +200,89 @@ export const TestAccountResult = z.object({
   ok: z.literal(true),
 });
 export type TestAccountResult = z.infer<typeof TestAccountResult>;
+
+// ── Szablony, podpis firmowy i zaufani nadawcy (ADR-0129) ───────────────────
+
+/**
+ * Pola, które AvenMail wypełnia sam. W treści (HTML) pole to `<span data-field="recipient">[imię i nazwisko odbiorcy]</span>`;
+ * nazwy i wypełnianie są w `@aven/client/display`.
+ */
+export const TEMPLATE_FIELDS = ["recipient", "sender", "position", "company"] as const;
+export type TemplateField = (typeof TEMPLATE_FIELDS)[number];
+
+/** Najwyżej tyle szablonów ma jedna osoba i tyle samo firmowych ma firma. */
+export const MAX_TEMPLATES = 100;
+export const MAX_TEMPLATE_NAME = 100;
+export const MAX_TEMPLATE_LENGTH = 20_000;
+
+/** `personal` widzi tylko autor, a `company` każda osoba w firmie, która może wysyłać wiadomości. */
+export const TemplateScope = z.enum(["personal", "company"]);
+export type TemplateScope = z.infer<typeof TemplateScope>;
+
+export const MailTemplate = z.object({
+  id: z.string(),
+  scope: TemplateScope,
+  name: z.string(),
+  subject: z.string(),
+  /** Treść z formatowaniem (HTML). Wpisała ją inna osoba, więc aplikacja czyści ją przed pokazaniem. */
+  content: z.string(),
+  updatedAt: z.string(),
+});
+export type MailTemplate = z.infer<typeof MailTemplate>;
+
+export const MailTemplatesList = z.array(MailTemplate);
+export type MailTemplatesList = z.infer<typeof MailTemplatesList>;
+
+const templateFields = {
+  name: z
+    .string()
+    .trim()
+    .min(1, "Wpisz nazwę szablonu")
+    .max(MAX_TEMPLATE_NAME, `Nazwa może mieć najwyżej ${MAX_TEMPLATE_NAME} znaków`),
+  subject: z.string().trim().max(998),
+  content: z.string().trim().min(1, "Wpisz treść szablonu").max(MAX_TEMPLATE_LENGTH, "Treść szablonu jest za długa"),
+};
+
+export const CreateTemplateRequest = z.object({
+  scope: TemplateScope,
+  ...templateFields,
+  subject: templateFields.subject.default(""),
+});
+export type CreateTemplateRequest = z.input<typeof CreateTemplateRequest>;
+
+/** Pominięte pole zostaje bez zmian. Osobisty szablon nie zmienia się w firmowy ani odwrotnie. */
+export const UpdateTemplateRequest = z.object(templateFields).partial();
+export type UpdateTemplateRequest = z.infer<typeof UpdateTemplateRequest>;
+
+/** Wzór podpisu całej firmy z tymi samymi polami co szablon; `null`, gdy firma go nie ma. */
+export const CompanySignature = z.object({
+  content: z.string().nullable(),
+});
+export type CompanySignature = z.infer<typeof CompanySignature>;
+
+/** Pusty napis usuwa podpis firmowy; podpisy już zapisane w skrzynkach zostają. */
+export const CompanySignatureUpdate = z.object({
+  content: z.string().trim().max(MAX_SIGNATURE_LENGTH, "Podpis jest za długi"),
+});
+export type CompanySignatureUpdate = z.infer<typeof CompanySignatureUpdate>;
+
+/** Najwyżej tylu zaufanych nadawców ma jedna osoba. */
+export const MAX_TRUSTED_SENDERS = 500;
+
+/** Nadawca, od którego osoba zawsze chce widzieć obrazy z internetu. */
+export const TrustedSender = z.object({
+  id: z.string(),
+  /** Zawsze małymi literami. */
+  address: z.string(),
+  createdAt: z.string(),
+});
+export type TrustedSender = z.infer<typeof TrustedSender>;
+
+export const TrustedSendersList = z.array(TrustedSender).max(MAX_TRUSTED_SENDERS);
+export type TrustedSendersList = z.infer<typeof TrustedSendersList>;
+
+export const TrustedSenderRequest = z.object({ address: EmailAddress });
+export type TrustedSenderRequest = z.infer<typeof TrustedSenderRequest>;
 
 // ── Foldery i wiadomości ────────────────────────────────────────────────────
 
@@ -417,23 +502,6 @@ export const InvitationAnswerResult = z.object({
 });
 export type InvitationAnswerResult = z.infer<typeof InvitationAnswerResult>;
 
-export const Message = MessageSummary.extend({
-  cc: z.array(Address),
-  bcc: z.array(Address),
-  replyTo: z.array(Address),
-  // Pełna wiadomość zachowuje całą listę identyfikatorów, bo odpowiedź wymaga wszystkich
-  references: z.array(z.string()),
-  /** HTML do wyświetlenia w ramce bez skryptów; obrazy z załączników są już wstawione. */
-  html: z.string().nullable(),
-  text: z.string().nullable(),
-  attachments: z.array(Attachment),
-  /** Sposoby wypisania się, od najwygodniejszego; brak, gdy to nie lista mailingowa albo wiadomość jest w spamie. */
-  unsubscribe: z.array(UnsubscribeOption).min(1).optional(),
-  /** Zaproszenie na spotkanie albo jego aktualizacja, odwołanie czy odpowiedź z pliku kalendarza. */
-  invitation: Invitation.optional(),
-});
-export type Message = z.infer<typeof Message>;
-
 export const AUTHENTICATION_STATUSES = [
   "pass",
   "fail",
@@ -462,6 +530,25 @@ export const MessageAuthentication = z.object({
   trusted: z.boolean(),
 });
 export type MessageAuthentication = z.infer<typeof MessageAuthentication>;
+
+export const Message = MessageSummary.extend({
+  cc: z.array(Address),
+  bcc: z.array(Address),
+  replyTo: z.array(Address),
+  // Pełna wiadomość zachowuje całą listę identyfikatorów, bo odpowiedź wymaga wszystkich
+  references: z.array(z.string()),
+  /** HTML do wyświetlenia w ramce bez skryptów; obrazy z załączników są już wstawione. */
+  html: z.string().nullable(),
+  text: z.string().nullable(),
+  attachments: z.array(Attachment),
+  /** Sposoby wypisania się, od najwygodniejszego; brak, gdy to nie lista mailingowa albo wiadomość jest w spamie. */
+  unsubscribe: z.array(UnsubscribeOption).min(1).optional(),
+  /** Zaproszenie na spotkanie albo jego aktualizacja, odwołanie czy odpowiedź z pliku kalendarza. */
+  invitation: Invitation.optional(),
+  /** Wynik sprawdzenia nadawcy; brak, gdy serwer poczty go nie podał. */
+  authentication: MessageAuthentication.optional(),
+});
+export type Message = z.infer<typeof Message>;
 
 /** Nagłówki i wynik sprawdzenia nadawcy wiadomości (bez treści i bez zapisu w bazie). */
 export const MessageDetails = z.object({

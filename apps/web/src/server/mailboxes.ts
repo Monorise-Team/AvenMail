@@ -1,13 +1,13 @@
 import "server-only";
 import type { MailAccount, MailAccountInput, MailAccountUpdate } from "@aven/contracts";
-import { isActorRemoved, uuidv7, withUser, type Actor, type MailAccountModel as MailAccountRow } from "@aven/db";
+import { uuidv7, withUser, type Actor, type MailAccountModel as MailAccountRow } from "@aven/db";
 import { MailError, verifyMailbox, type HostPolicy, type MailboxConfig } from "@aven/mail-engine";
-import { ApiFailure } from "./api";
+import { ApiFailure, assertId } from "./api";
 import { config } from "./config";
 import { decryptSecret, encryptSecret } from "./crypto";
 import { getDb } from "./db";
 import { notifyMailboxAlert, type NotifyMailboxAlertOptions } from "./notifications";
-import { PRODUCT_ACCESS_REQUIRED_MESSAGE } from "./permissions";
+import { assertActorActive } from "./permissions";
 
 /** Polityka połączeń: na produkcji tylko publiczne serwery i szyfrowanie; lokalnie także GreenMail. */
 export const policy = (): HostPolicy => ({
@@ -18,12 +18,7 @@ export const policy = (): HostPolicy => ({
 /** Hasło jest związane ze skrzynką i jej właścicielem (konto Monorise), więc nie da się go przenieść. */
 const passwordContext = (userId: string, mailboxId: string) => `mail_accounts:${mailboxId}:${userId}`;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** Identyfikator z adresu: inny niż UUID to po prostu brak skrzynki, a nie błąd bazy. */
-function assertMailboxId(mailboxId: string): void {
-  if (!UUID.test(mailboxId)) throw new ApiFailure(404, "NOT_FOUND", "Nie ma takiej skrzynki");
-}
+const assertMailboxId = (mailboxId: string): void => assertId(mailboxId, "Nie ma takiej skrzynki");
 
 type Row = Omit<MailAccountRow, "passwordCiphertext">;
 
@@ -69,9 +64,7 @@ export async function createAccount(actor: Actor, input: MailAccountInput): Prom
   const email = input.email.toLowerCase();
   const row = await withUser(getDb(), actor, async (tx) => {
     // Dane osoby albo firmy mogły zniknąć, gdy czekaliśmy na serwer poczty (K-26)
-    if (await isActorRemoved(tx, actor)) {
-      throw new ApiFailure(403, "PRODUCT_ACCESS_REQUIRED", PRODUCT_ACCESS_REQUIRED_MESSAGE);
-    }
+    await assertActorActive(tx, actor);
     const existing = await tx.mailAccount.findFirst({ where: { email }, select: { id: true } });
     const id = existing?.id ?? uuidv7();
     const values = {
