@@ -30,6 +30,7 @@ const account: MailAccount = {
 const folders: Folder[] = [
   { path: "INBOX", name: "INBOX", role: "inbox", unread: 2, total: 4, delimiter: "/" },
   { path: "Sent", name: "Sent", role: "sent", unread: 0, total: 1, delimiter: "/" },
+  { path: "Junk", name: "Junk", role: "junk", unread: 0, total: 0, delimiter: "/" },
 ];
 
 const summary = (uid: number, subject: string, overrides: Partial<MessageSummary> = {}): MessageSummary => ({
@@ -84,21 +85,23 @@ const page = (folder: string, messages: MessageSummary[]): MessagePage => ({
 });
 
 const search = vi.fn<AvenClient["mail"]["search"]>();
+const change = vi.fn<AvenClient["mail"]["change"]>();
 
-function renderApp() {
+function renderApp(extraMessages: readonly MessageSummary[] = []) {
+  const allMessages = [...inboxMessages, ...extraMessages];
   const client = {
     session: { me: () => Promise.resolve(anna) },
     accounts: { list: () => Promise.resolve([account]) },
     mail: {
       folders: () => Promise.resolve(folders),
       messages: (_: string, path: string) =>
-        Promise.resolve(page(path, path === "Sent" ? sentMessages : inboxMessages)),
+        Promise.resolve(page(path, path === "Sent" ? sentMessages : path === "Junk" ? [] : inboxMessages)),
       message: (_: string, path: string, uid: number) => {
-        const list = path === "Sent" ? sentMessages : inboxMessages;
+        const list = path === "Sent" ? sentMessages : allMessages;
         return Promise.resolve(full(list.find((item) => item.uid === uid) ?? inboxMessages[0]!));
       },
       search,
-      change: vi.fn().mockResolvedValue({ moved: null, permanently: false }),
+      change,
       contacts: () => Promise.resolve([]),
     },
   } as unknown as AvenClient;
@@ -123,6 +126,7 @@ beforeEach(() => {
   changePreferences(DEFAULT_PREFERENCES);
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   search.mockReset().mockResolvedValue(page("INBOX", []));
+  change.mockReset().mockResolvedValue({ moved: null, permanently: false });
 });
 
 afterEach(() => {
@@ -236,5 +240,63 @@ describe("widok listy w mail-ui", () => {
     fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "Bez grup" }));
     expect(readPreferences().listGrouping).toBe("none");
     expect(screen.queryByRole("group")).toBeNull();
+  });
+
+  it("włącza „Z gwiazdką na górze”, pokazuje starą wiadomość, prowadzi J/K po ekranie i trzyma otwartą wiadomość po zdjęciu gwiazdki", async () => {
+    const oldStarred = summary(99, "Stara ważna sprawa", {
+      date: "2025-05-01T10:00:00.000Z",
+      flagged: true,
+      from: { name: "Marek Kłos", address: "marek@acme.test" },
+    });
+    search.mockResolvedValue(page("INBOX", [oldStarred]));
+    renderApp([oldStarred]);
+    expect(await screen.findByText("Pierwsza od Jana")).toBeInTheDocument();
+    expect(search).not.toHaveBeenCalled();
+
+    const menu = await openViewMenu();
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "Z gwiazdką na górze" }));
+    expect(readPreferences().starredFirst).toBe(true);
+    await waitFor(() => expect(search).toHaveBeenCalledWith("box-1", "INBOX", "jest:gwiazdka", 1, 50));
+
+    const starredGroup = await screen.findByRole("group", { name: "Z gwiazdką" });
+    expect(within(starredGroup).getByText("Stara ważna sprawa")).toBeInTheDocument();
+
+    // Skrót J zaczyna od grupy „Z gwiazdką”, a kolejny przechodzi do następnego wiersza na ekranie
+    fireEvent.keyDown(window, { key: "j" });
+    expect(await screen.findByText("Treść: Stara ważna sprawa")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "j" });
+    expect(await screen.findByText("Treść: Pierwsza od Jana")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "k" });
+    expect(await screen.findByText("Treść: Stara ważna sprawa")).toBeInTheDocument();
+
+    // Usunięcie gwiazdki na otwartej wiadomości zabiera ją z grupy „Z gwiazdką”, ale zostawia wiadomość otwartą
+    fireEvent.keyDown(window, { key: "s" });
+    await waitFor(() =>
+      expect(change).toHaveBeenCalledWith("box-1", {
+        folder: "INBOX",
+        uids: [99],
+        action: { type: "flags", flagged: false },
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Z gwiazdką" })).toBeNull());
+    expect(screen.getByText("Treść: Stara ważna sprawa")).toBeInTheDocument();
+  });
+
+  it("nie pyta o gwiazdki w Spamie i chowa tam opcję, a przy błędzie wyszukiwania pokazuje zwykłą listę", async () => {
+    changePreferences({ starredFirst: true });
+    search.mockRejectedValue(new Error("boom"));
+    renderApp();
+
+    expect(await screen.findByText("Pierwsza od Jana")).toBeInTheDocument();
+    expect(screen.queryByText("Nie udało się pobrać wiadomości")).toBeNull();
+    expect(search).toHaveBeenCalledWith("box-1", "INBOX", "jest:gwiazdka", 1, 50);
+
+    search.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Spam" }));
+    expect(await screen.findByText("Pusto")).toBeInTheDocument();
+    expect(search).not.toHaveBeenCalled();
+
+    const menu = await openViewMenu();
+    expect(within(menu).queryByRole("menuitemcheckbox", { name: "Z gwiazdką na górze" })).toBeNull();
   });
 });

@@ -27,6 +27,7 @@ describe("ustawienia poczty na telefonie", () => {
     expect(parsePreferences('{"groupThreads":"yes"}')).toEqual(DEFAULT_PREFERENCES);
     expect(parsePreferences('{"undoSeconds":7}')).toEqual(DEFAULT_PREFERENCES);
     expect(parsePreferences('{"listGrouping":"subject"}')).toEqual(DEFAULT_PREFERENCES);
+    expect(parsePreferences('{"starredFirst":"yes"}')).toEqual(DEFAULT_PREFERENCES);
     expect(parsePreferences('{"allMailboxes":"yes"}')).toEqual(DEFAULT_PREFERENCES);
     expect(parsePreferences('{"filesLayout":"cards"}')).toEqual(DEFAULT_PREFERENCES);
     expect(parsePreferences("{}")).toEqual(DEFAULT_PREFERENCES);
@@ -37,6 +38,7 @@ describe("ustawienia poczty na telefonie", () => {
     expect(parsePreferences('{"undoSeconds":0}')).toEqual({ ...DEFAULT_PREFERENCES, undoSeconds: 0 });
     expect(parsePreferences('{"listGrouping":"sender"}')).toEqual({ ...DEFAULT_PREFERENCES, listGrouping: "sender" });
     expect(parsePreferences('{"listGrouping":"none"}')).toEqual({ ...DEFAULT_PREFERENCES, listGrouping: "none" });
+    expect(parsePreferences('{"starredFirst":true}')).toEqual({ ...DEFAULT_PREFERENCES, starredFirst: true });
     expect(parsePreferences('{"allMailboxes":true}')).toEqual({ ...DEFAULT_PREFERENCES, allMailboxes: true });
     expect(parsePreferences('{"filesLayout":"list"}')).toEqual({ ...DEFAULT_PREFERENCES, filesLayout: "list" });
     expect(parsePreferences('{"filesLayout":"grid"}')).toEqual({ ...DEFAULT_PREFERENCES, filesLayout: "grid" });
@@ -44,6 +46,7 @@ describe("ustawienia poczty na telefonie", () => {
       groupThreads: false,
       undoSeconds: 10,
       listGrouping: "date",
+      starredFirst: false,
       allMailboxes: false,
       filesLayout: "grid",
     });
@@ -58,16 +61,18 @@ describe("ustawienia poczty na telefonie", () => {
       groupThreads: false,
       undoSeconds: 30,
       listGrouping: "sender",
+      starredFirst: true,
       allMailboxes: true,
       filesLayout: "list",
     });
     expect(storage.data.get("test.prefs")).toBe(
-      '{"groupThreads":false,"undoSeconds":30,"listGrouping":"sender","allMailboxes":true,"filesLayout":"list"}',
+      '{"groupThreads":false,"undoSeconds":30,"listGrouping":"sender","starredFirst":true,"allMailboxes":true,"filesLayout":"list"}',
     );
     expect(store.read()).toEqual({
       groupThreads: false,
       undoSeconds: 30,
       listGrouping: "sender",
+      starredFirst: true,
       allMailboxes: true,
       filesLayout: "list",
     });

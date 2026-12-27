@@ -16,6 +16,8 @@ export interface MailPreferences {
   /** Ile sekund wiadomość czeka po „Wyślij” na „Cofnij”; 0 wysyła od razu. */
   readonly undoSeconds: UndoSeconds;
   readonly listGrouping: ListGrouping;
+  /** Wyświetla rozmowy z gwiazdką w pierwszej grupie listy wiadomości. */
+  readonly starredFirst: boolean;
   /** Ostatnio wybrana lista to „Wszystkie skrzynki”, więc od niej zaczyna się następnym razem. */
   readonly allMailboxes: boolean;
   /** Układ widoku „Załączniki”: kafelki z miniaturami albo lista. */
@@ -26,6 +28,7 @@ export const DEFAULT_PREFERENCES: MailPreferences = {
   groupThreads: true,
   undoSeconds: DEFAULT_UNDO_SECONDS,
   listGrouping: DEFAULT_LIST_GROUPING,
+  starredFirst: false,
   allMailboxes: false,
   filesLayout: DEFAULT_FILES_LAYOUT,
 };
@@ -51,6 +54,7 @@ export function parsePreferences(raw: string | null | undefined): MailPreference
       groupThreads: typeof stored.groupThreads === "boolean" ? stored.groupThreads : DEFAULT_PREFERENCES.groupThreads,
       undoSeconds: UNDO_SECONDS.find((value) => value === stored.undoSeconds) ?? DEFAULT_PREFERENCES.undoSeconds,
       listGrouping: LIST_GROUPINGS.find((value) => value === stored.listGrouping) ?? DEFAULT_PREFERENCES.listGrouping,
+      starredFirst: stored.starredFirst === true,
       allMailboxes: stored.allMailboxes === true,
       filesLayout: FILES_LAYOUTS.find((value) => value === stored.filesLayout) ?? DEFAULT_PREFERENCES.filesLayout,
     };
@@ -69,9 +73,12 @@ export function createPreferencesStore(key: string, storage: PreferencesStorage)
         return DEFAULT_PREFERENCES;
       }
     },
-    write({ groupThreads, undoSeconds, listGrouping, allMailboxes, filesLayout }) {
+    write({ groupThreads, undoSeconds, listGrouping, starredFirst, allMailboxes, filesLayout }) {
       try {
-        storage.setItem(key, JSON.stringify({ groupThreads, undoSeconds, listGrouping, allMailboxes, filesLayout }));
+        storage.setItem(
+          key,
+          JSON.stringify({ groupThreads, undoSeconds, listGrouping, starredFirst, allMailboxes, filesLayout }),
+        );
       } catch {
         // Zmiana działa do zamknięcia aplikacji, tylko się nie zapamięta
       }

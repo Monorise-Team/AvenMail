@@ -7,6 +7,7 @@ import {
   canManageMailboxes,
   canReadMail,
   canSendMail,
+  canShowStarredFirst,
   contactFromQuery,
   contactSearchFolder,
   DEFAULT_FILES_CHOICE,
@@ -31,8 +32,10 @@ import {
   rowNumber,
   rowSource,
   searchPlaceholder,
+  STARRED_SEARCH,
   threadInMailbox,
   visibleThreads,
+  withStarred,
   type Draft,
   type LibraryFile,
   type ListFilter,
@@ -57,6 +60,7 @@ import {
   type SequenceTracker,
 } from "@monorise-team/ui";
 import {
+  infiniteQueryOptions,
   QueryClient,
   QueryClientProvider,
   queryOptions,
@@ -121,6 +125,15 @@ import { SupportView } from "./SupportView.js";
 
 const PAGE_SIZE = 50;
 const MARK_READ_DELAY_MS = 2_000;
+
+/** Wspólna definicja wyszukiwania w jednej skrzynce, żeby „Z gwiazdką na górze” dzieliło pamięć z filtrem. */
+const searchQuery = (client: AvenClient, accountId: string | null, folder: string, query: string | null) =>
+  infiniteQueryOptions({
+    queryKey: ["messages", accountId, folder, "search", query] as const,
+    queryFn: ({ pageParam }) => client.mail.search(accountId!, folder, query!, pageParam, PAGE_SIZE),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
+  });
 
 /** Jak często AvenMail sprawdza, czy zgoda na dostęp serwisowy jeszcze trwa (ADR-0119). */
 const SUPPORT_CHECK_MS = 60_000;
@@ -343,6 +356,11 @@ function Mailbox({ me, busy, windowed, onSignOut }: MailboxProps) {
     : unreadInInbox(folders.data);
 
   const effectiveSearch = filteredSearch(filter, activeSearch);
+  const currentFolder = folders.data?.find((folder) => folder.path === selection.folder);
+  const folderRole = all ? "inbox" : currentFolder?.role;
+  const folderName = all ? ALL_MAILBOXES_LABEL : currentFolder ? folderLabel(currentFolder) : selection.folder;
+  const starredFirstActive =
+    !windowed && preferences.starredFirst && canShowStarredFirst(folderRole, filter, activeSearch);
 
   const messages = useInfiniteQuery({
     queryKey: ["messages", activeId, selection.folder],
@@ -352,21 +370,24 @@ function Mailbox({ me, busy, windowed, onSignOut }: MailboxProps) {
     enabled: Boolean(activeId && allowRead && !all && !effectiveSearch),
   });
   const search = useInfiniteQuery({
-    queryKey: ["messages", activeId, selection.folder, "search", effectiveSearch],
-    queryFn: ({ pageParam }) => client.mail.search(activeId!, selection.folder, effectiveSearch!, pageParam, PAGE_SIZE),
-    initialPageParam: 1,
-    getNextPageParam: (last) => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
+    ...searchQuery(client, activeId, selection.folder, effectiveSearch),
     enabled: Boolean(activeId && allowRead && !all && effectiveSearch),
   });
   const mailboxes = useInfiniteQuery({
     ...allMailboxesQuery(client, queryClient, mailboxIds, effectiveSearch),
     enabled: all,
   });
+  const starredOwn = useInfiniteQuery({
+    ...searchQuery(client, activeId, selection.folder, STARRED_SEARCH),
+    enabled: Boolean(activeId && allowRead && !all && starredFirstActive),
+  });
+  const starredAll = useInfiniteQuery({
+    ...allMailboxesQuery(client, queryClient, mailboxIds, STARRED_SEARCH),
+    enabled: all && starredFirstActive,
+  });
   const activeFeed = all ? mailboxes : effectiveSearch ? search : messages;
+  const starredFeed = all ? starredAll : starredOwn;
   const { refetch: refetchList } = activeFeed;
-  const currentFolder = folders.data?.find((folder) => folder.path === selection.folder);
-  const folderRole = all ? "inbox" : currentFolder?.role;
-  const folderName = all ? ALL_MAILBOXES_LABEL : currentFolder ? folderLabel(currentFolder) : selection.folder;
   const ownFeed = effectiveSearch ? search : messages;
   const list: MessageSummary[] = useMemo(
     () => ownFeed.data?.pages.flatMap((page) => page.messages) ?? [],
@@ -377,14 +398,27 @@ function Mailbox({ me, busy, windowed, onSignOut }: MailboxProps) {
     () => (all ? mergeMailboxes(mailboxes.data?.pages ?? [], mailboxIds, threading) : null),
     [all, mailboxes.data, mailboxIds, threading],
   );
-  const rows: readonly Thread[] = useMemo(
+  const baseRows: readonly Thread[] = useMemo(
     () =>
       merged?.threads ?? (threading ? groupThreads(list) : list.map((item) => ({ latest: item, messages: [item] }))),
     [list, merged, threading],
   );
+  const starredRows = useMemo((): readonly Thread[] | null => {
+    if (!starredFirstActive) return null;
+    if (all) {
+      return starredAll.data ? mergeMailboxes(starredAll.data.pages, mailboxIds, threading).threads : null;
+    }
+    return starredOwn.data
+      ? starredOwn.data.pages.flatMap((page) => page.messages.map((item) => ({ latest: item, messages: [item] })))
+      : null;
+  }, [all, mailboxIds, starredAll.data, starredFirstActive, starredOwn.data, threading]);
+  const rows: readonly Thread[] = useMemo(
+    () => (starredFirstActive ? withStarred(baseRows, starredRows, threading) : baseRows),
+    [baseRows, starredFirstActive, starredRows, threading],
+  );
   const groups = useMemo(
-    () => groupList(rows, preferences.listGrouping, folderRole),
-    [rows, preferences.listGrouping, folderRole],
+    () => groupList(rows, preferences.listGrouping, folderRole, { starredFirst: starredFirstActive }),
+    [rows, preferences.listGrouping, folderRole, starredFirstActive],
   );
   const names = useMemo(() => mailboxNames(accounts.data ?? NO_ACCOUNTS), [accounts.data]);
   /** Skrzynki, z których są wiersze listy, pliki i newslettery. */
@@ -458,7 +492,15 @@ function Mailbox({ me, busy, windowed, onSignOut }: MailboxProps) {
   }, [activeId, all, queryClient]);
 
   /** Lista, której dotyczy zaznaczenie i zwinięte grupy; zmiana widoku czyści oba stany. */
-  const listKey = JSON.stringify([all, mailboxIds, selection.folder, activeSearch, filter, preferences.listGrouping]);
+  const listKey = JSON.stringify([
+    all,
+    mailboxIds,
+    selection.folder,
+    activeSearch,
+    filter,
+    preferences.listGrouping,
+    preferences.starredFirst,
+  ]);
   const [checkedIn, setCheckedIn] = useState({
     listKey,
     mailboxIds,
@@ -1196,6 +1238,7 @@ function Mailbox({ me, busy, windowed, onSignOut }: MailboxProps) {
               readingPane={preferences.readingPane}
               filter={filter}
               grouping={preferences.listGrouping}
+              starredFirst={preferences.starredFirst}
               groups={groups}
               collapsed={collapsed}
               activeSearch={activeSearch}
@@ -1206,13 +1249,14 @@ function Mailbox({ me, busy, windowed, onSignOut }: MailboxProps) {
               checked={checked}
               threads={rows}
               total={merged ? merged.total : ownFeed.data?.pages[0]?.total}
-              isPending={activeFeed.isPending}
-              isFetching={activeFeed.isFetching}
+              isPending={activeFeed.isPending || (!activeFeed.error && starredFirstActive && starredFeed.isPending)}
+              isFetching={activeFeed.isFetching || (starredFirstActive && starredFeed.isFetching)}
               error={activeFeed.error}
               hasNextPage={activeFeed.hasNextPage}
               isFetchingNextPage={activeFeed.isFetchingNextPage}
               onFilterChange={setFilter}
               onGroupingChange={(listGrouping) => changePreferences({ listGrouping })}
+              onStarredFirstChange={(starredFirst) => changePreferences({ starredFirst })}
               onToggleGroup={toggleGroup}
               onSearchInputChange={setSearchInput}
               onSearchSubmit={submitSearch}

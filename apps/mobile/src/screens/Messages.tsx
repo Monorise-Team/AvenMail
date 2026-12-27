@@ -114,6 +114,7 @@ function FilteredMessageList({
       emptyIcon={FILTER_EMPTY_ICONS[filter]}
       emptyTitle={empty.title}
       emptyDescription={empty.description}
+      starredFirst={false}
       selection={selection}
     />
   );
@@ -148,6 +149,7 @@ function SharedMessageList({
       emptyIcon={filter === "all" ? InboxIcon : FILTER_EMPTY_ICONS[filter]}
       emptyTitle={empty ? empty.title : "Pusto"}
       emptyDescription={empty ? empty.description : "W Odebranych Twoich skrzynek nie ma wiadomości."}
+      starredFirst={filter === "all" ? undefined : false}
       selection={selection}
     />
   );
@@ -330,9 +332,11 @@ export function Messages({
         open={viewOpen}
         filter={filter}
         grouping={preferences.listGrouping}
+        starredFirst={preferences.starredFirst}
         role={all ? "inbox" : folder?.role}
         onFilterChange={onFilterChange}
         onGroupingChange={(listGrouping) => changePreferences({ listGrouping })}
+        onStarredFirstChange={(starredFirst) => changePreferences({ starredFirst })}
         onClose={() => setViewOpen(false)}
       />
     </>

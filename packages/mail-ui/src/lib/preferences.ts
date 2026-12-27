@@ -34,6 +34,8 @@ export interface Preferences {
   defaultReply: DefaultReply;
   groupThreads: boolean;
   listGrouping: ListGrouping;
+  /** Wyświetla rozmowy z gwiazdką w pierwszej grupie listy wiadomości. */
+  starredFirst: boolean;
   /** Ostatnio wybrana lista to „Wszystkie skrzynki”, więc od niej zaczyna się następnym razem. */
   allMailboxes: boolean;
   filesLayout: FilesLayout;
@@ -48,6 +50,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   defaultReply: "sender",
   groupThreads: true,
   listGrouping: DEFAULT_LIST_GROUPING,
+  starredFirst: false,
   allMailboxes: false,
   filesLayout: DEFAULT_FILES_LAYOUT,
 };
@@ -70,6 +73,7 @@ function parse(raw: string | null): Preferences {
       defaultReply: oneOf(DEFAULT_REPLIES, stored.defaultReply, DEFAULT_PREFERENCES.defaultReply),
       groupThreads: typeof stored.groupThreads === "boolean" ? stored.groupThreads : DEFAULT_PREFERENCES.groupThreads,
       listGrouping: oneOf(LIST_GROUPINGS, stored.listGrouping, DEFAULT_PREFERENCES.listGrouping),
+      starredFirst: stored.starredFirst === true,
       allMailboxes: stored.allMailboxes === true,
       filesLayout: oneOf(FILES_LAYOUTS, stored.filesLayout, DEFAULT_PREFERENCES.filesLayout),
     };

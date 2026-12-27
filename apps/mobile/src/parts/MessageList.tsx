@@ -1,5 +1,6 @@
 import type { Folder, MailAccount } from "@aven/client";
 import {
+  canShowStarredFirst,
   groupList,
   listDate,
   listPerson,
@@ -125,7 +126,7 @@ export interface MessageListProps {
   /** Skrzynki na liście, w kolejności użytej w numerach wierszy (`rowNumber`). */
   accountIds: readonly string[];
   folder: string;
-  threads: Thread[] | null;
+  threads: readonly Thread[] | null;
   /** Skrzynki do wyświetlenia nazwy przy temacie na wspólnej liście. */
   mailboxes?: readonly Pick<MailAccount, "id" | "email">[];
   /** Skrzynki, których wiadomości nie udało się pobrać na wspólnej liście. */
@@ -141,6 +142,7 @@ export interface MessageListProps {
   emptyDescription: string;
   header?: ReactElement;
   grouping?: ListGrouping;
+  starredFirst?: boolean;
   selection: ListSelection;
   keyboardShouldPersistTaps?: "always" | "never" | "handled";
 }
@@ -163,6 +165,7 @@ export function MessageList({
   emptyDescription,
   header,
   grouping,
+  starredFirst,
   selection,
   keyboardShouldPersistTaps,
 }: MessageListProps) {
@@ -178,12 +181,16 @@ export function MessageList({
     [mailboxes],
   );
   const activeGrouping = grouping ?? preferences.listGrouping;
+  const activeStarredFirst = (starredFirst ?? preferences.starredFirst) && canShowStarredFirst(role);
   const sections = useMemo<MessageSection[]>(
     () =>
       threads === null
         ? []
-        : groupList(threads, activeGrouping, role).map((group) => ({ ...group, data: [...group.threads] })),
-    [threads, activeGrouping, role],
+        : groupList(threads, activeGrouping, role, { starredFirst: activeStarredFirst }).map((group) => ({
+            ...group,
+            data: [...group.threads],
+          })),
+    [threads, activeGrouping, role, activeStarredFirst],
   );
 
   if (threads === null && !isError) return <ListSkeleton label="Wczytywanie wiadomości" />;
