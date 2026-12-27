@@ -5,15 +5,16 @@ import {
   isUnsubscribeRefused,
   UNSUBSCRIBED_MESSAGE,
   unsubscribeSteps,
-  type UnsubscribeStep,
+  type AutomaticStep,
 } from "@aven/client/display";
-import type { Message } from "@aven/contracts";
+import type { Message, MessageRef } from "@aven/contracts";
 import { Banner, Button, Dialog, useToast } from "@monorise-team/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useMailClient } from "../lib/context.js";
+import { performUnsubscribe } from "../lib/newsletters.js";
 
-/** Przycisk przy nadawcy listy mailingowej. Nic nie wychodzi do nadawcy, zanim osoba nie potwierdzi. */
+/** Przycisk przy nadawcy listy mailingowej. */
 export function Unsubscribe({
   accountId,
   folder,
@@ -25,26 +26,66 @@ export function Unsubscribe({
   message: Message;
   canSend: boolean;
 }) {
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  if (!unsubscribeSteps(message, canSend).length) return null;
+  return (
+    <>
+      <Button variant="outline" size="xs" onClick={() => setOpen(true)}>
+        Wypisz się
+      </Button>
+      <UnsubscribeDialog
+        accountId={accountId}
+        message={{ folder, uid: message.uid }}
+        options={message.unsubscribe}
+        canSend={canSend}
+        open={open}
+        onOpenChange={setOpen}
+        onDone={() =>
+          queryClient.setQueryData<Message>(
+            ["message", accountId, folder, message.uid],
+            (current) => current && { ...current, unsubscribe: undefined },
+          )
+        }
+      />
+    </>
+  );
+}
+
+/** Pytanie o wypisanie się z jednej listy. Nic nie wychodzi do nadawcy, zanim osoba nie potwierdzi. */
+export function UnsubscribeDialog({
+  name,
+  accountId,
+  message,
+  options,
+  canSend,
+  open,
+  onOpenChange,
+  onDone,
+}: {
+  /** Nazwa nadawcy, gdy okno otwiera się spoza jego wiadomości. */
+  name?: string;
+  accountId: string;
+  message: MessageRef;
+  options: Message["unsubscribe"];
+  canSend: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onDone: () => void;
+}) {
   const { client } = useMailClient();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
-  const steps = unsubscribeSteps(message, canSend);
+  const steps = unsubscribeSteps({ unsubscribe: options }, canSend);
   const step = steps[index];
 
   const run = useMutation({
-    mutationFn: async (chosen: Exclude<UnsubscribeStep, { type: "page" }>) => {
-      if (chosen.type === "request") await client.mail.unsubscribe(accountId, folder, message.uid);
-      else await client.mail.send(accountId, chosen.input);
-    },
+    mutationFn: (chosen: AutomaticStep) => performUnsubscribe(client, accountId, message, chosen),
     onSuccess: (_, chosen) => {
       toast({ tone: "success", title: "Wypisano z listy", description: UNSUBSCRIBED_MESSAGE });
-      setOpen(false);
-      queryClient.setQueryData<Message>(
-        ["message", accountId, folder, message.uid],
-        (current) => current && { ...current, unsubscribe: undefined },
-      );
+      onOpenChange(false);
+      onDone();
       // Wysłana wiadomość jest w „Wysłanych”
       if (chosen.type === "mail") void queryClient.invalidateQueries({ queryKey: ["messages", accountId] });
     },
@@ -53,42 +94,41 @@ export function Unsubscribe({
     },
   });
 
+  const change = (next: boolean) => {
+    // Wysłanej prośby nie da się cofnąć, a jej wynik musi być widać
+    if (run.isPending) return;
+    onOpenChange(next);
+    if (!next) run.reset();
+  };
+
   if (!step) return null;
   return (
-    <>
-      <Button variant="outline" size="xs" onClick={() => setOpen(true)}>
-        Wypisz się
-      </Button>
-      <Dialog
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (next) run.reset();
-        }}
-        title="Wypisać się z tej listy?"
-        description={step.question}
-        className="max-w-sm"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setOpen(false)}>
-              Anuluj
+    <Dialog
+      open={open}
+      onOpenChange={change}
+      title={name ? `Wypisać się z listy „${name}”?` : "Wypisać się z tej listy?"}
+      description={step.question}
+      className="max-w-sm"
+      footer={
+        <>
+          <Button variant="secondary" disabled={run.isPending} onClick={() => change(false)}>
+            Anuluj
+          </Button>
+          {step.type === "page" ? (
+            <Button variant="primary" asChild>
+              <a href={step.url} target="_blank" rel="noopener noreferrer" onClick={() => change(false)}>
+                {step.confirmLabel}
+              </a>
             </Button>
-            {step.type === "page" ? (
-              <Button variant="primary" asChild>
-                <a href={step.url} target="_blank" rel="noopener noreferrer" onClick={() => setOpen(false)}>
-                  {step.confirmLabel}
-                </a>
-              </Button>
-            ) : (
-              <Button variant="primary" disabled={run.isPending} onClick={() => run.mutate(step)}>
-                {run.isPending ? "Wysyłanie…" : step.confirmLabel}
-              </Button>
-            )}
-          </>
-        }
-      >
-        {run.error ? <Banner tone="danger" message={errorMessage(run.error)} /> : null}
-      </Dialog>
-    </>
+          ) : (
+            <Button variant="primary" disabled={run.isPending} onClick={() => run.mutate(step)}>
+              {run.isPending ? "Wysyłanie…" : step.confirmLabel}
+            </Button>
+          )}
+        </>
+      }
+    >
+      {run.error ? <Banner tone="danger" message={errorMessage(run.error)} /> : null}
+    </Dialog>
   );
 }

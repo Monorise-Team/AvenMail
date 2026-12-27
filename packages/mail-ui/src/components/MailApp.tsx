@@ -35,6 +35,7 @@ import {
   type Draft,
   type LibraryFile,
   type ListFilter,
+  type NewsletterSender,
   type Thread,
 } from "@aven/client/display";
 import type { Folder, MailAccount, Me, Message, MessageRef, MessageSummary } from "@aven/contracts";
@@ -68,7 +69,8 @@ import { ALL_MAILBOXES, allMailboxesQuery, INBOX_PATH } from "../lib/all-mailbox
 import { MailContext, useMailClient, type MailContextValue, type Platform } from "../lib/context.js";
 import { downloadInBrowser } from "../lib/files.js";
 import { useFolderActions } from "../lib/folder-actions.js";
-import { forgetFiles, refreshFiles } from "../lib/mailbox-files.js";
+import { refreshFiles } from "../lib/mailbox-files.js";
+import { refreshNewsletters } from "../lib/newsletters.js";
 import { useMessageActions } from "../lib/message-actions.js";
 import {
   foldersQuery,
@@ -97,6 +99,7 @@ import { MailPreferences } from "./MailPreferences.js";
 import { MailSidebar } from "./MailSidebar.js";
 import { messageAt, MessageList } from "./MessageList.js";
 import type { WriteActions } from "./MessageMenu.js";
+import { DEFAULT_NEWSLETTERS_CHOICE, NewslettersView } from "./NewslettersView.js";
 import { Reader } from "./Reader.js";
 import { MailboxSettings, SettingsView } from "./SettingsView.js";
 import { LoadErrorView, LoadingView, NoAccessView, SignIn, SupportEndedView } from "./SignIn.js";
@@ -250,9 +253,11 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   const [accountDialog, setAccountDialog] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const palette = useCommandPalette();
-  /** Wybór i miejsce w „Załącznikach”; folder jest wspólny z `account`, bo w innej skrzynce może go nie być. */
+  /** Wybór w „Załącznikach” i „Newsletterach”; folder jest wspólny z `account`, bo w innej skrzynce może go nie być. */
   const [filesChoice, setFilesChoice] = useState({ ...DEFAULT_FILES_CHOICE, folderOf: "" });
-  const [filesScroll, setFilesScroll] = useState({ list: "", top: 0 });
+  const [newslettersChoice, setNewslettersChoice] = useState({ ...DEFAULT_NEWSLETTERS_CHOICE, folderOf: "" });
+  /** Przewinięcie „Załączników” i „Newsletterów” dla każdego zestawu skrzynek, na powrót z wiadomości. */
+  const [scrolls, setScrolls] = useState<Readonly<Record<string, number>>>({});
 
   const clearSearch = useCallback(() => {
     setSearchInput("");
@@ -328,7 +333,8 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     [rows, preferences.listGrouping, folderRole],
   );
   const names = useMemo(() => mailboxNames(accounts.data ?? NO_ACCOUNTS), [accounts.data]);
-  const fileAccounts = useMemo(
+  /** Skrzynki, z których są wiersze listy, pliki i newslettery. */
+  const shownAccounts = useMemo(
     () =>
       (accounts.data ?? NO_ACCOUNTS)
         .filter(({ id }) => mailboxIds.includes(id))
@@ -453,7 +459,6 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
         const taken = new Set(uids.map((uid) => rowNumber(mailbox, uid)));
         return { ...current, rows: new Set([...current.rows].filter((row) => !taken.has(row))) };
       });
-      forgetFiles(queryClient);
     },
   });
   const setFlags = (numbers: readonly number[], flags: { seen?: boolean; flagged?: boolean }) => {
@@ -691,6 +696,14 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     setAccountId(from);
     showFolder(folder, uid);
   };
+  /** Wiadomości nadawcy newslettera w jego folderze, a przy wspólnej liście ze wszystkich skrzynek. */
+  const openSender = ({ from }: NewsletterSender, folder: string) => {
+    showFolder(folder);
+    const query = contactFromQuery(from.address);
+    if (!query) return;
+    setSearchInput(query);
+    setActiveSearch(query);
+  };
   const sendFile = ({ accountId: from, file: { name, size, source } }: LibraryFile) => {
     const own = accounts.data?.find(({ id }) => id === from);
     if (!own || !isStored(source)) return;
@@ -838,6 +851,12 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const refreshView = () =>
+    void (view === "files"
+      ? refreshFiles(queryClient)
+      : view === "newsletters"
+        ? refreshNewsletters(queryClient)
+        : refreshLists());
   const shortcuts = useMemo(() => shortcutsFor(platform), [platform]);
   const compose = allowSend ? () => startNew() : undefined;
   const titleBar =
@@ -854,7 +873,12 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     ) : undefined;
 
   let content: ReactNode;
-  const filesList = mailboxIds.join();
+  /** Klucz widoku nad listą plików albo nadawców; inne skrzynki to inna lista. */
+  const collectionKey = `${view}:${mailboxIds.join()}`;
+  const collectionScroll = {
+    savedScroll: scrolls[collectionKey] ?? 0,
+    onLeave: (top: number) => setScrolls((current) => ({ ...current, [collectionKey]: top })),
+  };
   const openedNumbers = openedRow?.messages.map(({ uid }) => uid) ?? [];
   const commandThreads: readonly Thread[] =
     view !== "mail" ? [] : checkedRows.length ? checkedRows : openedRow ? [openedRow] : [];
@@ -928,8 +952,8 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   } else if (view === "files" && allowRead) {
     content = (
       <FilesView
-        key={filesList}
-        accounts={fileAccounts}
+        key={collectionKey}
+        accounts={shownAccounts}
         folders={all ? NO_FOLDERS : (folders.data ?? NO_FOLDERS)}
         choice={{ ...filesChoice, folder: !all && filesChoice.folderOf === activeId ? filesChoice.folder : null }}
         onChoose={(change) =>
@@ -939,10 +963,35 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
             ...("folder" in change && { folderOf: activeId ?? "" }),
           }))
         }
-        savedScroll={filesScroll.list === filesList ? filesScroll.top : 0}
-        onLeave={(top) => setFilesScroll({ list: filesList, top })}
+        {...collectionScroll}
         onOpenMessage={openFileMessage}
         onSend={allowSend ? sendFile : undefined}
+      />
+    );
+  } else if (view === "newsletters" && allowRead) {
+    const { folderOf, ...choice } = newslettersChoice;
+    content = (
+      <NewslettersView
+        key={collectionKey}
+        accounts={shownAccounts}
+        foldersIn={foldersIn}
+        choice={{ ...choice, folder: !all && folderOf === activeId ? choice.folder : INBOX_PATH }}
+        onChoose={(change) =>
+          setNewslettersChoice((current) => ({
+            ...current,
+            ...change,
+            ...("folder" in change && { folderOf: activeId ?? "" }),
+          }))
+        }
+        onUnsubscribed={(key) =>
+          setNewslettersChoice((current) => ({
+            ...current,
+            unsubscribed: new Set([...current.unsubscribed, key]),
+          }))
+        }
+        {...collectionScroll}
+        onOpenMessages={openSender}
+        canSend={allowSend}
       />
     );
   } else {
@@ -1140,7 +1189,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
           // Zamykana paleta oddaje jeszcze fokus temu, co miało go wcześniej
           else setTimeout(focusSearch, 50);
         }}
-        onRefresh={() => void (view === "files" ? refreshFiles(queryClient) : refreshLists())}
+        onRefresh={refreshView}
         onNewFolder={() => folderActions.ask({ kind: "create", parent: null })}
         onOpenFolder={(path) => openFolder(path)}
         onOpenAccount={chooseAccount}

@@ -25,6 +25,7 @@ import {
 import { useState } from "react";
 import { ALL_MAILBOXES } from "./all-mailboxes.js";
 import { useMailClient } from "./context.js";
+import { forgetFiles } from "./mailbox-files.js";
 
 export interface ArchiveTarget {
   accountId: string;
@@ -213,6 +214,7 @@ export function useMessageActions({
       // Odświeżenie w trakcie następnego działania na chwilę cofnęłoby jego skutek na liście
       if (changesInProgress(queryClient, targetAccountId) > 1) return;
       const flagsOnly = action.type === "flags" && !error;
+      if (!flagsOnly) forgetFiles(queryClient);
       // Same znaczniki są już na liście, ale działanie mogło przerwać jej pobieranie (`cancelQueries`)
       const lists = {
         predicate: ({ state }: { state: QueryState }) => !flagsOnly || state.isInvalidated || state.data === undefined,
@@ -225,6 +227,7 @@ export function useMessageActions({
           ? null
           : queryClient.invalidateQueries({ queryKey: ["messages", ALL_MAILBOXES], ...lists }),
         flagsOnly ? null : queryClient.invalidateQueries({ queryKey: ["thread", targetAccountId] }),
+        queryClient.invalidateQueries({ queryKey: ["newsletters", targetAccountId] }),
       ]);
     },
   });
