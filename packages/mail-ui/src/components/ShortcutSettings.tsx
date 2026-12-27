@@ -73,6 +73,8 @@ export function ShortcutSettings({ onShowShortcuts }: { onShowShortcuts: () => v
                 <SettingRow
                   key={action.id}
                   label={action.label}
+                  // W wąskim oknie klawisz schodzi pod nazwę, zamiast łamać ją w środku słowa
+                  className="[&>:first-child]:basis-32"
                   control={
                     <ShortcutRecorder
                       value={configured[action.id]}
