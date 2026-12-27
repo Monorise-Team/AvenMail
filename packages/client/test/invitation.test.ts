@@ -1,4 +1,4 @@
-import type { Invitation } from "@aven/contracts";
+import type { Invitation, Message } from "@aven/contracts";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   ATTENDEE_STATUS_LABELS,
@@ -14,6 +14,7 @@ import {
   moreAttendeesLabel,
   parseInvitationDate,
   repeatLabel,
+  withInvitationAnswer,
 } from "../src/display/index.js";
 
 const base: Invitation = {
@@ -182,5 +183,15 @@ describe("teksty zaproszeń na spotkania", () => {
     );
     expect(invitationNote({ ...blocked, organizer: null }, before)).toContain("nie ma adresu organizatora");
     expect(invitationNote({ ...blocked, organizer: { ...base.organizer!, self: true } }, before)).toBeNull();
+  });
+
+  it("zapisuje odpowiedź tylko przy tej osobie", () => {
+    const message = { uid: 1, invitation: base } as Message;
+    const changed = withInvitationAnswer(message, "declined");
+    expect(changed.invitation?.answer).toBe("declined");
+    expect(changed.invitation?.attendees.map(({ status }) => status)).toEqual(["declined", "tentative", null]);
+    expect(message.invitation?.answer).toBe("accepted");
+    const plain = { uid: 2 } as Message;
+    expect(withInvitationAnswer(plain, "accepted")).toBe(plain);
   });
 });
