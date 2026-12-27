@@ -72,6 +72,7 @@ import { ALL_MAILBOXES, allMailboxesQuery, INBOX_PATH } from "../lib/all-mailbox
 import { MailContext, useMailClient, type MailContextValue, type Platform } from "../lib/context.js";
 import { downloadInBrowser } from "../lib/files.js";
 import { useFolderActions } from "../lib/folder-actions.js";
+import { takeMailLink } from "../lib/mail-links.js";
 import { refreshFiles } from "../lib/mailbox-files.js";
 import { refreshNewsletters } from "../lib/newsletters.js";
 import { useMessageActions } from "../lib/message-actions.js";
@@ -576,6 +577,14 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   const startNew = (start?: Partial<Draft>) => {
     if (account) openWriting({ accountId: account.id, draft: richNew(account, start) });
   };
+  // Adres e-mail kliknięty na innej stronie (`lib/mail-links.ts`)
+  const openMailLink = useEffectEvent(() => {
+    const href = takeMailLink();
+    if (href && allowSend) startNew(draftFromMailto(href));
+  });
+  useEffect(() => {
+    if (accounts.isSuccess) openMailLink();
+  }, [accounts.isSuccess, hash]);
 
   const replyArchiveSource = (from: string, folder: string, uid: number): ArchiveSource | undefined => {
     const role = foldersIn(from).find(({ path }) => path === folder)?.role;
