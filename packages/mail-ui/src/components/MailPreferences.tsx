@@ -1,9 +1,18 @@
 "use client";
 
 import { UNDO_SECONDS } from "@aven/client/display";
-import { formatShortcut, SettingRow, SettingSection, SettingToggleRow, Select } from "@monorise-team/ui";
+import {
+  Button,
+  formatShortcut,
+  SettingRow,
+  SettingSection,
+  SettingToggleRow,
+  Select,
+  useToast,
+} from "@monorise-team/ui";
 import { useState } from "react";
 import { useMailClient } from "../lib/context.js";
+import { canOpenMailLinks, registerMailLinks } from "../lib/mail-links.js";
 import { notificationPermission } from "../lib/new-mail.js";
 import {
   changePreferences,
@@ -37,6 +46,7 @@ const DEFAULT_REPLY_LABELS: Record<DefaultReply, string> = {
 /** „Ustawienia”, „Poczta”: czytanie, cofanie wysyłki i powiadomienia. */
 export function MailPreferences() {
   const { platform } = useMailClient();
+  const { toast } = useToast();
   const { readingPane, markRead, defaultReply, groupThreads, undoSeconds, notifications } = usePreferences();
   const { keys } = useShortcuts();
   // Przeglądarka pyta o zgodę dopiero po kliknięciu i sama nie mówi o jej zmianie
@@ -156,6 +166,26 @@ export function MailPreferences() {
             checked={notifications && permission === "granted"}
             disabled={permission === "denied"}
             onCheckedChange={(on) => void changeNotifications(on)}
+          />
+        ) : null}
+        {canOpenMailLinks(platform) ? (
+          <SettingRow
+            label="Adresy e-mail na stronach"
+            description="Kliknięty adres otworzy nową wiadomość w AvenMail. Zgodę cofniesz w ustawieniach przeglądarki."
+            control={
+              <Button
+                variant="outline"
+                onClick={() => {
+                  registerMailLinks();
+                  toast({
+                    title: "Potwierdź zgodę przy pasku adresu",
+                    description: "Jeśli przeglądarka o nic nie pyta, adresy już otwierają się w AvenMail.",
+                  });
+                }}
+              >
+                Otwieraj w AvenMail
+              </Button>
+            }
           />
         ) : null}
       </SettingSection>

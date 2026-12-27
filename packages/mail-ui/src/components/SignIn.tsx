@@ -6,6 +6,7 @@ import { ArrowLeftRight, LogOut, RefreshCw } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { AUTH_ERROR_MESSAGES, sanitizeReturnTo } from "../lib/access.js";
 import { useMailClient } from "../lib/context.js";
+import { keepMailLink } from "../lib/mail-links.js";
 import { switchAccount } from "./AppSidebar.js";
 
 function CenteredCardLayout({ children }: { children: ReactNode }) {
@@ -57,6 +58,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   async function start() {
     setError(null);
     if (platform === "web") {
+      keepMailLink();
       const returnTo = sanitizeReturnTo(window.location.pathname, window.location.search);
       window.location.assign(`/api/auth/sign-in?returnTo=${encodeURIComponent(returnTo)}`);
       return;
