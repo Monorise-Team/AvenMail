@@ -126,6 +126,7 @@ describe("ustawienia czytania i filtr nieprzeczytanych", () => {
       defaultReply: "sender",
       groupThreads: true,
       listGrouping: "date",
+      starredFirst: false,
       allMailboxes: false,
       filesLayout: "grid",
     });
@@ -140,6 +141,7 @@ describe("ustawienia czytania i filtr nieprzeczytanych", () => {
         defaultReply: "nobody",
         groupThreads: "tak",
         listGrouping: "subject",
+        starredFirst: "tak",
       }),
     );
     expect(readPreferences()).toEqual(DEFAULT_PREFERENCES);

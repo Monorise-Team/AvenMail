@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  canShowStarredFirst,
   errorMessage,
   groupingLabel,
   filterEmptyState,
@@ -13,6 +14,7 @@ import {
   SEARCH_EMPTY_DESCRIPTION,
   SEARCH_EMPTY_TITLE,
   searchCountLabel,
+  STARRED_FIRST_LABEL,
   threadSenders,
   type ListFilter,
   type ListGrouping,
@@ -86,6 +88,7 @@ export interface MessageListProps {
   readingPane: ReadingPane;
   filter: ListFilter;
   grouping: ListGrouping;
+  starredFirst: boolean;
   groups: readonly ThreadGroup[];
   collapsed: ReadonlySet<string>;
   activeSearch: string | null;
@@ -104,6 +107,7 @@ export interface MessageListProps {
   isFetchingNextPage: boolean;
   onFilterChange: (filter: ListFilter) => void;
   onGroupingChange: (grouping: ListGrouping) => void;
+  onStarredFirstChange: (starredFirst: boolean) => void;
   onToggleGroup: (id: string) => void;
   onSearchInputChange: (value: string) => void;
   onSearchSubmit: () => void;
@@ -233,6 +237,7 @@ export function MessageList({
   readingPane,
   filter,
   grouping,
+  starredFirst,
   groups,
   collapsed,
   activeSearch,
@@ -250,6 +255,7 @@ export function MessageList({
   isFetchingNextPage,
   onFilterChange,
   onGroupingChange,
+  onStarredFirstChange,
   onToggleGroup,
   onSearchInputChange,
   onSearchSubmit,
@@ -472,6 +478,14 @@ export function MessageList({
                         {groupingLabel(item, folderRole)}
                       </MenuCheckboxItem>
                     ))}
+                    {canShowStarredFirst(folderRole) ? (
+                      <>
+                        <MenuSeparator />
+                        <MenuCheckboxItem checked={starredFirst} onSelect={() => onStarredFirstChange(!starredFirst)}>
+                          {STARRED_FIRST_LABEL}
+                        </MenuCheckboxItem>
+                      </>
+                    ) : null}
                   </MenuContent>
                 </Menu>
                 <Button iconOnly variant="ghost" aria-label="Odśwież" onClick={onRefresh} disabled={isFetching}>
@@ -582,7 +596,10 @@ export function MessageList({
                     if (group.title === "") return group.threads.map(renderRow);
                     const isCollapsed = collapsed.has(group.id);
                     const first = group.threads[0];
-                    const person = grouping === "sender" && first ? listPerson(first.latest, folderRole) : null;
+                    const person =
+                      grouping === "sender" && group.id.startsWith("sender:") && first
+                        ? listPerson(first.latest, folderRole)
+                        : null;
                     return (
                       <div key={group.id} role="group" aria-label={group.title} className="flex flex-col gap-0.5">
                         <button
