@@ -4,7 +4,7 @@ import { lookup } from "node:dns/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
-import { findTopHeader, parseAuthenticationResults } from "./details.js";
+import { findTopHeader, isSpoofed } from "./details.js";
 import { MailError } from "./errors.js";
 import { isPrivateAddress, type HostPolicy } from "./hosts.js";
 import { withImap } from "./imap.js";
@@ -52,8 +52,7 @@ function parseHeaders(rawHeaders: string, policy: HostPolicy): UnsubscribeHeader
 export function unsubscribeOptions(rawHeaders: string, imapHost: string, policy: HostPolicy): UnsubscribeOption[] {
   const { mail, page, request } = parseHeaders(rawHeaders, policy);
   if (!mail && !page) return [];
-  const authentication = parseAuthenticationResults(rawHeaders, { imapHost });
-  if (authentication?.trusted && authentication.dmarc?.result === "fail") return [];
+  if (isSpoofed(rawHeaders, imapHost)) return [];
   return [
     ...(request ? [{ type: "request" as const, host: request.hostname }] : []),
     ...(mail ? [{ type: "mail" as const, url: mail }] : []),

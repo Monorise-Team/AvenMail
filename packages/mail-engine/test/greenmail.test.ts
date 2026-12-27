@@ -8,6 +8,7 @@ import type { AddressInfo } from "node:net";
 import type { BatchAction, MessageSummary } from "@aven/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  answerInvitation,
   appendToSent,
   changeMessages,
   deleteDraft,
@@ -927,6 +928,89 @@ describe.skipIf(!host)("silnik na serwerze GreenMail", () => {
       { messageId: "<d-3@acme.test>", folder: "INBOX" },
     ]);
   });
+
+  it(
+    "czyta zaproszenie, wysyła odpowiedź REPLY do organizatora i pamięta ją na wiadomości",
+    { timeout: 60_000 },
+    async () => {
+      const attendeeEmail = `anna-zap-${randomUUID().slice(0, 8)}@acme.test`;
+      const organizerEmail = `jan-zap-${randomUUID().slice(0, 8)}@acme.test`;
+      const attendeeConfig: MailboxConfig = { ...config, email: attendeeEmail, displayName: "Anna Nowak" };
+      const organizerConfig: MailboxConfig = { ...config, email: organizerEmail, displayName: "Jan Kowalski" };
+
+      const ics = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//Acme//Calendar//PL",
+        "METHOD:REQUEST",
+        "BEGIN:VEVENT",
+        `UID:meeting-${randomUUID().slice(0, 8)}@acme.test`,
+        "DTSTAMP:20261220T100000Z",
+        "DTSTART;TZID=Europe/Warsaw:20261229T100000",
+        "DTEND;TZID=Europe/Warsaw:20261229T110000",
+        "SUMMARY:Przegląd kwartalny",
+        `ORGANIZER;CN=Jan Kowalski:mailto:${organizerEmail}`,
+        `ATTENDEE;CN=Anna Nowak;PARTSTAT=NEEDS-ACTION:mailto:${attendeeEmail}`,
+        "END:VEVENT",
+        "END:VCALENDAR",
+      ].join("\r\n");
+
+      const rawInvite = [
+        `From: Jan Kowalski <${organizerEmail}>`,
+        `To: Anna Nowak <${attendeeEmail}>`,
+        "Subject: Zaproszenie: Przegląd kwartalny",
+        `Date: ${new Date().toUTCString()}`,
+        "Message-ID: <zap-1@acme.test>",
+        "MIME-Version: 1.0",
+        'Content-Type: multipart/mixed; boundary="INVBOUND"',
+        "",
+        "--INVBOUND",
+        'Content-Type: text/plain; charset="utf-8"',
+        "",
+        "Zapraszam na przegląd.",
+        "--INVBOUND",
+        'Content-Type: text/calendar; method=REQUEST; charset="utf-8"',
+        "",
+        ics,
+        "--INVBOUND--",
+        "",
+      ].join("\r\n");
+
+      const inviteUid = await withImap(attendeeConfig, policy, async (client) => {
+        const appended = await client.append("INBOX", rawInvite);
+        return appended ? appended.uid! : 0;
+      });
+
+      const opened = await getMessage(attendeeConfig, policy, { folder: "INBOX", uid: inviteUid });
+      expect(opened.invitation).toMatchObject({
+        type: "request",
+        title: "Przegląd kwartalny",
+        canAnswer: true,
+        answer: null,
+      });
+      // Część kalendarza bez nazwy pliku znika z listy załączników
+      expect(opened.attachments).toEqual([]);
+      expect(opened.hasAttachments).toBe(false);
+
+      const sent = await answerInvitation(attendeeConfig, policy, {
+        folder: "INBOX",
+        uid: inviteUid,
+        answer: "accepted",
+      });
+      expect(sent.messageId).toMatch(/@/);
+
+      const replySummary = await waitFor(async () => {
+        const page = await listMessages(organizerConfig, policy, { folder: "INBOX", page: 1, pageSize: 20 });
+        return page.messages.find((item) => item.subject === "Zaakceptowano: Przegląd kwartalny");
+      });
+      const replyRaw = await getMessageSource(organizerConfig, policy, { folder: "INBOX", uid: replySummary.uid });
+      expect(replyRaw.toString("utf8")).toMatch(/text\/calendar;[^\r\n]*method=REPLY/i);
+      expect(replyRaw.toString("utf8")).toContain("PARTSTAT=ACCEPTED");
+
+      const reread = await getMessage(attendeeConfig, policy, { folder: "INBOX", uid: inviteUid });
+      expect(reread.invitation?.answer).toBe("accepted");
+    },
+  );
 
   it("zwraca MAIL_CONNECTION_FAILED, gdy serwer nie odpowiada", async () => {
     await expect(verifyMailbox({ ...config, imap: { ...config.imap, port: 3999 } }, policy)).rejects.toMatchObject({

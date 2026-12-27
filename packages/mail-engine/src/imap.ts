@@ -13,9 +13,11 @@ import {
 import { ImapFlow, type FetchMessageObject, type FetchQueryObject } from "imapflow";
 import { simpleParser, type AddressObject, type Attachment as ParsedAttachment, type ParsedMail } from "mailparser";
 import { composeMessage, type ComposableMessage } from "./compose.js";
+import { isSpoofed } from "./details.js";
 import { MailError, toMailError } from "./errors.js";
 import { attachmentFilename, fileParts } from "./files.js";
 import { resolveMailHost, type HostPolicy } from "./hosts.js";
+import { parseInvitation, pickCalendarPart } from "./invitations.js";
 import { findFolder } from "./roles.js";
 import { searchQuery } from "./search.js";
 import { parseMessage, previewText } from "./text.js";
@@ -282,10 +284,25 @@ export async function getMessage(
           ? [parsed.references]
           : [];
       const { html, shown } = inlineImages(parsed);
-      const attachments = parsedAttachmentsList(parsed, shown);
-      const text = parsed.text?.trim() ? parsed.text : null;
       const rawHeaders = parsed.headerLines.map(({ line }) => line).join("\r\n");
       const unsubscribe = unsubscribeOptions(rawHeaders, config.imap.host, policy);
+      const hasCalendar = Boolean(pickCalendarPart(parsed.attachments));
+      const junk = unsubscribe.length > 0 || hasCalendar ? await isJunk(client, folder) : false;
+      const parsedInvitation = hasCalendar
+        ? parseInvitation(parsed.attachments, {
+            ownEmail: config.email,
+            flags: message.flags,
+            junk,
+            spoofed: isSpoofed(rawHeaders, config.imap.host),
+          })
+        : undefined;
+      // Bez nazwy pliku część z kalendarzem pokazujemy tylko jako kartę spotkania; plik z nazwą (np. invite.ics) zostaje
+      const hiddenCalendar =
+        parsedInvitation && !attachmentFilename(parsedInvitation.part) ? parsedInvitation.part : undefined;
+      const attachments = parsedAttachmentsList(parsed, shown).filter(
+        (_, index) => !hiddenCalendar || parsed.attachments[index] !== hiddenCalendar,
+      );
+      const text = parsed.text?.trim() ? parsed.text : null;
       return {
         ...summary,
         subject: parsed.subject ?? summary.subject,
@@ -298,7 +315,8 @@ export async function getMessage(
         html,
         text,
         attachments,
-        ...(unsubscribe.length > 0 && !(await isJunk(client, folder)) ? { unsubscribe } : {}),
+        ...(unsubscribe.length > 0 && !junk ? { unsubscribe } : {}),
+        ...(parsedInvitation ? { invitation: parsedInvitation.invitation } : {}),
       };
     } finally {
       lock.release();

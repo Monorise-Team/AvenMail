@@ -1,6 +1,5 @@
-import type { Address, SendRequest } from "@aven/contracts";
 import nodemailer from "nodemailer";
-import { composeMessage } from "./compose.js";
+import { composeMessage, type ComposableMessage } from "./compose.js";
 import { MailError, toMailError } from "./errors.js";
 import { resolveMailHost, type HostPolicy } from "./hosts.js";
 import type { AttachmentContent, MailboxConfig } from "./types.js";
@@ -47,7 +46,7 @@ export async function verifySmtp(config: MailboxConfig, policy: HostPolicy): Pro
 export async function sendMessage(
   config: MailboxConfig,
   policy: HostPolicy,
-  request: Omit<SendRequest, "attachments"> & { cc: Address[]; bcc: Address[]; subject: string },
+  request: ComposableMessage,
   attachments: readonly AttachmentContent[] = [],
 ): Promise<{ messageId: string; raw: Buffer }> {
   const { messageId, raw } = await composeMessage(config, request, attachments, { keepBcc: false });
