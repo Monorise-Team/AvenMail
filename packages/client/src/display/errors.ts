@@ -9,7 +9,6 @@ const MESSAGES: Record<string, string> = {
   PRODUCT_ACCESS_REQUIRED: "AvenMail nie jest włączony dla Twojego konta. Poproś Ownera firmy o dostęp.",
   NOT_FOUND: "Nie znaleziono. Mogło zostać usunięte na innym urządzeniu.",
   VALIDATION_FAILED: "Sprawdź wpisane dane.",
-  CONFLICT: "Operacja jest w konflikcie z bieżącym stanem danych.",
   PAYLOAD_TOO_LARGE: "Załączniki są za duże. Razem mogą mieć najwyżej 25 MB.",
   RATE_LIMITED: "Za dużo prób. Spróbuj ponownie za kilka minut.",
   CLIENT_VERSION_UNSUPPORTED: "Ta wersja aplikacji jest za stara. Zaktualizuj AvenMail, aby dalej korzystać.",

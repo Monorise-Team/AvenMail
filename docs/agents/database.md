@@ -42,6 +42,18 @@ Przebieg i zasady: [`data-requests.md`](data-requests.md).
 
 Zastępuje politykę `company_export_select` polityką `company_read_select` (zmienna transakcji `app.company_read`), bo z tego samego zakresu korzysta też tryb wsparcia ([`support-mode.md`](support-mode.md)). Ustawia ją tylko `withCompanyRead`.
 
+### Migracja szablonów i zaufanych nadawców (`20261227100000_templates_trusted_senders`)
+
+Dodaje ustawienia z ADR-0129. Leży w nich tylko to, co wpisała osoba albo firma, nigdy nic z wiadomości:
+
+| Tabela               | Schemat  | RLS | Przeznaczenie                                                                                                                   |
+| -------------------- | -------- | --- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `mail_templates`     | `public` | Tak | Szablony wiadomości (`name`, `subject`, `content_html`). Puste `user_id` oznacza szablon firmowy, wypełnione szablon tej osoby. |
+| `company_signatures` | `public` | Tak | Jeden wzór podpisu na firmę.                                                                                                    |
+| `trusted_senders`    | `public` | Tak | Adresy, od których osoba zawsze pokazuje obrazy, małymi literami i bez powtórzeń.                                               |
+
+Osobiste wiersze pilnuje `owner_isolation`. Firmowe czyta każda osoba z firmy (`company_select`), a zapis przepuszcza polityka `company_write` tylko z `app.company_write = 'on'`, które ustawia `withCompanyWrite`.
+
 ## Funkcje pomocnicze RLS i `withUser`
 
 Migracja `20261123000001_rls` definiuje dwie stabilne funkcje SQL odczytujące zmienne lokalne transakcji:
@@ -60,6 +72,7 @@ Po stronie TypeScript w imieniu osoby działa tylko `withUser(db, actor, fn)` z 
 
 - uruchamia `SELECT set_config('app.organization_id', ..., true), set_config('app.user_id', ..., true)` wewnątrz `db.$transaction`,
 - z `actor.readOnly` (operator w trybie wsparcia) zaczyna transakcję od `SET TRANSACTION READ ONLY`,
+- `withCompanyWrite(db, actor, fn)` robi to samo i dodaje `app.company_write = 'on'`. Używaj go tylko po sprawdzeniu `avenmail.templates.manage` (`assertCompanyTemplates`),
 - po zakończeniu transakcji zmienne znikają i nie przeciekają na inne połączenia z puli.
 
 Połączeń z serwerami poczty (IMAP/SMTP) nigdy nie prowadzimy wewnątrz transakcji `withUser`: najpierw odczytujemy konfigurację skrzynki i zamykamy transakcję, a dopiero potem łączymy się z serwerem poczty.

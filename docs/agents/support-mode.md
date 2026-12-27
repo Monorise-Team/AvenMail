@@ -17,7 +17,7 @@ Logowania, blokady zapisu i dziennika pilnuje opcja `support` w `createWebAuth` 
 
 - Jedno uprawnienie z `support: true` w `packages/contracts/src/permissions.ts`: `avenmail.mailboxes.read`. `mail.read`, `mail.send` i `mailboxes.manage` nigdy go nie dostają.
 - Tylko trasy z `SUPPORT_ROUTES` w `routes.ts`: `GET /api/v1/me` i `GET /api/v1/support/mailboxes`. Druga działa wyłącznie z `caller.support`, więc Owner ani osoba z tym uprawnieniem w roli nie zobaczy przez nią cudzych skrzynek.
-- Skrzynka ma właściciela, adres, nazwę nadawcy, login, serwery IMAP i SMTP oraz daty. Podpisu osoby nie ma (`toMailboxSettings` zamiast `toAccount`), bo nie pomaga znaleźć błędu. Bez właściciela zostaje konto, którego Core nie podaje już w katalogu.
+- Skrzynka ma właściciela, adres, nazwę nadawcy, login, serwery IMAP i SMTP oraz daty. Podpisu osoby nie ma (`toMailboxSettings` zamiast `toAccount`), bo nie pomaga znaleźć błędu. Z tego samego powodu operator nie widzi szablonów, podpisu firmowego ani zaufanych nadawców (ADR-0129). Bez właściciela zostaje konto, którego Core nie podaje już w katalogu.
 - Listę czyta `readCompanyMailboxes` (`company-mailboxes.ts`), ta sama co w eksporcie danych. Działa przez `withCompanyRead`: transakcja tylko do odczytu, jedna firma, kolumna z hasłem pominięta w zapytaniu.
 
 ## Dziennik firmy

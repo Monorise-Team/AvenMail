@@ -569,6 +569,9 @@ describe.skipIf(!host)("silnik na serwerze GreenMail", () => {
       trusted: false,
     });
     expect(details.mailer).toBe("TestMailer/1.0");
+    // Ten sam wynik ma otwarta wiadomość: od niego zależą obrazy od zaufanych nadawców
+    const opened = await getMessage(config, policy, { folder, uid: uids[0] });
+    expect(opened.authentication).toEqual(details.authentication);
 
     const source = await getMessageSource(config, policy, { folder, uid: uids[0] });
     expect(source.toString("utf8")).toContain("W załączniku faktura za grudzień.");
@@ -613,7 +616,9 @@ describe.skipIf(!host)("silnik na serwerze GreenMail", () => {
         { folder: "Spam", uid: junk! },
         { folder: "INBOX", uid: plain! },
       ]) {
-        expect(await getMessage(config, policy, target)).not.toHaveProperty("unsubscribe");
+        const plainMessage = await getMessage(config, policy, target);
+        expect(plainMessage).not.toHaveProperty("unsubscribe");
+        expect(plainMessage).not.toHaveProperty("authentication");
         await expect(unsubscribe(config, policy, target)).rejects.toMatchObject({ code: "UNSUBSCRIBE_FAILED" });
       }
       expect(requests).toHaveLength(1);

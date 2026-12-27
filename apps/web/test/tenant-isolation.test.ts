@@ -1,10 +1,10 @@
 /**
  * Testy separacji firm na bazie PostgreSQL (ADR-0037) za pomocą `checkTenantIsolation`
- * z `@monorise-team/testing` dla tabeli `mail_accounts`.
+ * z `@monorise-team/testing` dla każdej tabeli z danymi osób i firm.
  *
  * Wymaga uruchomionej bazy testowej (`pnpm db:up && pnpm db:migrate`, rola `aven_mail_app` z RLS).
  */
-import { uuidv7, withUser, type Actor } from "@aven/db";
+import { uuidv7, withCompanyWrite, withUser, type Actor } from "@aven/db";
 import { checkTenantIsolation, formatViolations } from "@monorise-team/testing";
 import { afterAll, describe, expect, it } from "vitest";
 import { getDb } from "@/server/db";
@@ -14,7 +14,7 @@ afterAll(async () => {
 });
 
 describe("Separacja firm w bazie danych (checkTenantIsolation, ADR-0037)", () => {
-  it("withUser: firma B nigdy nie odczytuje skrzynek pocztowych firmy A", async () => {
+  it("withUser: firma B nigdy nie odczytuje skrzynek, szablonów, podpisu ani zaufanych nadawców firmy A", async () => {
     const db = getDb();
     const actorsByTenant = new Map<string, Actor>();
 
@@ -27,16 +27,25 @@ describe("Separacja firm w bazie danych (checkTenantIsolation, ADR-0037)", () =>
       return actor;
     };
 
+    const readRows = (actor: Actor) =>
+      withUser(db, actor, async (tx) => [
+        ...(await tx.mailAccount.findMany({ select: { id: true, organizationId: true } })),
+        ...(await tx.mailTemplate.findMany({ select: { id: true, organizationId: true } })),
+        ...(await tx.companySignature.findMany({ select: { organizationId: true } })),
+        ...(await tx.trustedSender.findMany({ select: { id: true, organizationId: true } })),
+      ]);
+
     const result = await checkTenantIsolation({
       seedAsTenant: async (tenantId) => {
         const actor = actorFor(tenantId);
-        await withUser(db, actor, (tx) =>
-          tx.mailAccount.create({
+        const { organizationId, userId } = actor;
+        await withCompanyWrite(db, actor, async (tx) => {
+          await tx.mailAccount.create({
             data: {
               id: uuidv7(),
-              organizationId: actor.organizationId,
-              userId: actor.userId,
-              email: `anna-${actor.userId.slice(0, 8)}@acme.test`,
+              organizationId,
+              userId,
+              email: `anna-${userId.slice(0, 8)}@acme.test`,
               displayName: "Anna Nowak",
               imapHost: "imap.acme.test",
               imapPort: 993,
@@ -46,20 +55,32 @@ describe("Separacja firm w bazie danych (checkTenantIsolation, ADR-0037)", () =>
               smtpSecurity: "ssl",
               passwordCiphertext: "v1.zaszyfrowane",
             },
-          }),
-        );
+          });
+          const text = { name: "Oferta", subject: "", contentHtml: "<p>Oferta</p>" };
+          await tx.mailTemplate.createMany({
+            data: [userId, null].map((owner) => ({ id: uuidv7(), organizationId, userId: owner, ...text })),
+          });
+          await tx.companySignature.create({ data: { organizationId, contentHtml: "<p>Acme</p>" } });
+          await tx.trustedSender.create({
+            data: { id: uuidv7(), organizationId, userId, address: "biuro@bilans.test" },
+          });
+        });
+        expect(await readRows(actor)).toHaveLength(5);
       },
       readAsTenant: async (tenantId) => {
         const actor = actorFor(tenantId);
-        return withUser(db, actor, (tx) =>
-          tx.mailAccount.findMany({ select: { id: true, organizationId: true, userId: true } }),
-        );
+        return readRows(actor);
       },
       cleanup: async ({ tenantAId, tenantBId }) => {
         for (const tenantId of [tenantAId, tenantBId]) {
           const actor = actorsByTenant.get(tenantId);
           if (actor) {
-            await withUser(db, actor, (tx) => tx.mailAccount.deleteMany({}));
+            await withCompanyWrite(db, actor, async (tx) => {
+              await tx.mailAccount.deleteMany();
+              await tx.mailTemplate.deleteMany();
+              await tx.companySignature.deleteMany();
+              await tx.trustedSender.deleteMany();
+            });
           }
         }
       },

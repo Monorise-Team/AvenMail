@@ -111,7 +111,13 @@ beforeEach(() => {
     if (!token?.startsWith(`Bearer ${API}#`)) return Promise.resolve(json({ data: null, meta: {}, error: null }, 401));
     if (url !== `${API}/api/v1/me/capabilities`) return Promise.resolve(json({}, 403));
     return Promise.resolve(
-      envelope({ hasProductAccess: true, readMail: true, sendMail: true, manageMailboxes: false }),
+      envelope({
+        hasProductAccess: true,
+        readMail: true,
+        sendMail: true,
+        manageMailboxes: false,
+        manageTemplates: false,
+      }),
     );
   });
 });
@@ -126,7 +132,13 @@ describe("aplikacja na komputer", () => {
       employee: { id: "emp-1", firstName: "Anna", lastName: "Nowak", fullName: "Anna Nowak", jobTitle: null },
       organization: { id: "org-1", name: "Acme" },
       apps: { products: ["avenmail"], portal: true },
-      capabilities: { hasProductAccess: true, readMail: true, sendMail: true, manageMailboxes: false },
+      capabilities: {
+        hasProductAccess: true,
+        readMail: true,
+        sendMail: true,
+        manageMailboxes: false,
+        manageTemplates: false,
+      },
       support: null,
     });
     const query = world.opened!.searchParams;

@@ -1,5 +1,6 @@
 import "server-only";
 import { AVENMAIL_PERMISSIONS, type AvenmailPermissionKey, type Capabilities } from "@aven/contracts";
+import { isActorRemoved, type Actor, type Tx } from "@aven/db";
 import {
   can,
   createPermissionCache,
@@ -20,6 +21,9 @@ export const PRODUCT_ACCESS_REQUIRED_MESSAGE =
   "AvenMail nie jest włączony dla Twojego konta. Poproś Ownera firmy o dostęp.";
 
 export const PERMISSION_DENIED_MESSAGE = "Brak uprawnienia do tej operacji";
+
+export const COMPANY_TEMPLATES_DENIED_MESSAGE =
+  "Szablony firmowe i podpis firmowy zmienia osoba z uprawnieniem w zakresie całej firmy";
 
 type PermissionCache = ReturnType<typeof createPermissionCache>;
 
@@ -60,6 +64,10 @@ export function assertProductAccess(snapshot: PermissionSnapshot): void {
   }
 }
 
+/** Szablony firmowe widzi cała firma, więc uprawnienie nadane tylko w jednym dziale nie wystarcza (ADR-0129). */
+const canManageTemplates = (snapshot: PermissionSnapshot): boolean =>
+  scopeOf(snapshot, AVENMAIL_PERMISSIONS.keys["templates.manage"]).type === "ORGANIZATION";
+
 /**
  * Wylicza możliwości widoczne w interfejsie AvenMail na podstawie migawki uprawnień z Core.
  */
@@ -69,6 +77,7 @@ export function capabilitiesFromSnapshot(snapshot: PermissionSnapshot): Capabili
     readMail: can(snapshot, AVENMAIL_PERMISSIONS.keys["mail.read"]),
     sendMail: can(snapshot, AVENMAIL_PERMISSIONS.keys["mail.send"]),
     manageMailboxes: can(snapshot, AVENMAIL_PERMISSIONS.keys["mailboxes.manage"]),
+    manageTemplates: canManageTemplates(snapshot),
   };
 }
 
@@ -109,13 +118,42 @@ export async function assertPermissionScope(
   return scope;
 }
 
+/** Odczyt szablonów i podpisu firmowego: osoba, która pisze wiadomości albo dba o szablony firmy. */
+export async function assertTemplatesRead(caller: Caller): Promise<void> {
+  const snapshot = await getPermissionSnapshot(caller);
+  assertProductAccess(snapshot);
+  if (!can(snapshot, AVENMAIL_PERMISSIONS.keys["mail.send"]) && !canManageTemplates(snapshot)) {
+    throw new ApiFailure(403, "PERMISSION_DENIED", PERMISSION_DENIED_MESSAGE);
+  }
+}
+
+/** Zmiana szablonów firmowych i podpisu firmowego; dopiero po niej wolno otworzyć `withCompanyWrite`. */
+export async function assertCompanyTemplates(caller: Caller): Promise<void> {
+  const snapshot = await getPermissionSnapshot(caller);
+  assertProductAccess(snapshot);
+  if (!canManageTemplates(snapshot)) {
+    throw new ApiFailure(403, "PERMISSION_DENIED", COMPANY_TEMPLATES_DENIED_MESSAGE);
+  }
+}
+
 /** Zwraca `true`, jeśli konto ma co najmniej jedno aktywne uprawnienie AvenMail (albo jest Ownerem). */
 export function hasAnyAvenmailPermission(snapshot: PermissionSnapshot): boolean {
   return (
     can(snapshot, AVENMAIL_PERMISSIONS.keys["mail.read"]) ||
     can(snapshot, AVENMAIL_PERMISSIONS.keys["mail.send"]) ||
-    can(snapshot, AVENMAIL_PERMISSIONS.keys["mailboxes.manage"])
+    can(snapshot, AVENMAIL_PERMISSIONS.keys["mailboxes.manage"]) ||
+    canManageTemplates(snapshot)
   );
+}
+
+/**
+ * Zapis nowych danych osoby: jej dane albo dane firmy mogły zniknąć już po sprawdzeniu uprawnienia (K-26). Blokada
+ * trwa do końca transakcji, więc usuwanie poczeka na ten zapis.
+ */
+export async function assertActorActive(tx: Tx, actor: Actor): Promise<void> {
+  if (await isActorRemoved(tx, actor)) {
+    throw new ApiFailure(403, "PRODUCT_ACCESS_REQUIRED", PRODUCT_ACCESS_REQUIRED_MESSAGE);
+  }
 }
 
 /**

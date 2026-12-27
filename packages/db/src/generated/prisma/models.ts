@@ -10,6 +10,9 @@
  */
 export type * from './models/Session.js'
 export type * from './models/MailAccount.js'
+export type * from './models/MailTemplate.js'
+export type * from './models/CompanySignature.js'
+export type * from './models/TrustedSender.js'
 export type * from './models/EventFeedCursor.js'
 export type * from './models/ProcessedEvent.js'
 export type * from './models/PersonRemoval.js'

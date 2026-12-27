@@ -54,6 +54,21 @@ Przeglądarka i komputer piszą w edytorze TipTap (`components/RichText.tsx`), a
 - Okna otwierane z edytora (np. link) są w drzewie Reacta wewnątrz formularza wiadomości, więc zatrzymują zdarzenia. Bez tego Enter w oknie linku wysłałby wiadomość.
 - Testy piszą w edytorze przez `writeContent` z `test/editor.ts`, bo jsdom nie obsługuje pisania w `contenteditable`.
 
+## Pola szablonów (`packages/client/src/display/templates.ts`)
+
+Przykład: szablon „Oferta” zaczyna się od „Dzień dobry, [imię i nazwisko odbiorcy]”. Anna wstawia go w wiadomości do Jana Kowalskiego i od razu widzi jego nazwisko, a na końcu swoje imię, stanowisko i nazwę firmy.
+
+- Pole to `<span data-field="recipient">[imię i nazwisko odbiorcy]</span>`, a w zwykłym tekście sam napis w nawiasie (`fieldToken`). Są cztery: `recipient`, `sender`, `position` i `company`. W podpisie nie ma odbiorcy (`SIGNATURE_FIELDS`).
+- Swoje dane (`ownFields`) wypełniamy przy wstawianiu. Odbiorcę (`recipientName`) dopiero z pola „Do”, tuż przed wysłaniem (`fillDraft`), bo osoba może go jeszcze zmienić. Przy kilku odbiorcach pole zostaje puste.
+- `draftToSend` nie wypuszcza wiadomości z pustym polem i oddaje listę `missing`. Sprawdza tylko to, co napisała osoba: takie same nawiasy w cytacie albo przekazanej wiadomości zostają.
+- Wartość pola wstawiamy jako tekst (`escapeHtml`), nigdy jako HTML.
+
+## Obrazy od zaufanych nadawców (`packages/client/src/display/trusted-senders.ts`)
+
+- `senderImages` pokazuje obrazy od razu tylko wtedy, gdy adres jest na liście osoby **i** serwer poczty potwierdził nadawcę: SPF, DKIM i DMARC. Ocena (`Message.authentication`) przychodzi razem z wiadomością i czyta tylko nagłówek dopisany przez serwer tej skrzynki.
+- Wiadomość z adresem z listy, ale bez potwierdzenia, ma ukryte obrazy i wyjaśnienie (`UNCONFIRMED_SENDER_MESSAGE`), bo ktoś może się podszywać.
+- W bazie jest tylko adres wybrany przez osobę, bez informacji o wiadomościach.
+
 ## Polskie znaki (`packages/mail-engine/src/text.ts`)
 
 - `parseMessage` czyta wiadomość z kodowaniem podanym przez nadawcę. Gdy w treści widać ślady złego kodowania (np. „Å¼” zamiast „ż”), próbuje kodowania ze strony HTML, UTF-8 i windows-1250 i bierze najlepsze.

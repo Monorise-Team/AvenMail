@@ -222,7 +222,13 @@ describe("tryb wsparcia w AvenMail", () => {
       employee: { fullName: "Zespół Monorise" },
       organization: { id: acme.id, name: "Acme" },
       apps: { products: [], portal: false },
-      capabilities: { hasProductAccess: true, readMail: false, sendMail: false, manageMailboxes: false },
+      capabilities: {
+        hasProductAccess: true,
+        readMail: false,
+        sendMail: false,
+        manageMailboxes: false,
+        manageTemplates: false,
+      },
       support: { expiresAt: new Date(Math.floor(accessUntil / 1000) * 1000).toISOString() },
     });
   });

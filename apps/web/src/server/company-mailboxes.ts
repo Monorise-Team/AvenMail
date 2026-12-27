@@ -1,10 +1,11 @@
 import "server-only";
 import { AVENMAIL_PERMISSIONS } from "@aven/contracts";
-import { withCompanyRead, type MailAccountModel, type PrismaClient } from "@aven/db";
+import { withCompanyRead, type MailAccountModel, type PrismaClient, type Tx } from "@aven/db";
 import { CoreApiError, paginate, type CoreClient } from "@monorise-team/sdk";
 
 /**
- * Skrzynki wszystkich osób z jednej firmy, wspólne dla eksportu danych (ADR-0120) i trybu wsparcia (ADR-0119).
+ * Dane wszystkich osób z jednej firmy: skrzynki dla eksportu danych (ADR-0120) i trybu wsparcia (ADR-0119), a reszta
+ * tylko dla eksportu.
  */
 
 const DEFAULT_PAGE_SIZE = 500;
@@ -17,7 +18,7 @@ export interface Person {
   readonly name: string;
 }
 
-export interface ReadMailboxesOptions {
+export interface ReadRowsOptions {
   readonly pageSize?: number;
   readonly signal?: AbortSignal;
 }
@@ -46,24 +47,39 @@ export async function loadPeople(
   return people;
 }
 
-/** Skrzynki stronami, każda w krótkiej transakcji, żeby duża firma nie zajęła pamięci ani połączenia z bazą. */
-export async function* readCompanyMailboxes(
+interface Page {
+  readonly where: { organizationId: string; id?: { gt: string } };
+  readonly orderBy: { id: "asc" };
+  readonly take: number;
+}
+
+/** Wiersze stronami, każda w krótkiej transakcji, żeby duża firma nie zajęła pamięci ani połączenia z bazą. */
+export async function* readCompanyRows<T extends { id: string }>(
   db: PrismaClient,
   organizationId: string,
-  { pageSize = DEFAULT_PAGE_SIZE, signal }: ReadMailboxesOptions = {},
-): AsyncGenerator<CompanyMailbox> {
+  findPage: (tx: Tx, page: Page) => Promise<T[]>,
+  { pageSize = DEFAULT_PAGE_SIZE, signal }: ReadRowsOptions = {},
+): AsyncGenerator<T> {
   let after: string | undefined;
   do {
     signal?.throwIfAborted();
-    const page = await withCompanyRead(db, organizationId, (tx) =>
-      tx.mailAccount.findMany({
-        where: { organizationId, ...(after && { id: { gt: after } }) },
-        omit: { passwordCiphertext: true },
-        orderBy: { id: "asc" },
-        take: pageSize,
-      }),
+    const where = { organizationId, ...(after && { id: { gt: after } }) };
+    const rows = await withCompanyRead(db, organizationId, (tx) =>
+      findPage(tx, { where, orderBy: { id: "asc" }, take: pageSize }),
     );
-    yield* page;
-    after = page.length === pageSize ? page.at(-1)?.id : undefined;
+    yield* rows;
+    after = rows.length === pageSize ? rows.at(-1)?.id : undefined;
   } while (after);
 }
+
+export const readCompanyMailboxes = (
+  db: PrismaClient,
+  organizationId: string,
+  options?: ReadRowsOptions,
+): AsyncGenerator<CompanyMailbox> =>
+  readCompanyRows(
+    db,
+    organizationId,
+    (tx, page) => tx.mailAccount.findMany({ ...page, omit: { passwordCiphertext: true } }),
+    options,
+  );

@@ -41,9 +41,10 @@ AvenMail jest klientem poczty Monorise (ADR-0095) działającym w przeglądarce,
 - **Deklaracja:** `packages/contracts/src/permissions.ts` (`definePermissions("avenmail", ...)`):
   - `avenmail.mail.read`: odczyt i porządkowanie folderów, odczyt wiadomości oraz zarządzanie flagami, przenoszeniem i usuwaniem wiadomości w podłączonych skrzynkach,
   - `avenmail.mail.send`: wysyłanie wiadomości e-mail przez SMTP z podłączonych skrzynek oraz własna nazwa nadawcy i podpis,
-  - `avenmail.mailboxes.manage`: dodawanie, testowanie połączenia i odłączanie skrzynek pocztowych.
+  - `avenmail.mailboxes.manage`: dodawanie, testowanie połączenia i odłączanie skrzynek pocztowych,
+  - `avenmail.templates.manage`: zmienianie szablonów firmowych i podpisu firmowego; działa tylko w zakresie całej firmy (`canManageTemplates`), bo widzą je wszyscy,
   - `avenmail.mailboxes.read`: podgląd ustawień skrzynek firmy, bez haseł i wiadomości; działa tylko w trybie wsparcia ([`support-mode.md`](support-mode.md)),
-  - Gotowe role (`AVENMAIL_ROLE_TEMPLATES`): `avenmail.user` (Użytkownik AvenMail: `mail.read`, `mail.send`) oraz `avenmail.admin` (Administrator AvenMail: także `mailboxes.manage`).
+  - Gotowe role (`AVENMAIL_ROLE_TEMPLATES`): `avenmail.user` (Użytkownik AvenMail: `mail.read`, `mail.send`) oraz `avenmail.admin` (Administrator AvenMail: także `mailboxes.manage` i `templates.manage`).
 - **Rejestracja w Core:** `pnpm permissions:register` (`apps/web/scripts/register-permissions.mjs` i `src/server/core-registration.ts`, zakres `core:permissions.register`). Wysyła idempotentnie najpierw manifest uprawnień, potem szablony ról.
 - **Sprawdzanie po stronie serwera (`src/server/permissions.ts`):**
   - Pamięć podręczna `createPermissionCache` (maks. 5 minut, jedna instancja na proces w `globalThis.__avenmailPermissionCache`, odświeżana natychmiast po wzroście `authz_rev`).

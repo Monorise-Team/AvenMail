@@ -22,10 +22,15 @@ import * as accountMessageUnsubscribe from "@/app/api/v1/accounts/[id]/messages/
 import * as accountSend from "@/app/api/v1/accounts/[id]/send/route";
 import * as accounts from "@/app/api/v1/accounts/route";
 import * as accountsTest from "@/app/api/v1/accounts/test/route";
+import * as companySignature from "@/app/api/v1/company-signature/route";
 import * as health from "@/app/api/v1/health/route";
 import * as meCapabilities from "@/app/api/v1/me/capabilities/route";
 import * as me from "@/app/api/v1/me/route";
 import * as supportMailboxes from "@/app/api/v1/support/mailboxes/route";
+import * as templates from "@/app/api/v1/templates/route";
+import * as templateById from "@/app/api/v1/templates/[id]/route";
+import * as trustedSenders from "@/app/api/v1/trusted-senders/route";
+import * as trustedSenderById from "@/app/api/v1/trusted-senders/[id]/route";
 
 type AnyNextRouteHandler = (
   request: NextRequest,
@@ -60,6 +65,16 @@ export const ROUTE_HANDLERS: Readonly<Record<string, AnyNextRouteHandler>> = {
   "GET /api/v1/me": adapt(me.GET),
   "GET /api/v1/me/capabilities": adapt(meCapabilities.GET),
   "GET /api/v1/support/mailboxes": adapt(supportMailboxes.GET),
+  "GET /api/v1/templates": adapt(templates.GET),
+  "POST /api/v1/templates": adapt(templates.POST),
+  "PATCH /api/v1/templates/{id}": adapt(templateById.PATCH),
+  "DELETE /api/v1/templates/{id}": adapt(templateById.DELETE),
+  "GET /api/v1/company-signature": adapt(companySignature.GET),
+  "PUT /api/v1/company-signature": adapt(companySignature.PUT),
+  "GET /api/v1/trusted-senders": adapt(trustedSenders.GET),
+  "POST /api/v1/trusted-senders": adapt(trustedSenders.POST),
+  "DELETE /api/v1/trusted-senders": adapt(trustedSenders.DELETE),
+  "DELETE /api/v1/trusted-senders/{id}": adapt(trustedSenderById.DELETE),
   "GET /api/v1/accounts": adapt(accounts.GET),
   "POST /api/v1/accounts": adapt(accounts.POST),
   "POST /api/v1/accounts/test": adapt(accountsTest.POST),

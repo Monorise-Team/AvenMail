@@ -24,7 +24,13 @@ const operator: Me = {
   account: { id: "entry-1", email: null },
   employee: { id: "entry-1", firstName: "Zespół", lastName: "Monorise", fullName: "Zespół Monorise", jobTitle: null },
   organization: { id: "org-1", name: "Acme" },
-  capabilities: { hasProductAccess: true, readMail: false, sendMail: false, manageMailboxes: false },
+  capabilities: {
+    hasProductAccess: true,
+    readMail: false,
+    sendMail: false,
+    manageMailboxes: false,
+    manageTemplates: false,
+  },
   apps: { products: [], portal: false },
   support: { expiresAt: "2026-12-28T12:00:00.000Z" },
 };

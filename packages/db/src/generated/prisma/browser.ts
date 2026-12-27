@@ -28,6 +28,21 @@ export type Session = Prisma.SessionModel
  */
 export type MailAccount = Prisma.MailAccountModel
 /**
+ * Model MailTemplate
+ * Szablon wiadomości (ADR-0129): osobisty osoby albo wspólny firmy. Tekst wpisany w AvenMail, nigdy poczta.
+ */
+export type MailTemplate = Prisma.MailTemplateModel
+/**
+ * Model CompanySignature
+ * Wspólny wzór podpisu firmy (ADR-0129), najwyżej jeden na firmę.
+ */
+export type CompanySignature = Prisma.CompanySignatureModel
+/**
+ * Model TrustedSender
+ * Nadawca, od którego osoba zawsze chce widzieć obrazy z internetu (ADR-0129).
+ */
+export type TrustedSender = Prisma.TrustedSenderModel
+/**
  * Model EventFeedCursor
  * Kursor ostatnio przetworzonego zdarzenia z kanału HTTP produktu (bez danych firmowych, bez RLS, ADR-0100).
  */

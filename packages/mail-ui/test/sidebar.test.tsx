@@ -10,7 +10,13 @@ const jan: Me = {
   account: { id: "acc-1", email: "jan@acme.test" },
   employee: { id: "emp-1", firstName: "Jan", lastName: "Kowalski", fullName: "Jan Kowalski", jobTitle: null },
   organization: { id: "org-1", name: "Acme" },
-  capabilities: { hasProductAccess: true, readMail: true, sendMail: true, manageMailboxes: true },
+  capabilities: {
+    hasProductAccess: true,
+    readMail: true,
+    sendMail: true,
+    manageMailboxes: true,
+    manageTemplates: true,
+  },
   apps: { products: ["avenmail", "timotime"], portal: false },
   support: null,
 };

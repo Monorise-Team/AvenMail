@@ -115,6 +115,7 @@ function setupDefaultAcme(): void {
       AVENMAIL_PERMISSIONS.keys["mail.read"],
       AVENMAIL_PERMISSIONS.keys["mail.send"],
       AVENMAIL_PERMISSIONS.keys["mailboxes.manage"],
+      AVENMAIL_PERMISSIONS.keys["templates.manage"],
     ],
   }).id;
 
@@ -247,6 +248,7 @@ describe("API: sesja, Core SDK, uprawnienia i ochrona CSRF", () => {
         readMail: true,
         sendMail: true,
         manageMailboxes: false,
+        manageTemplates: false,
       },
     });
 
@@ -265,6 +267,7 @@ describe("API: sesja, Core SDK, uprawnienia i ochrona CSRF", () => {
       readMail: true,
       sendMail: true,
       manageMailboxes: true,
+      manageTemplates: true,
     });
     expect(fakeCore.calls.permissionSnapshot).toBe(2);
     expect(fakeCore.calls.token).toBe(1);
@@ -282,6 +285,7 @@ describe("API: sesja, Core SDK, uprawnienia i ochrona CSRF", () => {
       readMail: false,
       sendMail: false,
       manageMailboxes: false,
+      manageTemplates: false,
     });
   });
 
@@ -303,6 +307,7 @@ describe("API: sesja, Core SDK, uprawnienia i ochrona CSRF", () => {
       readMail: true,
       sendMail: true,
       manageMailboxes: false,
+      manageTemplates: false,
     });
 
     mockBrowserSession(anna, acme.id, await acme.signUserToken(anna.accountId, { audience: fakeCore.coreApiUrl }));

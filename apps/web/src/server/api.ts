@@ -203,6 +203,13 @@ function assertClientVersion(request: NextRequest) {
   }
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Identyfikator z adresu: inny niż UUID to po prostu brak takiego wiersza, a nie błąd bazy. */
+export function assertId(id: string, notFoundMessage: string): void {
+  if (!UUID.test(id)) throw new ApiFailure(404, "NOT_FOUND", notFoundMessage);
+}
+
 export async function readJson(request: NextRequest): Promise<unknown> {
   if (!request.headers.get("content-type")?.includes("application/json")) {
     throw new ApiFailure(422, "VALIDATION_FAILED", "Oczekiwano JSON (Content-Type: application/json)");

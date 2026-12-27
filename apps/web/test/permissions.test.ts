@@ -129,6 +129,7 @@ beforeEach(async () => {
       AVENMAIL_PERMISSIONS.keys["mail.read"],
       AVENMAIL_PERMISSIONS.keys["mail.send"],
       AVENMAIL_PERMISSIONS.keys["mailboxes.manage"],
+      AVENMAIL_PERMISSIONS.keys["templates.manage"],
     ],
   }).id;
 
@@ -158,6 +159,7 @@ describe("uprawnienia AvenMail z migawki MonoriseCore i pamięć podręczna", ()
       readMail: false,
       sendMail: false,
       manageMailboxes: false,
+      manageTemplates: false,
     });
   });
 
@@ -178,6 +180,7 @@ describe("uprawnienia AvenMail z migawki MonoriseCore i pamięć podręczna", ()
       readMail: true,
       sendMail: true,
       manageMailboxes: false,
+      manageTemplates: false,
     });
 
     const manageError = await assertPermissionScope(caller, AVENMAIL_PERMISSIONS.keys["mailboxes.manage"]).catch(
@@ -206,11 +209,13 @@ describe("uprawnienia AvenMail z migawki MonoriseCore i pamięć podręczna", ()
     if (scope.type === "LIMITED") {
       expect(scope.unitIds).toEqual(expect.arrayContaining([unitKrakowId, unitMagazynId]));
     }
+    // Szablony firmowe widzi cała firma, więc rola nadana tylko w Krakowie ich nie zmienia
     expect(await getUserCapabilities(adminCaller)).toEqual({
       hasProductAccess: true,
       readMail: true,
       sendMail: true,
       manageMailboxes: true,
+      manageTemplates: false,
     });
 
     const owner = acme.addEmployee({ firstName: "Ola", lastName: "Właścicielka", isOwner: true });
@@ -223,6 +228,7 @@ describe("uprawnienia AvenMail z migawki MonoriseCore i pamięć podręczna", ()
       readMail: true,
       sendMail: true,
       manageMailboxes: true,
+      manageTemplates: true,
     });
 
     const noRole = acme.addEmployee({ firstName: "Marek", lastName: "BezRoli", products: ["avenmail"] });

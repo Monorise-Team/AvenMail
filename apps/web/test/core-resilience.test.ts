@@ -180,6 +180,7 @@ describe("odporność serwera AvenMail na krótkie awarie MonoriseCore", () => {
           readMail: boolean;
           sendMail: boolean;
           manageMailboxes: boolean;
+          manageTemplates: boolean;
         };
       };
       error: null;
@@ -191,6 +192,7 @@ describe("odporność serwera AvenMail na krótkie awarie MonoriseCore", () => {
       readMail: true,
       sendMail: true,
       manageMailboxes: false,
+      manageTemplates: false,
     });
     expect(fakeCore.calls("permissionSnapshot")).toBe(2);
   });

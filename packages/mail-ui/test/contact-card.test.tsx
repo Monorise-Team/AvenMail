@@ -14,7 +14,13 @@ const anna: Me = {
   account: { id: "acc-1", email: "anna@monorise.test" },
   employee: { id: "emp-1", firstName: "Anna", lastName: "Nowak", fullName: "Anna Nowak", jobTitle: null },
   organization: { id: "org-1", name: "Monorise" },
-  capabilities: { hasProductAccess: true, readMail: true, sendMail: true, manageMailboxes: true },
+  capabilities: {
+    hasProductAccess: true,
+    readMail: true,
+    sendMail: true,
+    manageMailboxes: true,
+    manageTemplates: true,
+  },
   apps: { products: ["avenmail"], portal: false },
   support: null,
 };

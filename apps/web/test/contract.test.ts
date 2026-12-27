@@ -124,6 +124,16 @@ await defineProductContractTests({
     { method: "POST", path: "/api/v1/accounts/test", body: SAMPLE_ACCOUNT_INPUT },
     { method: "PATCH", path: `/api/v1/accounts/${DUMMY_UUID_1}`, body: { signature: "<p>Anna</p>" } },
     { method: "DELETE", path: `/api/v1/accounts/${DUMMY_UUID_1}` },
+    { method: "GET", path: "/api/v1/templates" },
+    { method: "POST", path: "/api/v1/templates", body: { scope: "personal", name: "Oferta", content: "<p>Hej</p>" } },
+    { method: "PATCH", path: `/api/v1/templates/${DUMMY_UUID_1}`, body: { name: "Oferta" } },
+    { method: "DELETE", path: `/api/v1/templates/${DUMMY_UUID_1}` },
+    { method: "GET", path: "/api/v1/company-signature" },
+    { method: "PUT", path: "/api/v1/company-signature", body: { content: "<p>Acme</p>" } },
+    { method: "GET", path: "/api/v1/trusted-senders" },
+    { method: "POST", path: "/api/v1/trusted-senders", body: { address: "biuro@bilans.test" } },
+    { method: "DELETE", path: "/api/v1/trusted-senders" },
+    { method: "DELETE", path: `/api/v1/trusted-senders/${DUMMY_UUID_1}` },
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1/attachments/2?folder=INBOX` },
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/contacts` },
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1/details?folder=INBOX` },
@@ -172,7 +182,15 @@ await defineProductContractTests({
   openApi: () => buildOpenApiDocument(),
   openApiOptions: {
     rawResponseOperations: ["getAttachment", "getMessageSource"],
-    nonPaginatedOperations: ["getMessageThread", "listAccounts", "listContacts", "listFolders", "listSupportMailboxes"],
+    nonPaginatedOperations: [
+      "getMessageThread",
+      "listAccounts",
+      "listContacts",
+      "listFolders",
+      "listSupportMailboxes",
+      "listTemplates",
+      "listTrustedSenders",
+    ],
   },
 });
 

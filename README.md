@@ -68,12 +68,13 @@ AvenMail deklaruje uprawnienia w `packages/contracts/src/permissions.ts` (`defin
 - `avenmail.mail.read`: odczyt i porządkowanie folderów, odczyt wiadomości oraz zarządzanie flagami, przenoszeniem i usuwaniem wiadomości w podłączonych skrzynkach,
 - `avenmail.mail.send`: wysyłanie wiadomości e-mail przez SMTP z podłączonych skrzynek oraz własna nazwa nadawcy i podpis,
 - `avenmail.mailboxes.manage`: dodawanie, testowanie połączenia i odłączanie skrzynek pocztowych,
+- `avenmail.templates.manage`: zmienianie szablonów firmowych i podpisu firmowego, tylko w zakresie całej firmy,
 - `avenmail.mailboxes.read`: podgląd ustawień skrzynek firmy, bez haseł i wiadomości. Działa tylko w trybie wsparcia.
 
 Gotowe role (`AVENMAIL_ROLE_TEMPLATES`):
 
 - **Użytkownik AvenMail** (`avenmail.user`): `avenmail.mail.read`, `avenmail.mail.send`,
-- **Administrator AvenMail** (`avenmail.admin`): `avenmail.mail.read`, `avenmail.mail.send`, `avenmail.mailboxes.manage`.
+- **Administrator AvenMail** (`avenmail.admin`): `avenmail.mail.read`, `avenmail.mail.send`, `avenmail.mailboxes.manage`, `avenmail.templates.manage`.
 
 Aby korzystać z AvenMail, firma potrzebuje aktywnego dostępu do produktu (`Entitlement`), konto pracownika włączonej aplikacji (`AppAccess`), a osoba odpowiedniej roli (Owner firmy ma pełny dostęp po włączeniu `Entitlement`). Brak produktu w migawce Core daje `403 PRODUCT_ACCESS_REQUIRED`, a brak konkretnego uprawnienia `403 PERMISSION_DENIED`.
 

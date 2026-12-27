@@ -399,6 +399,9 @@ type FieldRefInputType<Model, FieldType> = Model extends never ? never : FieldRe
 export const ModelName = {
   Session: 'Session',
   MailAccount: 'MailAccount',
+  MailTemplate: 'MailTemplate',
+  CompanySignature: 'CompanySignature',
+  TrustedSender: 'TrustedSender',
   EventFeedCursor: 'EventFeedCursor',
   ProcessedEvent: 'ProcessedEvent',
   PersonRemoval: 'PersonRemoval',
@@ -418,7 +421,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "session" | "mailAccount" | "eventFeedCursor" | "processedEvent" | "personRemoval" | "companyRemoval"
+    modelProps: "session" | "mailAccount" | "mailTemplate" | "companySignature" | "trustedSender" | "eventFeedCursor" | "processedEvent" | "personRemoval" | "companyRemoval"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -567,6 +570,228 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.MailAccountCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.MailAccountCountAggregateOutputType> | number
+        }
+      }
+    }
+    MailTemplate: {
+      payload: Prisma.$MailTemplatePayload<ExtArgs>
+      fields: Prisma.MailTemplateFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.MailTemplateFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailTemplatePayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.MailTemplateFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailTemplatePayload>
+        }
+        findFirst: {
+          args: Prisma.MailTemplateFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailTemplatePayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.MailTemplateFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailTemplatePayload>
+        }
+        findMany: {
+          args: Prisma.MailTemplateFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailTemplatePayload>[]
+        }
+        create: {
+          args: Prisma.MailTemplateCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailTemplatePayload>
+        }
+        createMany: {
+          args: Prisma.MailTemplateCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.MailTemplateCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailTemplatePayload>[]
+        }
+        delete: {
+          args: Prisma.MailTemplateDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailTemplatePayload>
+        }
+        update: {
+          args: Prisma.MailTemplateUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailTemplatePayload>
+        }
+        deleteMany: {
+          args: Prisma.MailTemplateDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.MailTemplateUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.MailTemplateUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailTemplatePayload>[]
+        }
+        upsert: {
+          args: Prisma.MailTemplateUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$MailTemplatePayload>
+        }
+        aggregate: {
+          args: Prisma.MailTemplateAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateMailTemplate>
+        }
+        groupBy: {
+          args: Prisma.MailTemplateGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MailTemplateGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.MailTemplateCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.MailTemplateCountAggregateOutputType> | number
+        }
+      }
+    }
+    CompanySignature: {
+      payload: Prisma.$CompanySignaturePayload<ExtArgs>
+      fields: Prisma.CompanySignatureFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.CompanySignatureFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CompanySignaturePayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.CompanySignatureFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CompanySignaturePayload>
+        }
+        findFirst: {
+          args: Prisma.CompanySignatureFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CompanySignaturePayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.CompanySignatureFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CompanySignaturePayload>
+        }
+        findMany: {
+          args: Prisma.CompanySignatureFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CompanySignaturePayload>[]
+        }
+        create: {
+          args: Prisma.CompanySignatureCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CompanySignaturePayload>
+        }
+        createMany: {
+          args: Prisma.CompanySignatureCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.CompanySignatureCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CompanySignaturePayload>[]
+        }
+        delete: {
+          args: Prisma.CompanySignatureDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CompanySignaturePayload>
+        }
+        update: {
+          args: Prisma.CompanySignatureUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CompanySignaturePayload>
+        }
+        deleteMany: {
+          args: Prisma.CompanySignatureDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.CompanySignatureUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.CompanySignatureUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CompanySignaturePayload>[]
+        }
+        upsert: {
+          args: Prisma.CompanySignatureUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$CompanySignaturePayload>
+        }
+        aggregate: {
+          args: Prisma.CompanySignatureAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateCompanySignature>
+        }
+        groupBy: {
+          args: Prisma.CompanySignatureGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.CompanySignatureGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.CompanySignatureCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.CompanySignatureCountAggregateOutputType> | number
+        }
+      }
+    }
+    TrustedSender: {
+      payload: Prisma.$TrustedSenderPayload<ExtArgs>
+      fields: Prisma.TrustedSenderFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.TrustedSenderFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TrustedSenderPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.TrustedSenderFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TrustedSenderPayload>
+        }
+        findFirst: {
+          args: Prisma.TrustedSenderFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TrustedSenderPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.TrustedSenderFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TrustedSenderPayload>
+        }
+        findMany: {
+          args: Prisma.TrustedSenderFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TrustedSenderPayload>[]
+        }
+        create: {
+          args: Prisma.TrustedSenderCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TrustedSenderPayload>
+        }
+        createMany: {
+          args: Prisma.TrustedSenderCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.TrustedSenderCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TrustedSenderPayload>[]
+        }
+        delete: {
+          args: Prisma.TrustedSenderDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TrustedSenderPayload>
+        }
+        update: {
+          args: Prisma.TrustedSenderUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TrustedSenderPayload>
+        }
+        deleteMany: {
+          args: Prisma.TrustedSenderDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.TrustedSenderUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.TrustedSenderUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TrustedSenderPayload>[]
+        }
+        upsert: {
+          args: Prisma.TrustedSenderUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TrustedSenderPayload>
+        }
+        aggregate: {
+          args: Prisma.TrustedSenderAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateTrustedSender>
+        }
+        groupBy: {
+          args: Prisma.TrustedSenderGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.TrustedSenderGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.TrustedSenderCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.TrustedSenderCountAggregateOutputType> | number
         }
       }
     }
@@ -940,6 +1165,40 @@ export const MailAccountScalarFieldEnum = {
 export type MailAccountScalarFieldEnum = (typeof MailAccountScalarFieldEnum)[keyof typeof MailAccountScalarFieldEnum]
 
 
+export const MailTemplateScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  userId: 'userId',
+  name: 'name',
+  subject: 'subject',
+  contentHtml: 'contentHtml',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type MailTemplateScalarFieldEnum = (typeof MailTemplateScalarFieldEnum)[keyof typeof MailTemplateScalarFieldEnum]
+
+
+export const CompanySignatureScalarFieldEnum = {
+  organizationId: 'organizationId',
+  contentHtml: 'contentHtml',
+  updatedAt: 'updatedAt'
+} as const
+
+export type CompanySignatureScalarFieldEnum = (typeof CompanySignatureScalarFieldEnum)[keyof typeof CompanySignatureScalarFieldEnum]
+
+
+export const TrustedSenderScalarFieldEnum = {
+  id: 'id',
+  organizationId: 'organizationId',
+  userId: 'userId',
+  address: 'address',
+  createdAt: 'createdAt'
+} as const
+
+export type TrustedSenderScalarFieldEnum = (typeof TrustedSenderScalarFieldEnum)[keyof typeof TrustedSenderScalarFieldEnum]
+
+
 export const EventFeedCursorScalarFieldEnum = {
   id: 'id',
   sequence: 'sequence',
@@ -1231,6 +1490,9 @@ export type PrismaClientOptions = PrismaClientOptionsWithAccelerateUrl | PrismaC
 export type GlobalOmitConfig = {
   session?: Prisma.SessionOmit
   mailAccount?: Prisma.MailAccountOmit
+  mailTemplate?: Prisma.MailTemplateOmit
+  companySignature?: Prisma.CompanySignatureOmit
+  trustedSender?: Prisma.TrustedSenderOmit
   eventFeedCursor?: Prisma.EventFeedCursorOmit
   processedEvent?: Prisma.ProcessedEventOmit
   personRemoval?: Prisma.PersonRemovalOmit
