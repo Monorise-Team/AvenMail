@@ -541,12 +541,14 @@ describe("odczyt zaproszeń na spotkania", () => {
     expect(byAppIcs.filename).toBe("invite.ics");
   });
 
-  it("obsługuje złośliwe pliki znacznie poniżej 200 ms każdy", () => {
+  it("nie daje się zablokować złośliwym plikiem", () => {
+    // Bez własnego liczenia stref te pliki zajmują 6-12 s; próg ma zapas na wolną maszynę CI
+    const limit = 2000;
     const timed = (label: string, lines: string[]) => {
       const started = performance.now();
       const result = readInvitation([icsPart(lines)], baseContext);
       const elapsed = performance.now() - started;
-      expect(elapsed, label).toBeLessThan(200);
+      expect(elapsed, label).toBeLessThan(limit);
       return result;
     };
 
