@@ -19,6 +19,8 @@ import {
   mergeMailboxes,
   nextMailboxesPage,
   periodStart,
+  withoutMessages,
+  type AutomaticStep,
   type FilePeriod,
   type FolderChange,
   type LibraryFile,
@@ -26,9 +28,8 @@ import {
   type MailboxesPageParam,
   type MailFile,
   type Thread,
-  type UnsubscribeStep,
 } from "@aven/client/display";
-import { MAX_BATCH, type BatchAction, type FilesPage } from "@aven/contracts";
+import { MAX_BATCH, type BatchAction, type FilesPage, type NewsletterList } from "@aven/contracts";
 import {
   queryOptions,
   useInfiniteQuery,
@@ -60,10 +61,12 @@ export const ALL_MAILBOXES = "all";
 /** Każda skrzynka ma folder o tej nazwie (RFC 9051). */
 export const INBOX_PATH = "INBOX";
 const FILES = "files";
+const NEWSLETTERS = "newsletters";
 
 const NO_ACCOUNTS: readonly MailAccount[] = [];
 const NO_FILES: readonly LibraryFile[] = [];
 const NO_FAILED: readonly { accountId: string; error: string }[] = [];
+const NO_NEWSLETTERS: ReadonlyMap<string, NewsletterList | undefined> = new Map();
 
 type Pages = InfiniteData<MessagePage, number>;
 type MailboxesPages = InfiniteData<MailboxesPage, MailboxesPageParam>;
@@ -78,6 +81,7 @@ const allMessagesKey = (accountIds: readonly string[], query: string | null) =>
   ["messages", ALL_MAILBOXES, INBOX_PATH, accountIds, ...(query !== null ? ["search", query] : [])] as const;
 const filesKey = (accountIds: readonly string[], folder: string | null, period: FilePeriod) =>
   [FILES, accountIds, folder, period] as const;
+const newslettersKey = (accountId: string, folder: string) => [NEWSLETTERS, accountId, folder] as const;
 const contactsKey = (accountId: string) => ["contacts", accountId] as const;
 const messageKey = ({ accountId, folder, uid }: MessageRef) => ["message", accountId, folder, uid] as const;
 const threadPrefix = (accountId: string) => ["thread", accountId] as const;
@@ -97,6 +101,7 @@ const ACCOUNT_QUERY_KEYS = [
   "attachment",
   "thumbnail",
   "contact-search",
+  "newsletters",
 ] as const;
 
 /** Usuwa z pamięci wszystkie dane jednej skrzynki po jej odłączeniu. */
@@ -303,6 +308,50 @@ export function useFiles(accountIds: readonly string[], folder: string | null, p
   };
 }
 
+/**
+ * Nadawcy newsletterów z ostatniego roku ze wskazanych skrzynek. Pod otwartą wiadomością (`visible` fałszywe) spis nie
+ * szuka od nowa po każdej zmianie; odświeża się dopiero po powrocie na ekran.
+ */
+export function useNewsletters(accountIds: readonly string[], folder: string, visible: boolean) {
+  const queryClient = useQueryClient();
+  const queries = useQueries({
+    queries: accountIds.map((id) => ({
+      queryKey: newslettersKey(id, folder),
+      queryFn: () => {
+        assertNotRefused(queryClient, id);
+        return client.mail.newsletters(id, { folder, since: periodStart("year") });
+      },
+      staleTime: MESSAGE_STALE_TIME,
+      gcTime: 30 * 60_000,
+      // Błąd widać od razu, bo druga próba to znowu przeszukanie całego folderu
+      retry: false,
+      // Spis to nagłówki tysięcy wiadomości, więc nie pobieramy go przy każdym powrocie do aplikacji
+      refetchOnWindowFocus: false,
+    })),
+    combine: useCallback(
+      (results: UseQueryResult<NewsletterList>[]) => ({
+        lists:
+          accountIds.length === 0
+            ? NO_NEWSLETTERS
+            : new Map(results.map((result, index) => [accountIds[index]!, result.data])),
+        failed: results.flatMap(({ error }, index) =>
+          error ? [{ accountId: accountIds[index]!, error: describeError(error) }] : [],
+        ),
+        isPending: results.some(({ isPending }) => isPending),
+        isFetching: results.some(({ isFetching }) => isFetching),
+      }),
+      [accountIds],
+    ),
+    subscribed: visible,
+  });
+  /** Najpierw foldery: po nich widać, czy skrzynka z odrzuconym hasłem już działa. */
+  const refresh = useCallback(async () => {
+    await Promise.all(accountIds.map((id) => queryClient.invalidateQueries({ queryKey: foldersKey(id) })));
+    await Promise.all(accountIds.map((id) => queryClient.invalidateQueries({ queryKey: [NEWSLETTERS, id] })));
+  }, [queryClient, accountIds]);
+  return { ...queries, refresh };
+}
+
 /** Wczytane wiersze listy folderu, wspólnej listy albo wyników wyszukiwania, ułożone tak jak na ekranie. */
 export function useLoadedThreads(accountIds: readonly string[], folder: string, query: string | null): () => Thread[] {
   const queryClient = useQueryClient();
@@ -474,8 +523,17 @@ export function useChangeMessages() {
     onMutate: async ({ accountId, folder, uids, action }) => {
       const own = { queryKey: messagesKey(accountId, folder) };
       const shared = { queryKey: ["messages", ALL_MAILBOXES, folder] };
-      await Promise.all([queryClient.cancelQueries(own), queryClient.cancelQueries(shared)]);
-      const beforeLists = [...queryClient.getQueriesData(own), ...queryClient.getQueriesData(shared)];
+      const newsletters = { queryKey: newslettersKey(accountId, folder) };
+      await Promise.all([
+        queryClient.cancelQueries(own),
+        queryClient.cancelQueries(shared),
+        ...(action.type === "flags" ? [] : [queryClient.cancelQueries(newsletters)]),
+      ]);
+      const beforeLists = [
+        ...queryClient.getQueriesData(own),
+        ...queryClient.getQueriesData(shared),
+        ...(action.type === "flags" ? [] : queryClient.getQueriesData(newsletters)),
+      ];
       const changed = new Set(uids);
       queryClient.setQueriesData<Pages>(own, (data) =>
         data ? { ...data, pages: changePages(data.pages, changed, action) } : data,
@@ -483,6 +541,11 @@ export function useChangeMessages() {
       queryClient.setQueriesData<MailboxesPages>(shared, (data) =>
         data ? { ...data, pages: changeMailboxes(data.pages, accountId, changed, action) } : data,
       );
+      if (action.type !== "flags") {
+        queryClient.setQueryData<NewsletterList>(newslettersKey(accountId, folder), (list) =>
+          list ? withoutMessages(list, uids) : list,
+        );
+      }
       const beforeMessages: (readonly [readonly unknown[], Message | undefined])[] = [];
       let beforeThreads: (readonly [readonly unknown[], ThreadMessage[] | undefined])[] = [];
       if (action.type === "flags") {
@@ -535,20 +598,30 @@ export function useChangeMessages() {
         flagsOnly ? null : queryClient.invalidateQueries({ queryKey: threadPrefix(accountId) }),
         // Po przeniesieniu albo usunięciu wiadomości jej pliki mają inny adres; spis pobierze się przy otwarciu
         flagsOnly ? null : queryClient.invalidateQueries({ queryKey: [FILES], refetchType: "none" }),
+        // Licznik nieprzeczytanych zmienia się także po zmianie flag
+        queryClient.invalidateQueries({ queryKey: [NEWSLETTERS, accountId] }),
       ]);
     },
   });
 }
 
+export interface UnsubscribeRequest {
+  ref: MessageRef;
+  step: AutomaticStep;
+}
+
+/** Wysyła prośbę albo wiadomość na adres listy; do nadawcy nie trafia nic poza tym, co opisuje pytanie kroku. */
+export async function performUnsubscribe(ref: MessageRef, step: AutomaticStep): Promise<void> {
+  if (step.type === "request") await client.mail.unsubscribe(ref.accountId, ref.folder, ref.uid);
+  else await client.mail.send(ref.accountId, step.input);
+}
+
 /** Prośba o wypisanie albo wiadomość na adres listy; po udanej przycisk znika z tej wiadomości. */
-export function useUnsubscribe(ref: MessageRef) {
+export function useUnsubscribe() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (step: Exclude<UnsubscribeStep, { type: "page" }>) => {
-      if (step.type === "request") await client.mail.unsubscribe(ref.accountId, ref.folder, ref.uid);
-      else await client.mail.send(ref.accountId, step.input);
-    },
-    onSuccess: (_, step) => {
+    mutationFn: ({ ref, step }: UnsubscribeRequest) => performUnsubscribe(ref, step),
+    onSuccess: (_, { ref, step }) => {
       queryClient.setQueryData<Message>(
         messageKey(ref),
         (message) => message && { ...message, unsubscribe: undefined },
