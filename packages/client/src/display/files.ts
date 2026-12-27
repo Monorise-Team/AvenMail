@@ -1,6 +1,6 @@
 import type { AttachmentRef, Message, MessageRef, StoredFile } from "@aven/contracts";
 import { attachmentName, listedAttachments, type DraftAttachment } from "./drafts.js";
-import { formatSize } from "./format.js";
+import { formatSize, polishPlural } from "./format.js";
 
 /** Rodzaj pliku: od niego zależą ikona, kolor i to, czy pokażemy podgląd. */
 export type FileKind =
@@ -207,8 +207,5 @@ export function decodeText(content: ArrayBuffer): string {
 }
 
 /** Liczba załączników słownie, np. „3 załączniki”. Bez `Intl.PluralRules`, bo nie ma go w aplikacji na telefon. */
-export function attachmentsLabel(count: number): string {
-  if (count === 1) return "1 załącznik";
-  const few = count % 10 >= 2 && count % 10 <= 4 && !(count % 100 >= 12 && count % 100 <= 14);
-  return `${count} ${few ? "załączniki" : "załączników"}`;
-}
+export const attachmentsLabel = (count: number): string =>
+  `${count} ${polishPlural(count, "załącznik", "załączniki", "załączników")}`;

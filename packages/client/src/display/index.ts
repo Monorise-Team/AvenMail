@@ -13,6 +13,7 @@ export * from "./errors.js";
 export * from "./files.js";
 export * from "./folders.js";
 export * from "./format.js";
+export * from "./invitation.js";
 export { canonicalLinkUrl } from "./link-address.js";
 export * from "./link-check.js";
 export * from "./links.js";
