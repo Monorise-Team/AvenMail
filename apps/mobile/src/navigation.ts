@@ -32,8 +32,8 @@ export type RootStackParams = {
   Newsletters: { accountId: string | null };
   Compose: ComposeParams;
   AddAccount: undefined;
-  /** Ustawienia połączenia, nazwa nadawcy, podpis i odłączanie skrzynki. */
-  Mailbox: { accountId: string };
+  /** Ustawienia połączenia, nazwa nadawcy, podpis i odłączanie; `companySignature` wstawia podpis firmowy bez zapisu. */
+  Mailbox: { accountId: string; companySignature?: boolean };
   /** Nadawcy, od których obrazy z internetu widać od razu. */
   TrustedSenders: undefined;
   /** Nazwa nowego folderu w `parent` albo zmienianego `folder`. */

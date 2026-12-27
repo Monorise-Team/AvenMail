@@ -1,6 +1,6 @@
 "use client";
 
-import { fieldTitle, type FieldValues } from "@aven/client/display";
+import { fieldTitle, templateGroups, type FieldValues } from "@aven/client/display";
 import type { MailTemplate, TemplateField } from "@aven/contracts";
 import {
   Button,
@@ -20,11 +20,6 @@ import { parseMessageWindow } from "../lib/message-window.js";
 import { useTemplates } from "../lib/templates.js";
 import { openHash, TEMPLATES_SECTION, useHash } from "../lib/views.js";
 
-const GROUPS = [
-  { scope: "personal", label: "Moje" },
-  { scope: "company", label: "Firmowe" },
-] as const;
-
 /** „Szablon” w oknie pisania: osobiste i firmowe do wstawienia oraz przejście do „Ustawień”. */
 export function TemplateMenu({
   disabled,
@@ -40,10 +35,7 @@ export function TemplateMenu({
   const canManage = parseMessageWindow(useHash()) === null;
   // Pisać można i bez szablonów, więc nieudane pobranie nie zajmuje osoby błędem
   if (templates.isError && !templates.data) return null;
-  const groups = GROUPS.map(({ scope, label }) => ({
-    label,
-    items: templates.data?.filter((template) => template.scope === scope) ?? [],
-  })).filter(({ items }) => items.length);
+  const groups = templateGroups(templates.data ?? []);
   return (
     <Menu>
       <MenuTrigger asChild>

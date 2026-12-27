@@ -1,13 +1,11 @@
 import type { AvenClient } from "@aven/client";
+import { sortTemplates } from "@aven/client/display";
 import type { MailTemplate, TemplateScope } from "@aven/contracts";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMailClient } from "./context.js";
 
 const STALE_MS = 5 * 60_000;
 const TEMPLATES = ["templates"];
-
-const byName = (templates: MailTemplate[]): MailTemplate[] =>
-  templates.toSorted((a, b) => a.name.localeCompare(b.name, "pl"));
 
 /** Szablony osoby i firmy; pyta o nie tylko ktoś, kto może wysyłać wiadomości albo zmieniać firmowe. */
 export function useTemplates() {
@@ -16,7 +14,7 @@ export function useTemplates() {
     queryKey: TEMPLATES,
     queryFn: () => client.templates.list(),
     staleTime: STALE_MS,
-    select: byName,
+    select: sortTemplates,
   });
 }
 

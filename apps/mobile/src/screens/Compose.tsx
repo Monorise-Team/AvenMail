@@ -1,13 +1,19 @@
+import type { MailTemplate } from "@aven/client";
 import type { DraftRequest, MailAccount } from "@aven/contracts";
 import {
   draftFiles,
   draftToSave,
   draftToSend,
+  fillDraft,
+  findField,
+  insertTemplate,
   isEmptyDraft,
+  recipientName,
   sameDraft,
   sizeProblem,
   swapSignatureText,
   type Draft,
+  type TextRange,
 } from "@aven/client/display";
 import {
   AppText,
@@ -28,6 +34,7 @@ import Camera from "lucide-react-native/icons/camera";
 import ChevronsUpDown from "lucide-react-native/icons/chevrons-up-down";
 import File from "lucide-react-native/icons/file";
 import Image from "lucide-react-native/icons/image";
+import LayoutTemplate from "lucide-react-native/icons/layout-template";
 import Paperclip from "lucide-react-native/icons/paperclip";
 import Send from "lucide-react-native/icons/send";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
@@ -42,6 +49,7 @@ import {
   type TextInput,
 } from "react-native";
 import { client, describeError } from "../api";
+import { useAppState } from "../app-state";
 import { makePhoto, memoryFile, pickFiles, pickPhotos, tooLargeMessage, type PickedFiles } from "../files";
 import { moveDraft, needsDraftMove } from "../move-draft";
 import type { RootStackParams } from "../navigation";
@@ -51,7 +59,9 @@ import { Attachments } from "../parts/Attachments";
 import { HeaderField, HeaderLabel } from "../parts/FormField";
 import { ListBanner } from "../parts/ListStatus";
 import { RowAvatar } from "../parts/RowAvatar";
+import { TemplateSheet } from "../parts/TemplateSheet";
 import { useAccounts, useContacts, useRefreshLists } from "../queries";
+import { templateText } from "../templates";
 
 const SOURCES = [
   { icon: File, label: "Pliki", pick: pickFiles },
@@ -70,18 +80,22 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
     reply = false,
   } = route.params;
   const { gap, colors, radius } = useMobileTheme();
+  const { me } = useAppState();
   const { data: accounts = [] } = useAccounts();
   const [selectedAccountId, setSelectedAccountId] = useState(initialAccountId);
   const [baseline, setBaseline] = useState(draft);
   const [wasUnsaved, setWasUnsaved] = useState(unsaved);
   const [moving, setMoving] = useState(false);
   const [senderSheetOpen, setSenderSheetOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
   const account = accounts.find((item) => item.id === selectedAccountId);
   const refreshLists = useRefreshLists();
   const outbox = useOutbox();
   const { data: contacts = [] } = useContacts(selectedAccountId);
   const body = useRef<ComponentRef<typeof TextInput>>(null);
   const placedCursor = useRef(false);
+  /** Ostatnie miejsce kursora w treści; przed pierwszym dotknięciem jej początek, nad podpisem i cytatem. */
+  const cursor = useRef<TextRange>({ start: 0, end: 0 });
   const [value, setValue] = useState(draft);
   const [copyShown, setCopyShown] = useState(draft.cc !== "");
   const [blindCopyShown, setBlindCopyShown] = useState(draft.bcc !== "");
@@ -164,22 +178,41 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
     onSettled: () => setChoosing(false),
   });
 
+  const chooseTemplate = (template: MailTemplate) => {
+    const inserted = insertTemplate(value.text, cursor.current, templateText(template, me));
+    // Następny szablon trafi pod ten, a pierwsze dotknięcie treści ustawi kursor tam, gdzie wskaże osoba
+    cursor.current = { start: inserted.cursor, end: inserted.cursor };
+    placedCursor.current = true;
+    change({ text: inserted.text, html: undefined, subject: value.subject.trim() ? value.subject : template.subject });
+    setProblem(null);
+  };
+
   const changed = wasUnsaved || !sameDraft(value, baseline);
   // Szkic zostaje tylko w pamięci i na serwerze poczty, więc przy wyjściu pytamy o zapis
   const hasUnsavedChanges = changed && (Boolean(value.saved) || !isEmptyDraft(value, baseline));
 
+  /** Zaznacza puste pole szablonu, żeby pisanie od razu je zastąpiło. */
+  const selectInBody = ({ start, end }: TextRange) => {
+    placedCursor.current = true;
+    body.current?.focus();
+    requestAnimationFrame(() => body.current?.setSelection(start, end));
+  };
+
   const submit = () => {
     if (busy) return;
-    const ready = draftToSend(value);
+    const filled = fillDraft(value, { recipient: recipientName(value.to, contacts) });
+    const ready = draftToSend(filled);
     if ("problem" in ready) {
       setProblem(ready.problem);
+      const empty = ready.missing && findField(value.text, ready.missing);
+      if (empty) selectInBody(empty);
       return;
     }
     outbox.send({
       accountId: selectedAccountId,
-      draft: value,
+      draft: filled,
       reply,
-      saved: Boolean(value.saved) && !hasUnsavedChanges,
+      saved: Boolean(value.saved) && !hasUnsavedChanges && sameDraft(filled, value),
     });
     setSubmitted(true);
   };
@@ -219,6 +252,15 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
             subtitle={!canChooseSender && from ? `Od: ${from}` : undefined}
             onBack={() => navigation.goBack()}
           >
+            <IconButton
+              icon={LayoutTemplate}
+              label="Wstaw szablon"
+              disabled={busy}
+              onPress={() => {
+                Keyboard.dismiss();
+                setTemplatesOpen(true);
+              }}
+            />
             <IconButton
               icon={Paperclip}
               label="Dodaj załącznik"
@@ -355,6 +397,10 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
                 value={value.text}
                 // Pole nie zna formatowania z komputera, więc zmieniona treść jest już zwykłym tekstem
                 onChangeText={(text) => change({ text, html: undefined })}
+                onSelectionChange={({ nativeEvent }) => {
+                  // Nowy tekst przestawia kursor także w polu, w którym nikt nie pisze
+                  if (body.current?.isFocused()) cursor.current = nativeEvent.selection;
+                }}
                 onFocus={() => {
                   // Odpowiedź piszemy nad cytatem, a telefon stawia kursor na końcu tekstu
                   if (placedCursor.current) return;
@@ -383,6 +429,7 @@ export function Compose({ route, navigation }: NativeStackScreenProps<RootStackP
           />
         ))}
       </Sheet>
+      <TemplateSheet open={templatesOpen} onClose={() => setTemplatesOpen(false)} onChoose={chooseTemplate} />
       <Sheet
         open={choosing}
         title="Dodaj załącznik"
