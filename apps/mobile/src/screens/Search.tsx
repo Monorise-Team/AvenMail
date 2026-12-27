@@ -132,6 +132,7 @@ export function Search({ route, navigation }: NativeStackScreenProps<RootStackPa
               emptyTitle={SEARCH_EMPTY_TITLE}
               emptyDescription={SEARCH_EMPTY_DESCRIPTION}
               grouping={preferences.listGrouping === "date" ? "date" : "none"}
+              starredFirst={false}
               selection={selection}
               keyboardShouldPersistTaps="handled"
               header={

@@ -8,6 +8,7 @@ import {
 } from "@aven/client";
 import {
   canReadMail,
+  canShowStarredFirst,
   changeFolder,
   changeMailboxes,
   changePages,
@@ -19,7 +20,9 @@ import {
   mergeMailboxes,
   nextMailboxesPage,
   periodStart,
+  STARRED_SEARCH,
   withoutMessages,
+  withStarred,
   type AutomaticStep,
   type FilePeriod,
   type FolderChange,
@@ -29,8 +32,9 @@ import {
   type MailFile,
   type Thread,
 } from "@aven/client/display";
-import { MAX_BATCH, type BatchAction, type FilesPage, type NewsletterList } from "@aven/contracts";
+import { MAX_BATCH, type BatchAction, type FilesPage, type FolderRole, type NewsletterList } from "@aven/contracts";
 import {
+  infiniteQueryOptions,
   queryOptions,
   useInfiniteQuery,
   useMutation,
@@ -64,6 +68,7 @@ const FILES = "files";
 const NEWSLETTERS = "newsletters";
 
 const NO_ACCOUNTS: readonly MailAccount[] = [];
+const NO_IDS: readonly string[] = [];
 const NO_FILES: readonly LibraryFile[] = [];
 const NO_FAILED: readonly { accountId: string; error: string }[] = [];
 const NO_NEWSLETTERS: ReadonlyMap<string, NewsletterList | undefined> = new Map();
@@ -170,24 +175,93 @@ export function useFolder(accountId: string | undefined, path: string): Folder |
   return useFolders(accountId).data?.find((folder) => folder.path === path);
 }
 
+const searchQueryOptions = (accountId: string, folder: string, query: string | null) =>
+  infiniteQueryOptions({
+    queryKey: searchKey(accountId, folder, query ?? ""),
+    queryFn: ({ pageParam }) => client.mail.search(accountId, folder, query!, pageParam, PAGE_SIZE),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
+  });
+
+const allMessagesQueryOptions = (queryClient: QueryClient, accountIds: readonly string[], search: string | null) =>
+  infiniteQueryOptions({
+    queryKey: allMessagesKey(accountIds, search),
+    queryFn: ({ pageParam }) =>
+      loadMailboxesPage(
+        pageParam,
+        (accountId, page) => {
+          assertNotRefused(queryClient, accountId);
+          return search !== null
+            ? client.mail.search(accountId, INBOX_PATH, search, page, PAGE_SIZE)
+            : client.mail.messages(accountId, INBOX_PATH, page, PAGE_SIZE);
+        },
+        describeError,
+      ),
+    initialPageParam: { page: 1, accountIds } as MailboxesPageParam,
+    getNextPageParam: nextMailboxesPage,
+  });
+
+/** Pierwsza strona wiadomości z gwiazdką, z tymi samymi kluczami co filtr „Z gwiazdką”. */
+function useStarredThreads(
+  accountIds: readonly string[],
+  folder: string,
+  all: boolean,
+  role: FolderRole | null,
+  enabled: boolean,
+) {
+  const queryClient = useQueryClient();
+  const { preferences } = useAppState();
+  const active = enabled && preferences.starredFirst && canShowStarredFirst(role);
+  const singleId = all ? "" : (accountIds[0] ?? "");
+  const own = useInfiniteQuery({
+    ...searchQueryOptions(singleId, folder, STARRED_SEARCH),
+    enabled: active && !all && singleId !== "",
+  });
+  const shared = useInfiniteQuery({
+    ...allMessagesQueryOptions(queryClient, all ? accountIds : NO_IDS, STARRED_SEARCH),
+    enabled: active && all && accountIds.length > 0,
+  });
+  const threads = useMemo((): Thread[] | null => {
+    if (!active) return null;
+    if (all) {
+      return shared.data ? mergeMailboxes(shared.data.pages, accountIds, preferences.groupThreads).threads : null;
+    }
+    return own.data ? threadsForFolder(uniqueMessages(own.data.pages), preferences.groupThreads, role) : null;
+  }, [accountIds, active, all, own.data, preferences.groupThreads, role, shared.data]);
+  return {
+    threads,
+    isPending: active && (all ? shared.isPending : own.isPending),
+  };
+}
+
 export function useMessages(accountId: string, folder: string) {
   const queryClient = useQueryClient();
   const { preferences } = useAppState();
   const role = useFolder(accountId, folder)?.role ?? null;
+  const singleAccountIds = useMemo(() => [accountId], [accountId]);
   const query = useInfiniteQuery({
     queryKey: messagesKey(accountId, folder),
     queryFn: ({ pageParam }) => client.mail.messages(accountId, folder, pageParam, PAGE_SIZE),
     initialPageParam: 1,
     getNextPageParam: (last) => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
   });
+  const starred = useStarredThreads(singleAccountIds, folder, false, role, true);
+  const threading = preferences.groupThreads && role !== "drafts";
   const messages = useMemo(() => (query.data ? uniqueMessages(query.data.pages) : null), [query.data]);
-  const threads = useMemo(
+  const baseThreads = useMemo(
     () => (messages === null ? null : threadsForFolder(messages, preferences.groupThreads, role)),
     [messages, preferences.groupThreads, role],
+  );
+  const threads = useMemo(
+    () => (baseThreads === null || starred.isPending ? null : withStarred(baseThreads, starred.threads, threading)),
+    [baseThreads, starred.isPending, starred.threads, threading],
   );
   /** Pobiera od nowa najnowszą stronę; starsze doczytają się przy przewijaniu. */
   const refresh = useCallback(async () => {
     queryClient.setQueryData<Pages>(messagesKey(accountId, folder), (data) =>
+      data ? { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) } : data,
+    );
+    queryClient.setQueryData<Pages>(searchKey(accountId, folder, STARRED_SEARCH), (data) =>
       data ? { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) } : data,
     );
     await refreshLists(queryClient, accountId);
@@ -200,10 +274,7 @@ export function useSearch(accountId: string, folder: string, query: string | nul
   const { preferences } = useAppState();
   const role = useFolder(accountId || undefined, folder)?.role ?? null;
   const result = useInfiniteQuery({
-    queryKey: searchKey(accountId, folder, query ?? ""),
-    queryFn: ({ pageParam }) => client.mail.search(accountId, folder, query!, pageParam, PAGE_SIZE),
-    initialPageParam: 1,
-    getNextPageParam: (last) => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
+    ...searchQueryOptions(accountId, folder, query),
     enabled: query !== null && accountId !== "",
   });
   const messages = useMemo(() => (result.data ? uniqueMessages(result.data.pages) : null), [result.data]);
@@ -227,37 +298,37 @@ export function useAllMessages(accountIds: readonly string[], search: string | n
   const queryClient = useQueryClient();
   const { preferences } = useAppState();
   const query = useInfiniteQuery({
-    queryKey: allMessagesKey(accountIds, search),
-    queryFn: ({ pageParam }) =>
-      loadMailboxesPage(
-        pageParam,
-        (accountId, page) => {
-          assertNotRefused(queryClient, accountId);
-          return search !== null
-            ? client.mail.search(accountId, INBOX_PATH, search, page, PAGE_SIZE)
-            : client.mail.messages(accountId, INBOX_PATH, page, PAGE_SIZE);
-        },
-        describeError,
-      ),
-    initialPageParam: { page: 1, accountIds } as MailboxesPageParam,
-    getNextPageParam: nextMailboxesPage,
+    ...allMessagesQueryOptions(queryClient, accountIds, search),
     enabled: enabled && accountIds.length > 0,
   });
+  const starred = useStarredThreads(accountIds, INBOX_PATH, true, "inbox", enabled && search === null);
   const merged = useMemo(
     () => (query.data ? mergeMailboxes(query.data.pages, accountIds, preferences.groupThreads) : null),
     [query.data, accountIds, preferences.groupThreads],
+  );
+  const threads = useMemo(
+    () =>
+      merged === null || starred.isPending
+        ? null
+        : withStarred(merged.threads, starred.threads, preferences.groupThreads),
+    [merged, preferences.groupThreads, starred.isPending, starred.threads],
   );
   const refresh = useCallback(async () => {
     queryClient.setQueryData<MailboxesPages>(allMessagesKey(accountIds, search), (data) =>
       data ? { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) } : data,
     );
+    if (search === null) {
+      queryClient.setQueryData<MailboxesPages>(allMessagesKey(accountIds, STARRED_SEARCH), (data) =>
+        data ? { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) } : data,
+      );
+    }
     // Najpierw foldery: po nich widać, czy skrzynka z odrzuconym hasłem już działa
     await Promise.all(accountIds.map((id) => queryClient.invalidateQueries({ queryKey: foldersKey(id) })));
     await queryClient.invalidateQueries({ queryKey: ["messages", ALL_MAILBOXES] });
   }, [queryClient, accountIds, search]);
   return {
     ...query,
-    threads: merged?.threads ?? null,
+    threads,
     total: merged?.total ?? 0,
     failed: merged?.failed ?? NO_FAILED,
     refresh,
@@ -358,15 +429,26 @@ export function useLoadedThreads(accountIds: readonly string[], folder: string, 
   const { preferences } = useAppState();
   const role = useFolder(accountIds.length === 1 ? accountIds[0] : undefined, folder)?.role ?? null;
   return () => {
+    const effectiveRole = accountIds.length > 1 ? "inbox" : role;
+    const starredFirst = query === null && preferences.starredFirst && canShowStarredFirst(effectiveRole);
     if (accountIds.length > 1) {
       const pages = queryClient.getQueryData<MailboxesPages>(allMessagesKey(accountIds, query))?.pages ?? [];
-      return mergeMailboxes(pages, accountIds, preferences.groupThreads).threads;
+      const base = mergeMailboxes(pages, accountIds, preferences.groupThreads).threads;
+      if (!starredFirst) return base;
+      const starredPages =
+        queryClient.getQueryData<MailboxesPages>(allMessagesKey(accountIds, STARRED_SEARCH))?.pages ?? [];
+      const starred = mergeMailboxes(starredPages, accountIds, preferences.groupThreads).threads;
+      return withStarred(base, starred, preferences.groupThreads);
     }
     const accountId = accountIds[0];
     if (!accountId) return [];
     const key = query === null ? messagesKey(accountId, folder) : searchKey(accountId, folder, query);
     const pages = queryClient.getQueryData<Pages>(key)?.pages ?? [];
-    return threadsForFolder(uniqueMessages(pages), preferences.groupThreads, role);
+    const base = threadsForFolder(uniqueMessages(pages), preferences.groupThreads, role);
+    if (!starredFirst) return base;
+    const starredPages = queryClient.getQueryData<Pages>(searchKey(accountId, folder, STARRED_SEARCH))?.pages ?? [];
+    const starred = threadsForFolder(uniqueMessages(starredPages), preferences.groupThreads, role);
+    return withStarred(base, starred, preferences.groupThreads && role !== "drafts");
   };
 }
 

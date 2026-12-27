@@ -1,22 +1,26 @@
 import {
+  canShowStarredFirst,
   groupingLabel,
   LIST_FILTER_LABELS,
   LIST_FILTERS,
   LIST_GROUPINGS,
+  STARRED_FIRST_LABEL,
   type ListFilter,
   type ListGrouping,
 } from "@aven/client/display";
 import type { FolderRole } from "@aven/contracts";
-import { AppText, OptionItem, Separator, Sheet } from "@monorise-team/mobile/ui";
+import { AppText, OptionItem, Separator, Sheet, SwitchItem } from "@monorise-team/mobile/ui";
 import { StyleSheet } from "react-native";
 
 export interface ListViewSheetProps {
   open: boolean;
   filter: ListFilter;
   grouping: ListGrouping;
+  starredFirst: boolean;
   role: FolderRole | null | undefined;
   onFilterChange: (filter: ListFilter) => void;
   onGroupingChange: (grouping: ListGrouping) => void;
+  onStarredFirstChange: (starredFirst: boolean) => void;
   onClose: () => void;
 }
 
@@ -25,9 +29,11 @@ export function ListViewSheet({
   open,
   filter,
   grouping,
+  starredFirst,
   role,
   onFilterChange,
   onGroupingChange,
+  onStarredFirstChange,
   onClose,
 }: ListViewSheetProps) {
   return (
@@ -61,6 +67,12 @@ export function ListViewSheet({
           }}
         />
       ))}
+      {canShowStarredFirst(role) ? (
+        <>
+          <Separator />
+          <SwitchItem title={STARRED_FIRST_LABEL} value={starredFirst} onChange={onStarredFirstChange} />
+        </>
+      ) : null}
     </Sheet>
   );
 }
