@@ -46,7 +46,7 @@ const ICONS: Record<FileKind, IconComponent> = {
 /** Miniatury jednej wiadomości pobierają się same tylko do tej wielkości, bo telefon często ma limit danych. */
 const THUMBNAILS_LIMIT = 10 * 1024 * 1024;
 
-/** Miniatura zdjęcia, a dla innych plików i do czasu pobrania ikona rodzaju w jego kolorze. */
+/** Ikona rodzaju pliku w jego kolorze. */
 export function FileKindIcon({ file, size = 44, iconSize = 22 }: { file: MailFile; size?: number; iconSize?: number }) {
   const { mode, radius } = useMobileTheme();
   const kind = fileKind(file);
@@ -81,6 +81,7 @@ export function useOpenFile() {
   });
 }
 
+/** Miniatura zdjęcia, a dla innych plików i do czasu pobrania ikona rodzaju. */
 function Thumbnail({ accountId, file, enabled }: { accountId: string; file: MailFile; enabled: boolean }) {
   const [broken, setBroken] = useState(false);
   const { data } = useQuery({ ...fileQuery(accountId, file), enabled });
