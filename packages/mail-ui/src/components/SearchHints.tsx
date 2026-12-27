@@ -13,13 +13,14 @@ export interface SearchHintsProps {
   inputRef: RefObject<HTMLInputElement | null>;
   value: string;
   placeholder: string;
+  shortcut?: string;
   onChange: (value: string) => void;
   onSubmit: () => void;
   onClear: () => void;
 }
 
 /** Pole wyszukiwania z panelem podpowiedzi warunków (`od:`, `temat:`, `ma:załącznik` i innych). */
-export function SearchHints({ inputRef, value, placeholder, onChange, onSubmit, onClear }: SearchHintsProps) {
+export function SearchHints({ inputRef, value, placeholder, shortcut, onChange, onSubmit, onClear }: SearchHintsProps) {
   const listboxId = useId();
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
@@ -43,7 +44,7 @@ export function SearchHints({ inputRef, value, placeholder, onChange, onSubmit, 
         placeholder={placeholder}
         aria-label={placeholder}
         maxLength={SEARCH_MAX_LENGTH}
-        shortcut="/"
+        shortcut={shortcut}
         aria-expanded={open}
         aria-controls={open ? listboxId : undefined}
         aria-autocomplete="list"

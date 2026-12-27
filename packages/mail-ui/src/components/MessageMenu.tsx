@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import type { MessageActions } from "../lib/message-actions.js";
+import { shortcutHint, type ShortcutKeys } from "../lib/shortcuts.js";
 import { FOLDER_ICONS } from "./FolderIcon.js";
 import { MENU_KITS, type MenuKind } from "./menu-kits.js";
 
@@ -48,6 +49,7 @@ interface MessageEntriesProps {
   actions: MessageActions;
   /** Brak, gdy rola nie pozwala wysyłać wiadomości. */
   write?: WriteActions;
+  keys: ShortcutKeys;
 }
 
 export interface MessageMenuItemsProps extends MessageEntriesProps {
@@ -70,7 +72,7 @@ export function MoveMenuItems({
 }
 
 /** Działania możliwe na tych wiadomościach, takie same w menu i w palecie poleceń. */
-export function messageEntries({ threads, folder, folders, actions, write }: MessageEntriesProps) {
+export function messageEntries({ threads, folder, folders, actions, write, keys }: MessageEntriesProps) {
   const messages = threads.flatMap((thread) => thread.messages);
   const uids = messages.map(({ uid }) => uid);
   const role = folders.find(({ path }) => path === folder)?.role;
@@ -85,9 +87,19 @@ export function messageEntries({ threads, folder, folders, actions, write }: Mes
       writing.push({ label: "Pisz dalej", icon: <Pencil />, onSelect: () => write.onContinueDraft(uid) });
     } else {
       writing.push(
-        { label: "Odpowiedz", icon: <Reply />, shortcut: "R", onSelect: () => write.onReply(uid) },
-        { label: "Odpowiedz wszystkim", icon: <ReplyAll />, shortcut: "A", onSelect: () => write.onReplyAll(uid) },
-        { label: "Przekaż dalej", icon: <Forward />, shortcut: "F", onSelect: () => write.onForward(uid) },
+        { label: "Odpowiedz", icon: <Reply />, shortcut: keys.reply || undefined, onSelect: () => write.onReply(uid) },
+        {
+          label: "Odpowiedz wszystkim",
+          icon: <ReplyAll />,
+          shortcut: keys.replyAll || undefined,
+          onSelect: () => write.onReplyAll(uid),
+        },
+        {
+          label: "Przekaż dalej",
+          icon: <Forward />,
+          shortcut: keys.forward || undefined,
+          onSelect: () => write.onForward(uid),
+        },
       );
     }
   }
@@ -104,7 +116,7 @@ export function messageEntries({ threads, folder, folders, actions, write }: Mes
     marking.push({
       label: "Oznacz jako nieprzeczytane",
       icon: <Mail />,
-      shortcut: "U",
+      shortcut: keys.seen || undefined,
       onSelect: () => actions.setFlags(uids, { seen: false }),
     });
   }
@@ -114,13 +126,13 @@ export function messageEntries({ threads, folder, folders, actions, write }: Mes
       ? {
           label: "Usuń gwiazdkę",
           icon: <StarOff />,
-          shortcut: "S",
+          shortcut: keys.star || undefined,
           onSelect: () => actions.setFlags(uids, { flagged: false }),
         }
       : {
           label: "Oznacz gwiazdką",
           icon: <Star />,
-          shortcut: "S",
+          shortcut: keys.star || undefined,
           onSelect: () =>
             actions.setFlags(
               threads.map(({ latest }) => latest.uid),
@@ -131,7 +143,12 @@ export function messageEntries({ threads, folder, folders, actions, write }: Mes
 
   const taking: MessageEntry[] = [];
   if (archive) {
-    taking.push({ label: "Archiwizuj", icon: <Archive />, shortcut: "E", onSelect: () => archive(uids) });
+    taking.push({
+      label: "Archiwizuj",
+      icon: <Archive />,
+      shortcut: keys.archive || undefined,
+      onSelect: () => archive(uids),
+    });
   }
   if (role === "junk") {
     taking.push({ label: "To nie spam", icon: <ShieldCheck />, onSelect: () => actions.move(uids, "INBOX") });
@@ -139,14 +156,14 @@ export function messageEntries({ threads, folder, folders, actions, write }: Mes
     taking.push({
       label: "Oznacz jako spam",
       icon: <ShieldAlert />,
-      shortcut: "!",
+      shortcut: keys.junk || undefined,
       onSelect: () => actions.move(uids, junk.path),
     });
   }
   const removing: MessageEntry = {
     label: role === "trash" ? "Usuń na stałe" : "Usuń",
     icon: <Trash2 />,
-    shortcut: "#",
+    shortcut: keys.remove || undefined,
     danger: true,
     onSelect: () => actions.remove(uids),
   };
@@ -159,8 +176,8 @@ export function MessageMenuItems({ kind, ...props }: MessageMenuItemsProps) {
   const uids = threads.flatMap((thread) => thread.messages.map(({ uid }) => uid));
   const { writing, marking, taking, removing } = messageEntries(props);
 
-  const item = ({ label, ...entry }: MessageEntry) => (
-    <Item key={label} {...entry}>
+  const item = ({ label, shortcut, ...entry }: MessageEntry) => (
+    <Item key={label} {...entry} shortcut={shortcut ? shortcutHint(shortcut) : undefined}>
       {label}
     </Item>
   );

@@ -15,6 +15,7 @@ import { ArrowLeftRight, LogOut, Settings } from "lucide-react";
 import { switchAccountHref } from "../lib/access.js";
 import { appSwitchHref } from "../lib/app-links.js";
 import { useMailClient } from "../lib/context.js";
+import { FIXED_SHORTCUTS } from "../lib/shortcuts.js";
 import { APPEARANCE_SECTION, openHash, VIEW_HASHES, type AppView } from "../lib/views.js";
 
 /** Kończy sesję AvenMail i otwiera wybór konta Monorise (ADR-0116). Działa tylko w przeglądarce. */
@@ -25,8 +26,8 @@ export function switchAccount(): void {
 
 /** Skróty „Ustawień” wspólne dla wszystkich aplikacji Monorise. */
 const SETTINGS_HOTKEYS = {
-  "g o": () => openHash(VIEW_HASHES.settings),
-  "g w": () => openHash(APPEARANCE_SECTION.href),
+  [FIXED_SHORTCUTS.settings]: () => openHash(VIEW_HASHES.settings),
+  [FIXED_SHORTCUTS.appearance]: () => openHash(APPEARANCE_SECTION.href),
 };
 
 export function useSettingsHotkeys(): void {

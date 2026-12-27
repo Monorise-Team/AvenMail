@@ -1,8 +1,7 @@
 "use client";
 
 import { UNDO_SECONDS } from "@aven/client/display";
-import { Button, SettingRow, SettingSection, SettingToggleRow, Select } from "@monorise-team/ui";
-import { Keyboard } from "lucide-react";
+import { formatShortcut, SettingRow, SettingSection, SettingToggleRow, Select } from "@monorise-team/ui";
 import { useState } from "react";
 import { useMailClient } from "../lib/context.js";
 import { notificationPermission } from "../lib/new-mail.js";
@@ -16,6 +15,7 @@ import {
   type MarkReadMode,
   type ReadingPane,
 } from "../lib/preferences.js";
+import { useShortcuts } from "../lib/shortcuts.js";
 
 const READING_PANE_LABELS: Record<ReadingPane, string> = {
   right: "Z prawej strony listy",
@@ -34,12 +34,21 @@ const DEFAULT_REPLY_LABELS: Record<DefaultReply, string> = {
   all: "Do wszystkich",
 };
 
-/** „Ustawienia”, „Poczta”: czytanie, cofanie wysyłki, powiadomienia i ściąga ze skrótami. */
-export function MailPreferences({ onShowShortcuts }: { onShowShortcuts: () => void }) {
+/** „Ustawienia”, „Poczta”: czytanie, cofanie wysyłki i powiadomienia. */
+export function MailPreferences() {
   const { platform } = useMailClient();
   const { readingPane, markRead, defaultReply, groupThreads, undoSeconds, notifications } = usePreferences();
+  const { keys } = useShortcuts();
   // Przeglądarka pyta o zgodę dopiero po kliknięciu i sama nie mówi o jej zmianie
   const [permission, setPermission] = useState(() => notificationPermission(platform));
+  const replyDescription = [
+    keys.reply
+      ? `Wybiera działanie pierwszego przycisku odpowiedzi i klawisza ${formatShortcut(keys.reply)}.`
+      : "Wybiera działanie pierwszego przycisku odpowiedzi.",
+    keys.replyAll ? `Klawisz ${formatShortcut(keys.replyAll)} zawsze odpowiada wszystkim.` : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   const changeNotifications = async (on: boolean) => {
     if (on && permission === "default") {
@@ -93,7 +102,7 @@ export function MailPreferences({ onShowShortcuts }: { onShowShortcuts: () => vo
         />
         <SettingRow
           label="Domyślna odpowiedź"
-          description="Wybiera działanie pierwszego przycisku odpowiedzi i klawisza R. Klawisz A zawsze odpowiada wszystkim."
+          description={replyDescription}
           control={
             <Select
               value={defaultReply}
@@ -149,15 +158,6 @@ export function MailPreferences({ onShowShortcuts }: { onShowShortcuts: () => vo
             onCheckedChange={(on) => void changeNotifications(on)}
           />
         ) : null}
-        <SettingRow
-          label="Skróty klawiszowe"
-          description="Całą pocztę da się obsłużyć z klawiatury, a paleta poleceń otwiera się pod Ctrl albo ⌘ i K."
-          control={
-            <Button variant="secondary" icon={<Keyboard aria-hidden />} onClick={onShowShortcuts}>
-              Pokaż skróty
-            </Button>
-          }
-        />
       </SettingSection>
     </>
   );
