@@ -1,6 +1,7 @@
 import type { MessageSummary } from "@aven/contracts";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  canShowStarredFirst,
   DEFAULT_LIST_GROUPING,
   filteredSearch,
   filterEmptyState,
@@ -9,8 +10,12 @@ import {
   LIST_FILTER_LABELS,
   LIST_FILTERS,
   LIST_GROUPINGS,
+  rowNumber,
   SEARCH_MAX_LENGTH,
+  STARRED_FIRST_LABEL,
+  STARRED_SEARCH,
   visibleThreads,
+  withStarred,
   type Thread,
 } from "../src/display/index.js";
 
@@ -91,7 +96,7 @@ describe("widok listy", () => {
       thread(6, { date: localIso(2026, 9, 20, 12, 0) }),
     ];
 
-    const groups = groupList(items, "date", "inbox", now);
+    const groups = groupList(items, "date", "inbox", { now });
     expect(groups.map((g) => [g.title, g.threads.map((t) => t.latest.uid)])).toEqual([
       ["Dzisiaj", [1]],
       ["Wczoraj", [2]],
@@ -115,7 +120,7 @@ describe("widok listy", () => {
       ],
       "date",
       "inbox",
-      monday,
+      { now: monday },
     );
     expect(octoberGroups.map((g) => [g.title, g.threads.map((t) => t.latest.uid)])).toEqual([
       ["Dzisiaj", [1]],
@@ -138,7 +143,7 @@ describe("widok listy", () => {
       ],
       "date",
       "inbox",
-      newYear,
+      { now: newYear },
     );
     expect(yearGroups.map((g) => [g.title, g.threads.map((t) => t.latest.uid)])).toEqual([
       ["Dzisiaj", [1]],
@@ -158,7 +163,7 @@ describe("widok listy", () => {
       [thread(1, { date: localIso(2026, 3, 28, 23, 30) }), thread(2, { date: localIso(2026, 3, 29, 0, 30) })],
       "date",
       "inbox",
-      afterSpring,
+      { now: afterSpring },
     );
     expect(springGroups.map((g) => [g.title, g.threads.map((t) => t.latest.uid)])).toEqual([
       ["Dzisiaj", [2]],
@@ -171,7 +176,7 @@ describe("widok listy", () => {
       [thread(1, { date: localIso(2026, 10, 25, 0, 15) }), thread(2, { date: localIso(2026, 10, 24, 23, 45) })],
       "date",
       "inbox",
-      afterAutumn,
+      { now: afterAutumn },
     );
     expect(autumnGroups.map((g) => [g.title, g.threads.map((t) => t.latest.uid)])).toEqual([
       ["Dzisiaj", [1]],
@@ -196,7 +201,7 @@ describe("widok listy", () => {
       ],
       "date",
       "inbox",
-      now,
+      { now },
     );
 
     expect(groups.map((g) => ({ title: g.title, uids: g.threads.map((t) => t.latest.uid), unread: g.unread }))).toEqual(
@@ -261,6 +266,163 @@ describe("widok listy", () => {
     );
     expect(visibleThreads(groups, (group) => group.id === "sender:anna@acme.test").map((t) => t.latest.uid)).toEqual([
       2,
+    ]);
+  });
+
+  it("sprawdza, kiedy wolno pokazać „Z gwiazdką na górze” i dzieli zapytanie z filtrem", () => {
+    expect(STARRED_FIRST_LABEL).toBe("Z gwiazdką na górze");
+    expect(STARRED_SEARCH).toBe(filteredSearch("starred", null));
+
+    for (const role of ["inbox", "sent", "archive", "all", null, undefined] as const) {
+      expect(canShowStarredFirst(role)).toBe(true);
+      expect(canShowStarredFirst(role, "all", null)).toBe(true);
+      expect(canShowStarredFirst(role, "all", "   ")).toBe(true);
+      expect(canShowStarredFirst(role, "unread", null)).toBe(false);
+      expect(canShowStarredFirst(role, "starred", null)).toBe(false);
+      expect(canShowStarredFirst(role, "all", "faktura")).toBe(false);
+    }
+    for (const role of ["drafts", "junk", "trash"] as const) {
+      expect(canShowStarredFirst(role)).toBe(false);
+      expect(canShowStarredFirst(role, "all", null)).toBe(false);
+    }
+  });
+
+  it("dopisuje starsze wiadomości z gwiazdką, łączy odpowiedzi w obrębie skrzynki i zachowuje referencję", () => {
+    const newer = thread(10, { date: "2026-12-20T12:00:00.000Z" });
+    const reply = thread(20, {
+      messageId: "<reply@acme.test>",
+      inReplyTo: "<old@acme.test>",
+      references: ["<old@acme.test>"],
+      date: "2026-12-19T12:00:00.000Z",
+    });
+    const oldStarred = thread(1, {
+      messageId: "<old@acme.test>",
+      date: "2025-11-01T10:00:00.000Z",
+      flagged: true,
+    });
+    const standaloneStarred = thread(2, {
+      messageId: "<alone@acme.test>",
+      date: "2025-10-01T10:00:00.000Z",
+      flagged: true,
+    });
+    const lostStar = thread(3, {
+      messageId: "<lost@acme.test>",
+      date: "2025-09-01T10:00:00.000Z",
+      flagged: false,
+    });
+    const rows = [newer, reply];
+
+    // Bez nowych wiadomości z gwiazdką zwraca dokładnie tę samą tablicę
+    expect(withStarred(rows, [], true)).toBe(rows);
+    expect(withStarred(rows, [lostStar], true)).toBe(rows);
+    expect(withStarred(rows, [thread(10, { flagged: true })], true)).toBe(rows);
+    expect(withStarred(rows, null, true)).toBe(rows);
+
+    // Z grupowaniem stara wiadomość łączy się z odpowiedzią na jej miejscu, a osobna idzie na koniec
+    const merged = withStarred(rows, [oldStarred, standaloneStarred, lostStar], true);
+    expect(merged.map((item) => item.messages.map((m) => m.uid))).toEqual([[10], [20, 1], [2]]);
+
+    // Bez grupowania każda dodana wiadomość jest osobnym wierszem na końcu
+    const flat = withStarred(rows, [oldStarred, standaloneStarred, lostStar], false);
+    expect(flat.map((item) => item.messages.map((m) => m.uid))).toEqual([[10], [20], [1], [2]]);
+
+    // Dwie skrzynki o tym samym Message-ID nie łączą się
+    const box0Reply = thread(rowNumber(0, 20), {
+      messageId: "<reply0@acme.test>",
+      inReplyTo: "<same@acme.test>",
+      references: ["<same@acme.test>"],
+      date: "2026-12-19T12:00:00.000Z",
+    });
+    const box1Other = thread(rowNumber(1, 30), {
+      messageId: "<other1@acme.test>",
+      date: "2026-12-18T12:00:00.000Z",
+    });
+    const box1Starred = thread(rowNumber(1, 5), {
+      messageId: "<same@acme.test>",
+      date: "2025-11-01T10:00:00.000Z",
+      flagged: true,
+    });
+    const box0Starred = thread(rowNumber(0, 6), {
+      messageId: "<same@acme.test>",
+      date: "2025-11-02T10:00:00.000Z",
+      flagged: true,
+    });
+    const cross = withStarred([box0Reply, box1Other], [box1Starred, box0Starred], true);
+    expect(cross.map((item) => item.messages.map((m) => m.uid))).toEqual([
+      [rowNumber(0, 20), rowNumber(0, 6)],
+      [rowNumber(1, 30)],
+      [rowNumber(1, 5)],
+    ]);
+  });
+
+  it("ustawia grupę „Z gwiazdką” jako pierwszą we wszystkich grupowaniach i nie zmienia listy bez gwiazdek", () => {
+    const now = new Date(2026, 11, 20, 12, 0);
+    const plain = [
+      thread(1, { date: localIso(2026, 12, 20, 10, 0), seen: false }),
+      thread(2, { date: localIso(2026, 12, 19, 10, 0), seen: true }),
+    ];
+    expect(groupList(plain, "date", "inbox", { now, starredFirst: true })).toEqual(
+      groupList(plain, "date", "inbox", { now }),
+    );
+    expect(groupList(plain, "sender", "inbox", { starredFirst: true })).toEqual(groupList(plain, "sender", "inbox"));
+    expect(groupList(plain, "none", "inbox", { starredFirst: true })).toEqual(groupList(plain, "none", "inbox"));
+
+    const olderMsg = thread(11, {
+      date: localIso(2026, 12, 10, 9, 0),
+      flagged: true,
+      seen: false,
+    }).latest;
+    const newerReply = thread(12, {
+      date: localIso(2026, 12, 19, 15, 0),
+      flagged: false,
+      seen: true,
+    }).latest;
+    const starredConversation: Thread = { latest: newerReply, messages: [newerReply, olderMsg] };
+    const starredNewest = thread(13, {
+      date: localIso(2026, 12, 20, 11, 0),
+      flagged: true,
+      seen: true,
+      from: { name: "Ewa Maj", address: "ewa@acme.test" },
+    });
+    const starredOldest = thread(14, {
+      date: localIso(2026, 12, 1, 8, 0),
+      flagged: true,
+      seen: false,
+      from: { name: "Piotr Lis", address: "piotr@acme.test" },
+    });
+    const regular = thread(15, {
+      date: localIso(2026, 12, 20, 9, 0),
+      seen: false,
+      from: { name: "Jan Kowalski", address: "jan@acme.test" },
+    });
+    const all = [regular, starredOldest, starredConversation, starredNewest];
+
+    const byDate = groupList(all, "date", "inbox", { now, starredFirst: true });
+    expect(
+      byDate.map((g) => ({ id: g.id, title: g.title, uids: g.threads.map((t) => t.latest.uid), unread: g.unread })),
+    ).toEqual([
+      { id: "starred", title: "Z gwiazdką", uids: [13, 12, 14], unread: 2 },
+      { id: "today", title: "Dzisiaj", uids: [15], unread: 1 },
+    ]);
+
+    const bySender = groupList(all, "sender", "inbox", { now, starredFirst: true });
+    expect(bySender.map((g) => ({ id: g.id, title: g.title, uids: g.threads.map((t) => t.latest.uid) }))).toEqual([
+      { id: "starred", title: "Z gwiazdką", uids: [13, 12, 14] },
+      { id: "sender:jan@acme.test", title: "Jan Kowalski", uids: [15] },
+    ]);
+
+    const flat = groupList(all, "none", "inbox", { now, starredFirst: true });
+    expect(
+      flat.map((g) => ({ id: g.id, title: g.title, uids: g.threads.map((t) => t.latest.uid), unread: g.unread })),
+    ).toEqual([
+      { id: "starred", title: "Z gwiazdką", uids: [13, 12, 14], unread: 2 },
+      { id: "all", title: "Pozostałe", uids: [15], unread: 1 },
+    ]);
+
+    // Gdy wszystkie rozmowy mają gwiazdkę, nie tworzy pustej grupy „Pozostałe”
+    const onlyStarred = groupList([starredOldest, starredNewest], "none", "inbox", { now, starredFirst: true });
+    expect(onlyStarred.map((g) => ({ id: g.id, title: g.title, uids: g.threads.map((t) => t.latest.uid) }))).toEqual([
+      { id: "starred", title: "Z gwiazdką", uids: [13, 14] },
     ]);
   });
 });

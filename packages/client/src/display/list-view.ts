@@ -1,7 +1,8 @@
-import type { FolderRole } from "@aven/contracts";
+import type { FolderRole, MessageSummary } from "@aven/contracts";
+import { rowSource } from "./all-mailboxes.js";
 import { listPerson } from "./format.js";
 import { SEARCH_MAX_LENGTH } from "./search.js";
-import type { Thread } from "./threads.js";
+import { groupThreads, type Thread } from "./threads.js";
 
 /** Filtry listy wiadomości i grupowanie wspólne dla przeglądarki, komputera i telefonu. */
 export const LIST_FILTERS = ["all", "unread", "starred", "attachments", "read"] as const;
@@ -52,6 +53,107 @@ export function filteredSearch(filter: ListFilter, search: string | null): strin
   return text ? `${condition} ${text}`.slice(0, SEARCH_MAX_LENGTH).trimEnd() : condition;
 }
 
+export const STARRED_FIRST_LABEL = "Z gwiazdką na górze";
+/** Zapytanie filtra „Z gwiazdką”, żeby współdzielić pamięć podręczną z tym filtrem. */
+export const STARRED_SEARCH: string = filteredSearch("starred", null)!;
+
+export function canShowStarredFirst(
+  role: FolderRole | null | undefined,
+  filter: ListFilter = "all",
+  search?: string | null,
+): boolean {
+  return role !== "drafts" && role !== "junk" && role !== "trash" && filter === "all" && !search?.trim();
+}
+
+/**
+ * Dopisuje do listy wiadomości z gwiazdką, których jeszcze na niej nie ma. Łączy rozmowy tylko w obrębie jednej
+ * skrzynki, żeby wiadomości z różnych skrzynek o tym samym `Message-ID` zostały osobno.
+ */
+export function withStarred(
+  rows: Thread[],
+  starred: readonly Thread[] | null | undefined,
+  threading: boolean,
+): Thread[];
+export function withStarred(
+  rows: readonly Thread[],
+  starred: readonly Thread[] | null | undefined,
+  threading: boolean,
+): readonly Thread[];
+export function withStarred(
+  rows: readonly Thread[],
+  starred: readonly Thread[] | null | undefined,
+  threading: boolean,
+): readonly Thread[] {
+  if (!starred?.length) return rows;
+
+  const existing = new Set<number>();
+  for (const row of rows) {
+    for (const item of row.messages) existing.add(item.uid);
+  }
+
+  const added: MessageSummary[] = [];
+  const addedUids = new Set<number>();
+  for (const thread of starred) {
+    for (const item of thread.messages) {
+      if (!item.flagged || existing.has(item.uid) || addedUids.has(item.uid)) continue;
+      addedUids.add(item.uid);
+      added.push(item);
+    }
+  }
+  if (added.length === 0) return rows;
+
+  if (!threading) return [...rows, ...added.map((item) => ({ latest: item, messages: [item] }))];
+
+  const rowOrder = new Map<number, number>();
+  rows.forEach((row, index) => {
+    for (const item of row.messages) rowOrder.set(item.uid, index);
+  });
+  const addedOrder = new Map<number, number>();
+  added.forEach((item, index) => addedOrder.set(item.uid, index));
+
+  const touchedMailboxes = new Set<number>();
+  const addedByMailbox = new Map<number, MessageSummary[]>();
+  for (const item of added) {
+    const { mailbox } = rowSource(item.uid);
+    touchedMailboxes.add(mailbox);
+    const list = addedByMailbox.get(mailbox);
+    if (list) list.push(item);
+    else addedByMailbox.set(mailbox, [item]);
+  }
+
+  const entries: { group: 0 | 1; order: number; thread: Thread }[] = [];
+  const rowsByMailbox = new Map<number, MessageSummary[]>();
+  rows.forEach((row, index) => {
+    const { mailbox } = rowSource(row.latest.uid);
+    if (!touchedMailboxes.has(mailbox)) {
+      entries.push({ group: 0, order: index, thread: row });
+      return;
+    }
+    const list = rowsByMailbox.get(mailbox);
+    if (list) list.push(...row.messages);
+    else rowsByMailbox.set(mailbox, [...row.messages]);
+  });
+
+  for (const mailbox of touchedMailboxes) {
+    const combined = [...(rowsByMailbox.get(mailbox) ?? []), ...(addedByMailbox.get(mailbox) ?? [])];
+    for (const thread of groupThreads(combined)) {
+      let minRow = Infinity;
+      let minAdded = Infinity;
+      for (const item of thread.messages) {
+        const existingIndex = rowOrder.get(item.uid);
+        if (existingIndex !== undefined && existingIndex < minRow) minRow = existingIndex;
+        const addedIndex = addedOrder.get(item.uid);
+        if (addedIndex !== undefined && addedIndex < minAdded) minAdded = addedIndex;
+      }
+      if (minRow < Infinity) entries.push({ group: 0, order: minRow, thread });
+      else entries.push({ group: 1, order: minAdded, thread });
+    }
+  }
+
+  entries.sort((a, b) => a.group - b.group || a.order - b.order);
+  return entries.map((entry) => entry.thread);
+}
+
 export const LIST_GROUPINGS = ["date", "sender", "none"] as const;
 export type ListGrouping = (typeof LIST_GROUPINGS)[number];
 
@@ -86,6 +188,18 @@ const localDay = (date: Date): number =>
 const capitalize = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 const isThreadUnread = (thread: Thread): boolean => thread.messages.some((item) => !item.seen);
+const isThreadStarred = (thread: Thread): boolean => thread.messages.some((item) => item.flagged);
+
+function compareNewestFirst(a: Thread, b: Thread): number {
+  const left = Date.parse(a.latest.date);
+  const right = Date.parse(b.latest.date);
+  const leftInvalid = Number.isNaN(left);
+  const rightInvalid = Number.isNaN(right);
+  if (leftInvalid && rightInvalid) return 0;
+  if (leftInvalid) return 1;
+  if (rightInvalid) return -1;
+  return right - left;
+}
 
 interface DateBucket {
   readonly id: string;
@@ -148,48 +262,76 @@ export function groupByDate<T>(items: readonly T[], dateOf: (item: T) => string,
     .map(({ meta, items: own }) => ({ id: meta.id, title: meta.title, items: own }));
 }
 
+export interface GroupListOptions {
+  readonly starredFirst?: boolean;
+  readonly now?: Date;
+}
+
 /** Układa wiersze listy w grupy według daty, osoby albo zostawia jedną listę bez nagłówka. */
 export function groupList(
   threads: readonly Thread[],
   grouping: ListGrouping,
   role: FolderRole | null | undefined,
-  now = new Date(),
+  options: GroupListOptions = {},
 ): ThreadGroup[] {
   if (threads.length === 0) return [];
 
-  if (grouping === "none") {
-    return [
-      {
-        id: "all",
-        title: "",
-        threads: [...threads],
-        unread: threads.filter(isThreadUnread).length,
-      },
-    ];
+  let starredGroup: ThreadGroup | null = null;
+  let rest: readonly Thread[] = threads;
+  if (options.starredFirst) {
+    const starred: Thread[] = [];
+    const others: Thread[] = [];
+    for (const thread of threads) {
+      if (isThreadStarred(thread)) starred.push(thread);
+      else others.push(thread);
+    }
+    if (starred.length > 0) {
+      starred.sort(compareNewestFirst);
+      starredGroup = {
+        id: "starred",
+        title: "Z gwiazdką",
+        threads: starred,
+        unread: starred.filter(isThreadUnread).length,
+      };
+      if (others.length === 0) return [starredGroup];
+      rest = others;
+    }
   }
 
-  if (grouping === "sender") {
-    const groups = new Map<string, { id: string; title: string; threads: Thread[]; unread: number }>();
-    for (const thread of threads) {
+  let groups: ThreadGroup[];
+  if (grouping === "none") {
+    groups = [
+      {
+        id: "all",
+        title: starredGroup ? "Pozostałe" : "",
+        threads: [...rest],
+        unread: rest.filter(isThreadUnread).length,
+      },
+    ];
+  } else if (grouping === "sender") {
+    const byPerson = new Map<string, { id: string; title: string; threads: Thread[]; unread: number }>();
+    for (const thread of rest) {
       const person = listPerson(thread.latest, role);
       const key = person.address.trim().toLowerCase();
-      let group = groups.get(key);
+      let group = byPerson.get(key);
       if (!group) {
         group = { id: `sender:${key}`, title: person.name, threads: [], unread: 0 };
-        groups.set(key, group);
+        byPerson.set(key, group);
       }
       group.threads.push(thread);
       if (isThreadUnread(thread)) group.unread += 1;
     }
-    return [...groups.values()];
+    groups = [...byPerson.values()];
+  } else {
+    groups = groupByDate(rest, ({ latest }) => latest.date, options.now ?? new Date()).map(({ id, title, items }) => ({
+      id,
+      title,
+      threads: items,
+      unread: items.filter(isThreadUnread).length,
+    }));
   }
 
-  return groupByDate(threads, ({ latest }) => latest.date, now).map(({ id, title, items }) => ({
-    id,
-    title,
-    threads: items,
-    unread: items.filter(isThreadUnread).length,
-  }));
+  return starredGroup ? [starredGroup, ...groups] : groups;
 }
 
 /** Wiersze w kolejności na ekranie, z pominięciem zwiniętych grup. */
