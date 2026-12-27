@@ -159,9 +159,15 @@ function serialize(nodes: DocumentFragment): string {
 
 const SIGNATURE_TAGS = "p br strong em u s a h1 h2 h3 ul ol li blockquote pre code hr".split(" ");
 
+const cleanContent = (html: string, tags: string[], attributes: string[]): string =>
+  DOMPurify.sanitize(html, { ALLOWED_TAGS: tags, ALLOWED_ATTR: attributes, ALLOW_DATA_ATTR: false });
+
 /** Podpis z serwera: tylko to, co umie edytor podpisu, bez obrazów, stylów i skryptów. */
-export const cleanSignature = (html: string): string =>
-  DOMPurify.sanitize(html, { ALLOWED_TAGS: SIGNATURE_TAGS, ALLOWED_ATTR: ["href", "start"], ALLOW_DATA_ATTR: false });
+export const cleanSignature = (html: string): string => cleanContent(html, SIGNATURE_TAGS, ["href", "start"]);
+
+/** Szablon albo podpis firmowy, który mogła napisać inna osoba: to samo co w podpisie i pola do wypełnienia. */
+export const cleanTemplate = (html: string): string =>
+  cleanContent(html, [...SIGNATURE_TAGS, "span"], ["href", "start", "data-field"]);
 
 /**
  * HTML wiadomości do ramki bez skryptów: DOMPurify usuwa skrypty i obsługę zdarzeń, a polityka CSP w ramce

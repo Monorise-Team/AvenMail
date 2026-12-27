@@ -80,6 +80,31 @@
     cursor: text;
   }
 
+  /* Pole szablonu: samą nazwę ma przy pisaniu szablonu, a w wiadomości wartość albo prośbę o nią. */
+  .aven-field {
+    padding: 1px 4px;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--mr-text-primary) 10%, transparent);
+    cursor: default;
+  }
+
+  .aven-field[data-state="filled"] {
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    text-decoration: underline dotted var(--mr-text-tertiary);
+    text-underline-offset: 3px;
+  }
+
+  .aven-field[data-state="empty"] {
+    background: color-mix(in srgb, var(--mr-warning) 28%, transparent);
+  }
+
+  .aven-field.ProseMirror-selectednode {
+    outline: 2px solid var(--mr-accent);
+    outline-offset: 1px;
+  }
+
   .aven-editor hr {
     margin: 12px 0;
     border: 0;

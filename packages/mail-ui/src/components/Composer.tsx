@@ -1,7 +1,17 @@
 "use client";
 
-import { draftToSend, messageHtml, sizeProblem, type Draft } from "@aven/client/display";
-import type { MailAccount, MessageRef } from "@aven/contracts";
+import {
+  draftToSend,
+  fillDraft,
+  fillHtml,
+  messageHtml,
+  ownFields,
+  recipientName,
+  sizeProblem,
+  type Draft,
+  type FieldValues,
+} from "@aven/client/display";
+import type { MailAccount, MailTemplate, Me, MessageRef, TemplateField } from "@aven/contracts";
 import {
   Button,
   cn,
@@ -37,6 +47,7 @@ import {
   useEffectEvent,
   useId,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -45,7 +56,7 @@ import {
 import { useMailClient } from "../lib/context.js";
 import { useDraftSaving } from "../lib/draft-saving.js";
 import { filesFrom, useFileDrop } from "../lib/files.js";
-import { splitContent } from "../lib/html.js";
+import { cleanTemplate, splitContent } from "../lib/html.js";
 import type { OutgoingMessage, ReplyOrigin } from "../lib/outbox.js";
 import { usePreferences } from "../lib/preferences.js";
 import { swapSignature } from "../lib/signature.js";
@@ -53,7 +64,8 @@ import type { WritingHandle, WritingPlacement } from "../lib/writing.js";
 import { AddressField } from "./AddressField.js";
 import { DraftAttachments } from "./Attachments.js";
 import { MessageBody } from "./MessageBody.js";
-import { insertImages, RichText, useRichEditor } from "./RichText.js";
+import { insertImages, RichText, useMenuInsert, useRichEditor } from "./RichText.js";
+import { MissingFieldsDialog, TemplateMenu } from "./TemplateMenu.js";
 
 const KINDS: Record<ReplyOrigin["kind"], { label: string; icon: ReactNode }> = {
   reply: { label: "Odpowiedź", icon: <Reply /> },
@@ -80,6 +92,7 @@ export function Composer({
   placement = "window",
   front = true,
   kind,
+  person,
   account,
   senders = [],
   draft,
@@ -99,6 +112,8 @@ export function Composer({
   front?: boolean;
   /** Brak dla nowej wiadomości i wersji roboczej. */
   kind?: ReplyOrigin["kind"];
+  /** Dane osoby, które szablon wpisuje w treść. */
+  person: Pick<Me, "employee" | "organization">;
   /** Skrzynka, z której wiadomość wychodzi i w której leży jej wersja robocza. */
   account: Pick<MailAccount, "id" | "email" | "displayName" | "signature">;
   /** Skrzynki do wyboru w „Od”; odpowiedź i przekazanie zawsze wychodzą ze skrzynki oryginału. */
@@ -140,6 +155,8 @@ export function Composer({
   const [closing, setClosing] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [moving, setMoving] = useState(false);
+  /** Puste pola, o które pytamy przed wysłaniem. */
+  const [asked, setAsked] = useState<{ fields: TemplateField[]; archive: boolean } | null>(null);
 
   const busy = closing || discarding || moving;
 
@@ -163,6 +180,7 @@ export function Composer({
       if (sizeProblem(next) || sizeProblem(current)) setInvalid(sizeProblem(next));
       return next;
     });
+  const recipient = recipientName(value.to, contacts);
   const editor = useRichEditor({
     content: initial.editor,
     label: "Treść",
@@ -170,8 +188,14 @@ export function Composer({
     // Nowa odpowiedź zaczyna się nad podpisem, a zaczęta wcześniej tam, gdzie kończy się tekst
     autoFocus: draft.to ? (draft.saved || unsaved ? "end" : "start") : false,
     onImages: (images) => void addImages(images),
+    fieldValues: useMemo(() => ({ recipient }), [recipient]),
     onChange: (html) => changeContent(html, quote),
   });
+  const { insert, onCloseAutoFocus } = useMenuInsert(editor);
+  function insertTemplate({ subject, content }: MailTemplate) {
+    insert(cleanTemplate(fillHtml(content, ownFields(person))));
+    if (subject) update((current) => (current.subject.trim() ? current : { ...current, subject }));
+  }
   async function addImages(images: readonly File[]) {
     const failed = await insertImages(editor, images);
     if (failed.length) setInvalid(`Tego obrazu nie da się wstawić w treść: ${failed[0]!.name}. Dodaj go jako plik.`);
@@ -217,12 +241,24 @@ export function Composer({
 
   function submit(archive = false) {
     if (busy) return;
-    const latest = saving.getLatest();
-    const ready = draftToSend(latest);
-    if ("problem" in ready) return setInvalid(ready.problem);
+    const filled = fillDraft(saving.getLatest(), { recipient });
+    const ready = draftToSend(filled);
+    if ("problem" in ready) {
+      if (ready.missing) setAsked({ fields: ready.missing, archive });
+      else setInvalid(ready.problem);
+      return;
+    }
+    // Po „Cofnij” i w wersjach roboczych ma być to samo, co wyszło
+    saving.update(filled);
     // Czekająca na „Cofnij” wiadomość leży w wersjach roboczych, więc zamknięcie karty jej nie zgubi
-    onSend({ accountId, subject: latest.subject, prepared: saving.prepareSend({ save: undoSeconds > 0 }) }, archive);
+    onSend({ accountId, subject: filled.subject, prepared: saving.prepareSend({ save: undoSeconds > 0 }) }, archive);
     onClose();
+  }
+
+  function sendFilled(values: FieldValues, archive: boolean) {
+    setAsked(null);
+    editor.commands.setContent(fillHtml(editor.getHTML(), values), { emitUpdate: true });
+    submit(archive);
   }
 
   async function handleClose() {
@@ -463,7 +499,7 @@ export function Composer({
             </p>
           ) : null}
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <div className="mr-auto flex items-center gap-3">
+            <div className="mr-auto flex items-center gap-2">
               <input
                 ref={picker}
                 type="file"
@@ -485,6 +521,7 @@ export function Composer({
               >
                 Dodaj pliki
               </Button>
+              <TemplateMenu disabled={busy} onChoose={insertTemplate} onCloseAutoFocus={onCloseAutoFocus} />
               <span className="text-xs text-text-tertiary @max-3xl:hidden">Ctrl albo ⌘ + Enter wysyła</span>
             </div>
             <Button type="button" variant="secondary" size="md" disabled={busy} onClick={() => void handleDiscard()}>
@@ -510,6 +547,13 @@ export function Composer({
           </div>
         </footer>
       </form>
+      {asked ? (
+        <MissingFieldsDialog
+          fields={asked.fields}
+          onCancel={() => setAsked(null)}
+          onConfirm={(values) => sendFilled(values, asked.archive)}
+        />
+      ) : null}
     </section>
   );
 }

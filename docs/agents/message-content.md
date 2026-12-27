@@ -62,6 +62,8 @@ Przykład: szablon „Oferta” zaczyna się od „Dzień dobry, [imię i nazwis
 - Swoje dane (`ownFields`) wypełniamy przy wstawianiu. Odbiorcę (`recipientName`) dopiero z pola „Do”, tuż przed wysłaniem (`fillDraft`), bo osoba może go jeszcze zmienić. Przy kilku odbiorcach pole zostaje puste.
 - `draftToSend` nie wypuszcza wiadomości z pustym polem i oddaje listę `missing`. Sprawdza tylko to, co napisała osoba: takie same nawiasy w cytacie albo przekazanej wiadomości zostają.
 - Wartość pola wstawiamy jako tekst (`escapeHtml`), nigdy jako HTML.
+- W edytorze pole jest jednym znakiem (`TemplateFieldNode` w `packages/mail-ui/src/lib/template-field.ts`). `showFieldValues` tylko pokazuje wartość: nie zmienia treści, więc szkic nie staje się przez to zaczęty, a „Cofnij” o niej nie wie.
+- Szablon firmowy mogła napisać inna osoba, dlatego przed edytorem i podglądem zawsze przechodzi przez `cleanTemplate`.
 
 ## Obrazy od zaufanych nadawców (`packages/client/src/display/trusted-senders.ts`)
 

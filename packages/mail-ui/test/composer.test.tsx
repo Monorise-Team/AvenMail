@@ -12,6 +12,7 @@ import type { OutgoingMessage } from "../src/lib/outbox.js";
 import { changePreferences } from "../src/lib/preferences.js";
 import { richDraft, richForward, richNew, richReply } from "../src/lib/rich-drafts.js";
 import { editorOf, writeContent } from "./editor.js";
+import { EWA } from "./person.js";
 
 const newsletter: Message = {
   uid: 7,
@@ -49,6 +50,7 @@ function open(draft: Partial<Draft>) {
         <QueryClientProvider client={new QueryClient()}>
           <TooltipProvider>
             <Composer
+              person={EWA}
               account={{ id: "box", email: "jan@acme.test", displayName: null, signature: null }}
               draft={richDraft({ ...emptyDraft, to: "anna@acme.test", ...draft })}
               onSend={onSend}

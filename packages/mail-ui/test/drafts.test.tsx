@@ -11,6 +11,7 @@ import { MailApp } from "../src/index.js";
 import { MailContext } from "../src/lib/context.js";
 import type { OutgoingMessage } from "../src/lib/outbox.js";
 import { writeContent } from "./editor.js";
+import { EWA } from "./person.js";
 
 const me: Me = {
   account: { id: "acc", email: "anna@acme.test" },
@@ -84,6 +85,7 @@ function renderComposer({
         <QueryClientProvider client={queryClient}>
           <TooltipProvider>
             <Composer
+              person={EWA}
               account={{ id: "box", email: "anna@acme.test", displayName: "Anna Nowak", signature: null }}
               draft={initial}
               onSend={onSend}

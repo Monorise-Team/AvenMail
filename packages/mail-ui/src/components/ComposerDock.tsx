@@ -1,6 +1,6 @@
 "use client";
 
-import type { MailAccount, MessageRef } from "@aven/contracts";
+import type { MailAccount, Me, MessageRef } from "@aven/contracts";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { OutgoingMessage } from "../lib/outbox.js";
@@ -12,6 +12,7 @@ import { Composer } from "./Composer.js";
  * poza kartami, bo szkło więzi elementy o stałej pozycji.
  */
 export function ComposerDock({
+  person,
   writing,
   accounts,
   inlineSlot,
@@ -19,6 +20,7 @@ export function ComposerDock({
   onClose,
   onDraftRemoved,
 }: {
+  person: Pick<Me, "employee" | "organization">;
   writing: ReturnType<typeof useWriting>;
   accounts: readonly MailAccount[];
   inlineSlot: HTMLElement | null;
@@ -45,6 +47,7 @@ export function ComposerDock({
         return (
           <ComposerFrame
             key={item.id}
+            person={person}
             item={item}
             account={account}
             placement={placement}
@@ -66,6 +69,7 @@ export function ComposerDock({
 }
 
 function ComposerFrame({
+  person,
   item,
   account,
   senders,
@@ -80,6 +84,7 @@ function ComposerFrame({
   onClose,
   onDraftRemoved,
 }: {
+  person: Pick<Me, "employee" | "organization">;
   item: Writing;
   account: MailAccount;
   senders: readonly MailAccount[];
@@ -122,6 +127,7 @@ function ComposerFrame({
       placement={placement}
       front={front}
       kind={item.origin?.kind}
+      person={person}
       account={account}
       senders={senders}
       draft={item.draft}

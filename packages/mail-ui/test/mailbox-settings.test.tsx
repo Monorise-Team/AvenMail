@@ -1,13 +1,15 @@
 /** „Ustawienia”, „Skrzynki”: nazwa nadawcy i podpis bez podawania hasła. */
 import { ApiError, type AvenClient } from "@aven/client";
-import type { MailAccount } from "@aven/contracts";
+import { fieldHtml } from "@aven/client/display";
+import type { MailAccount, Me } from "@aven/contracts";
 import { ThemeProvider, ToastProvider, TooltipProvider } from "@monorise-team/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MailboxSettings } from "../src/components/SettingsView.js";
 import { MailContext } from "../src/lib/context.js";
-import { writeContent } from "./editor.js";
+import { editorOf, writeContent } from "./editor.js";
+import { EWA } from "./person.js";
 
 const mailbox: MailAccount = {
   id: "box",
@@ -22,9 +24,24 @@ const mailbox: MailAccount = {
 
 const update = vi.fn<AvenClient["accounts"]["update"]>();
 
-async function openSettings({ account = mailbox, canSend = true } = {}) {
+const COMPANY_SIGNATURE = `<p>${fieldHtml("sender")}</p><p>${fieldHtml("position")}, ${fieldHtml("company")}</p>`;
+
+interface Options {
+  account?: MailAccount;
+  canSend?: boolean;
+  person?: Pick<Me, "employee" | "organization">;
+  companySignature?: string | null;
+}
+
+async function openSettings({
+  account = mailbox,
+  canSend = true,
+  person = EWA,
+  companySignature = null,
+}: Options = {}) {
   const client = {
     accounts: { list: vi.fn().mockResolvedValue([account]), update },
+    companySignature: { get: async () => ({ content: companySignature }) },
   } as unknown as AvenClient;
   render(
     <ThemeProvider>
@@ -33,6 +50,7 @@ async function openSettings({ account = mailbox, canSend = true } = {}) {
           <TooltipProvider>
             <ToastProvider>
               <MailboxSettings
+                person={person}
                 userName="Anna Nowak"
                 canManage={false}
                 canSend={canSend}
@@ -90,6 +108,29 @@ describe("nazwa nadawcy i podpis", () => {
     expect(update).toHaveBeenLastCalledWith("box", { displayName: "Ana Nowak", signature: "" });
     save();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("wstawia podpis firmowy z danymi osoby zamiast dotychczasowego", async () => {
+    await openSettings({ account: { ...mailbox, signature: "<p>Stary</p>" }, companySignature: COMPANY_SIGNATURE });
+    edit();
+    fireEvent.click(await screen.findByRole("button", { name: "Wstaw podpis firmowy" }));
+    save();
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(update.mock.lastCall![1].signature).toBe("<p>Ewa Lis</p><p>Księgowa, Acme</p>");
+  });
+
+  it("nie zapisuje podpisu z polem, którego AvenMail nie umiał wypełnić", async () => {
+    const person = { ...EWA, employee: { ...EWA.employee, jobTitle: null } };
+    await openSettings({ person, companySignature: COMPANY_SIGNATURE });
+    edit();
+    fireEvent.click(await screen.findByRole("button", { name: "Wstaw podpis firmowy" }));
+    expect(await screen.findByText("Uzupełnij przed zapisaniem: moje stanowisko")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Zapisz" })).toBeDisabled();
+    const field = screen.getByRole("textbox", { name: "Podpis" });
+    writeContent(field, editorOf(field).getHTML().replace(fieldHtml("position"), "Kadry"));
+    save();
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(update.mock.lastCall![1].signature).toBe("<p>Ewa Lis</p><p>Kadry, Acme</p>");
   });
 
   it("bez prawa pisania nie ma czego edytować", async () => {
