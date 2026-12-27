@@ -2,7 +2,13 @@ import { MONORISE_APP_URLS } from "@monorise-team/config/apps";
 import { describe, expect, it } from "vitest";
 import { normalizeMailPathname, readAccountParam, sanitizeReturnTo, switchAccountHref } from "../src/lib/access.js";
 import { appSwitchHref } from "../src/lib/app-links.js";
-import { APPEARANCE_SECTION, MAILBOXES_SECTION, parseSettingsSection, parseView } from "../src/lib/views.js";
+import {
+  APPEARANCE_SECTION,
+  MAILBOXES_SECTION,
+  parseSettingsSection,
+  parseView,
+  SHORTCUTS_SECTION,
+} from "../src/lib/views.js";
 
 describe("bezpieczny powrót po logowaniu", () => {
   it("normalizuje prefiks /mail, czyści auth_error i chroni returnTo przed otwartym przekierowaniem", () => {
@@ -40,7 +46,8 @@ describe("adresy widoków", () => {
     expect(["", "#poczta", "#ustawieniax", "#cokolwiek"].map(parseView)).toEqual(["mail", "mail", "mail", "mail"]);
     expect(["#ustawienia", "#Ustawienia/skrzynki"].map(parseView)).toEqual(["settings", "settings"]);
     expect(["#zalaczniki", "#newslettery"].map(parseView)).toEqual(["files", "newsletters"]);
-    const all = [APPEARANCE_SECTION, MAILBOXES_SECTION];
+    const all = [APPEARANCE_SECTION, SHORTCUTS_SECTION, MAILBOXES_SECTION];
+    expect(parseSettingsSection("#ustawienia/skroty", all)).toBe(SHORTCUTS_SECTION);
     expect(parseSettingsSection("#ustawienia/skrzynki", all)).toBe(MAILBOXES_SECTION);
     expect(parseSettingsSection("#ustawienia/skrzynki", [APPEARANCE_SECTION])).toBe(APPEARANCE_SECTION);
     expect(parseSettingsSection("#ustawienia/nic", all)).toBe(APPEARANCE_SECTION);

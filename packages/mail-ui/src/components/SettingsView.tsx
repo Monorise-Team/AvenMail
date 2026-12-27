@@ -20,7 +20,7 @@ import {
   Skeleton,
 } from "@monorise-team/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Inbox, Mail, Palette, PencilLine, Plus, RefreshCw, ShieldAlert, Unplug } from "lucide-react";
+import { Inbox, Keyboard, Mail, Palette, PencilLine, Plus, RefreshCw, ShieldAlert, Unplug } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useAccounts } from "../lib/accounts.js";
 import { ALL_MAILBOXES } from "../lib/all-mailboxes.js";
@@ -31,6 +31,7 @@ import {
   MAILBOXES_SECTION,
   openHash,
   parseSettingsSection,
+  SHORTCUTS_SECTION,
   type SettingsSection,
 } from "../lib/views.js";
 import { MailboxCard, MailboxDetail } from "./MailboxCard.js";
@@ -39,10 +40,11 @@ import { MailboxDialog } from "./MailboxDialog.js";
 const SECTION_ICONS: Record<SettingsSection, ReactNode> = {
   appearance: <Palette aria-hidden />,
   mail: <Mail aria-hidden />,
+  shortcuts: <Keyboard aria-hidden />,
   mailboxes: <Inbox aria-hidden />,
 };
 
-/** „Ustawienia” jak w każdej aplikacji Monorise: „Wygląd”, a u osoby z firmy także jej poczta i skrzynki. */
+/** „Ustawienia” jak w każdej aplikacji Monorise: „Wygląd”, a u osoby z firmy także jej poczta, skróty i skrzynki. */
 export function SettingsView({
   hash,
   own,
@@ -51,7 +53,9 @@ export function SettingsView({
   /** Sekcje osoby z firmy; operator w trybie wsparcia ich nie ma. */
   own?: Record<Exclude<SettingsSection, "appearance">, ReactNode>;
 }) {
-  const sections = own ? [APPEARANCE_SECTION, MAIL_SECTION, MAILBOXES_SECTION] : [APPEARANCE_SECTION];
+  const sections = own
+    ? [APPEARANCE_SECTION, MAIL_SECTION, SHORTCUTS_SECTION, MAILBOXES_SECTION]
+    : [APPEARANCE_SECTION];
   const section = parseSettingsSection(hash, sections);
   return (
     <Card surface="reading" className="relative min-w-0 flex-1 overflow-y-auto">

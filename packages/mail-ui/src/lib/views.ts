@@ -10,7 +10,7 @@ export const VIEW_HASHES = {
 
 export type AppView = keyof typeof VIEW_HASHES;
 
-export type SettingsSection = "appearance" | "mail" | "mailboxes";
+export type SettingsSection = "appearance" | "mail" | "shortcuts" | "mailboxes";
 
 export interface SettingsSectionDefinition {
   id: SettingsSection;
@@ -32,6 +32,13 @@ export const MAIL_SECTION: SettingsSectionDefinition = {
   label: "Poczta",
   description: "Tylko dla Ciebie, na tym urządzeniu. Zmiany działają od razu.",
   href: "#ustawienia/poczta",
+};
+
+export const SHORTCUTS_SECTION: SettingsSectionDefinition = {
+  id: "shortcuts",
+  label: "Skróty",
+  description: "Tylko dla Ciebie, na tym urządzeniu. Zmiany działają od razu.",
+  href: "#ustawienia/skroty",
 };
 
 export const MAILBOXES_SECTION: SettingsSectionDefinition = {
