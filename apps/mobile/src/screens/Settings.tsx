@@ -1,4 +1,4 @@
-import { canManageMailboxes, canSendMail, UNDO_SECONDS, type UndoSeconds } from "@aven/client/display";
+import { canManageMailboxes, canReadMail, canSendMail, UNDO_SECONDS, type UndoSeconds } from "@aven/client/display";
 import {
   AppearanceControls,
   AppText,
@@ -27,6 +27,7 @@ import { useOutbox } from "../outbox";
 import { RowAvatar } from "../parts/RowAvatar";
 import { useAccounts } from "../queries";
 import { APP_VERSION } from "../session";
+import { useTrustedSenders } from "../trusted-senders";
 
 /** Podłączone skrzynki; dotknięcie otwiera skrzynkę. */
 function Accounts({ onOpen }: { onOpen: () => void }) {
@@ -89,6 +90,20 @@ function Accounts({ onOpen }: { onOpen: () => void }) {
   );
 }
 
+/** Wejście na listę nadawców, od których obrazy widać od razu. */
+function TrustedSendersRow() {
+  const navigation = useNavigation<RootNavigation>();
+  const { data: senders } = useTrustedSenders();
+  return (
+    <ListItem
+      title="Zaufani nadawcy"
+      subtitle="Ich obrazy z internetu widać od razu."
+      meta={senders ? String(senders.length) : undefined}
+      onPress={() => navigation.navigate("TrustedSenders")}
+    />
+  );
+}
+
 const UNDO_OPTIONS = UNDO_SECONDS.map((seconds) => ({
   key: String(seconds) as `${UndoSeconds}`,
   label: seconds ? `${seconds} s` : "Brak",
@@ -96,7 +111,7 @@ const UNDO_OPTIONS = UNDO_SECONDS.map((seconds) => ({
 
 /** Ustawienia: wygląd, poczta, skrzynki i konto. */
 export function Settings({ onOpenAccount }: { onOpenAccount: () => void }) {
-  const { me, appearance, changeAppearance, preferences, changePreferences, signOut } = useAppState();
+  const { me, capabilities, appearance, changeAppearance, preferences, changePreferences, signOut } = useAppState();
   const { gap, radius } = useMobileTheme();
   const outbox = useOutbox();
   const [signingOut, setSigningOut] = useState(false);
@@ -140,6 +155,12 @@ export function Settings({ onOpenAccount }: { onOpenAccount: () => void }) {
               onChange={(key) => changePreferences({ undoSeconds: Number(key) as UndoSeconds })}
             />
           </View>
+          {canReadMail(capabilities) ? (
+            <>
+              <Separator />
+              <TrustedSendersRow />
+            </>
+          ) : null}
         </Card>
         <Accounts onOpen={onOpenAccount} />
         <Card style={styles.list}>

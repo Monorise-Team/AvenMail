@@ -70,6 +70,8 @@ Przykład: szablon „Oferta” zaczyna się od „Dzień dobry, [imię i nazwis
 - `senderImages` pokazuje obrazy od razu tylko wtedy, gdy adres jest na liście osoby **i** serwer poczty potwierdził nadawcę: SPF, DKIM i DMARC. Ocena (`Message.authentication`) przychodzi razem z wiadomością i czyta tylko nagłówek dopisany przez serwer tej skrzynki.
 - Wiadomość z adresem z listy, ale bez potwierdzenia, ma ukryte obrazy i wyjaśnienie (`UNCONFIRMED_SENDER_MESSAGE`), bo ktoś może się podszywać.
 - W bazie jest tylko adres wybrany przez osobę, bez informacji o wiadomościach.
+- Ekrany nie oceniają nadawcy same. W przeglądarce i na komputerze robi to `useMessageImages` (`packages/mail-ui/src/lib/trusted-senders.ts`): ten sam wynik dostaje czytanie, rozmowa i druk. Na telefonie `HtmlMessage` bierze go z `useSenderImages` (`apps/mobile/src/trusted-senders.ts`).
+- Lokalna próba wymaga skrzynki z serwerem IMAP podanym nazwą (`localhost`), bo przy adresie IP nie da się ustalić, kto dopisał ocenę, i żaden nadawca nie jest potwierdzony.
 
 ## Polskie znaki (`packages/mail-engine/src/text.ts`)
 

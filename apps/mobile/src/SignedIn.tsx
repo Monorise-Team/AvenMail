@@ -1,5 +1,5 @@
 import { ApiError } from "@aven/client";
-import { resolveAccessDenialMessage } from "@aven/client/display";
+import { canReadMail, resolveAccessDenialMessage } from "@aven/client/display";
 import {
   LoadingCard,
   NoticeCard,
@@ -36,6 +36,8 @@ import { MessageView } from "./screens/MessageView";
 import { Newsletters } from "./screens/Newsletters";
 import { Search } from "./screens/Search";
 import { Tabs } from "./screens/Tabs";
+import { TrustedSenders } from "./screens/TrustedSenders";
+import { useTrustedSenders } from "./trusted-senders";
 
 const Stack = createNativeStackNavigator<RootStackParams>();
 
@@ -137,6 +139,8 @@ function Mail({
   );
 
   const capabilities = access.data;
+  // Już tutaj, żeby pierwsza otwarta wiadomość nie pokazała się najpierw bez obrazów
+  useTrustedSenders(capabilities !== undefined && canReadMail(capabilities));
   const denial = capabilities ? resolveAccessDenialMessage(capabilities) : null;
   const state = useMemo<AppState | null>(
     () =>
@@ -189,6 +193,7 @@ function Mail({
               <Stack.Screen name="Files" component={Files} />
               <Stack.Screen name="Newsletters" component={Newsletters} />
               <Stack.Screen name="Mailbox" component={Mailbox} />
+              <Stack.Screen name="TrustedSenders" component={TrustedSenders} />
               <Stack.Group
                 screenOptions={{
                   presentation: "fullScreenModal",

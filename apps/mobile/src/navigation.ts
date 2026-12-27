@@ -34,6 +34,8 @@ export type RootStackParams = {
   AddAccount: undefined;
   /** Ustawienia połączenia, nazwa nadawcy, podpis i odłączanie skrzynki. */
   Mailbox: { accountId: string };
+  /** Nadawcy, od których obrazy z internetu widać od razu. */
+  TrustedSenders: undefined;
   /** Nazwa nowego folderu w `parent` albo zmienianego `folder`. */
   FolderName: { accountId: string } & ({ parent: string | null } | { folder: string });
 };

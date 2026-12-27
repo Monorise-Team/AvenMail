@@ -180,6 +180,7 @@ function MessageContent({ message, messageRef, originalColors, onWriteTo, onOpen
         </ScrollView>
         <HtmlMessage
           html={message.html}
+          sender={message}
           originalColors={originalColors}
           foldHistory={!isForwarded(message.subject)}
           onWriteTo={onWriteTo}
