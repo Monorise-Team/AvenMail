@@ -28,6 +28,7 @@ describe("ustawienia poczty na telefonie", () => {
     expect(parsePreferences('{"undoSeconds":7}')).toEqual(DEFAULT_PREFERENCES);
     expect(parsePreferences('{"listGrouping":"subject"}')).toEqual(DEFAULT_PREFERENCES);
     expect(parsePreferences('{"allMailboxes":"yes"}')).toEqual(DEFAULT_PREFERENCES);
+    expect(parsePreferences('{"filesLayout":"cards"}')).toEqual(DEFAULT_PREFERENCES);
     expect(parsePreferences("{}")).toEqual(DEFAULT_PREFERENCES);
   });
 
@@ -37,11 +38,14 @@ describe("ustawienia poczty na telefonie", () => {
     expect(parsePreferences('{"listGrouping":"sender"}')).toEqual({ ...DEFAULT_PREFERENCES, listGrouping: "sender" });
     expect(parsePreferences('{"listGrouping":"none"}')).toEqual({ ...DEFAULT_PREFERENCES, listGrouping: "none" });
     expect(parsePreferences('{"allMailboxes":true}')).toEqual({ ...DEFAULT_PREFERENCES, allMailboxes: true });
+    expect(parsePreferences('{"filesLayout":"list"}')).toEqual({ ...DEFAULT_PREFERENCES, filesLayout: "list" });
+    expect(parsePreferences('{"filesLayout":"grid"}')).toEqual({ ...DEFAULT_PREFERENCES, filesLayout: "grid" });
     expect(parsePreferences('{"groupThreads":false,"undoSeconds":10,"listGrouping":"date"}')).toEqual({
       groupThreads: false,
       undoSeconds: 10,
       listGrouping: "date",
       allMailboxes: false,
+      filesLayout: "grid",
     });
   });
 
@@ -50,11 +54,23 @@ describe("ustawienia poczty na telefonie", () => {
     const store = createPreferencesStore("test.prefs", storage);
     expect(store.read()).toEqual(DEFAULT_PREFERENCES);
 
-    store.write({ groupThreads: false, undoSeconds: 30, listGrouping: "sender", allMailboxes: true });
+    store.write({
+      groupThreads: false,
+      undoSeconds: 30,
+      listGrouping: "sender",
+      allMailboxes: true,
+      filesLayout: "list",
+    });
     expect(storage.data.get("test.prefs")).toBe(
-      '{"groupThreads":false,"undoSeconds":30,"listGrouping":"sender","allMailboxes":true}',
+      '{"groupThreads":false,"undoSeconds":30,"listGrouping":"sender","allMailboxes":true,"filesLayout":"list"}',
     );
-    expect(store.read()).toEqual({ groupThreads: false, undoSeconds: 30, listGrouping: "sender", allMailboxes: true });
+    expect(store.read()).toEqual({
+      groupThreads: false,
+      undoSeconds: 30,
+      listGrouping: "sender",
+      allMailboxes: true,
+      filesLayout: "list",
+    });
 
     const broken: PreferencesStorage = {
       getItem: () => {

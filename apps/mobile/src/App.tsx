@@ -38,7 +38,8 @@ export function App() {
         next.groupThreads === current.groupThreads &&
         next.undoSeconds === current.undoSeconds &&
         next.listGrouping === current.listGrouping &&
-        next.allMailboxes === current.allMailboxes
+        next.allMailboxes === current.allMailboxes &&
+        next.filesLayout === current.filesLayout
       ) {
         return current;
       }

@@ -2,6 +2,7 @@ import type { Folder } from "@aven/client";
 import {
   ALL_MAILBOXES_LABEL,
   canReadMail,
+  FILES_LABEL,
   flattenFolders,
   folderTree,
   unreadCount,
@@ -24,6 +25,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import NoFolders from "lucide-react-native/icons/folder";
 import FolderPlus from "lucide-react-native/icons/folder-plus";
 import Mails from "lucide-react-native/icons/mails";
+import Paperclip from "lucide-react-native/icons/paperclip";
 import { useMemo, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { describeError, fullName } from "../api";
@@ -183,6 +185,21 @@ export function Folders({ onOpen }: { onOpen: () => void }) {
                   </View>
                 ) : null}
               </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={FILES_LABEL}
+                onPress={() => navigation.navigate("Files", { accountId: null })}
+                style={({ pressed }) => [
+                  styles.folder,
+                  { borderRadius: radius.row },
+                  pressed ? { backgroundColor: colors.pressed } : null,
+                ]}
+              >
+                <Paperclip size={20} color={colors.textSecondary} />
+                <AppText numberOfLines={1} style={styles.folderName}>
+                  {FILES_LABEL}
+                </AppText>
+              </Pressable>
               <View style={styles.section}>
                 <SectionHeader title="Skrzynki" />
               </View>
@@ -260,6 +277,21 @@ export function Folders({ onOpen }: { onOpen: () => void }) {
               >
                 {folders.error ? <ListBanner tone="danger" message={describeError(folders.error)} /> : null}
                 {system.map(row)}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={FILES_LABEL}
+                  onPress={() => navigation.navigate("Files", { accountId: account.id })}
+                  style={({ pressed }) => [
+                    styles.folder,
+                    { borderRadius: radius.row },
+                    pressed ? { backgroundColor: colors.pressed } : null,
+                  ]}
+                >
+                  <Paperclip size={20} color={colors.textSecondary} />
+                  <AppText numberOfLines={1} style={styles.folderName}>
+                    {FILES_LABEL}
+                  </AppText>
+                </Pressable>
                 {own.length > 0 ? (
                   <View style={styles.section}>
                     <SectionHeader title="Foldery" />

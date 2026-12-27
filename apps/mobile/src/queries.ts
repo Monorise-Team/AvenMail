@@ -11,19 +11,24 @@ import {
   changeFolder,
   changeMailboxes,
   changePages,
+  isPicture,
   isStored,
   limitConcurrency,
   loadMailboxesPage,
+  mergeFiles,
   mergeMailboxes,
   nextMailboxesPage,
+  periodStart,
+  type FilePeriod,
   type FolderChange,
+  type LibraryFile,
   type MailboxesPage,
   type MailboxesPageParam,
   type MailFile,
   type Thread,
   type UnsubscribeStep,
 } from "@aven/client/display";
-import { MAX_BATCH, type BatchAction } from "@aven/contracts";
+import { MAX_BATCH, type BatchAction, type FilesPage } from "@aven/contracts";
 import {
   queryOptions,
   useInfiniteQuery,
@@ -39,6 +44,7 @@ import {
 import { useCallback, useEffect, useMemo } from "react";
 import { client, describeError } from "./api";
 import { useAppState } from "./app-state";
+import { thumbnailUri } from "./files";
 import type { MessageRef } from "./navigation";
 import { findThreadGroup, threadsForFolder, uniqueMessages, type ThreadPosition } from "./threads";
 
@@ -53,12 +59,15 @@ const THREAD_STALE_TIME = 60_000;
 export const ALL_MAILBOXES = "all";
 /** Każda skrzynka ma folder o tej nazwie (RFC 9051). */
 export const INBOX_PATH = "INBOX";
+const FILES = "files";
 
 const NO_ACCOUNTS: readonly MailAccount[] = [];
+const NO_FILES: readonly LibraryFile[] = [];
 const NO_FAILED: readonly { accountId: string; error: string }[] = [];
 
 type Pages = InfiniteData<MessagePage, number>;
 type MailboxesPages = InfiniteData<MailboxesPage, MailboxesPageParam>;
+type MailboxesFilesPages = InfiniteData<MailboxesPage<FilesPage>, MailboxesPageParam>;
 
 const foldersKey = (accountId: string | undefined) => ["folders", accountId] as const;
 const messagesKey = (accountId: string | undefined, folder?: string) =>
@@ -67,6 +76,8 @@ const searchKey = (accountId: string, folder: string, query: string) =>
   ["messages", accountId, folder, "search", query] as const;
 const allMessagesKey = (accountIds: readonly string[], query: string | null) =>
   ["messages", ALL_MAILBOXES, INBOX_PATH, accountIds, ...(query !== null ? ["search", query] : [])] as const;
+const filesKey = (accountIds: readonly string[], folder: string | null, period: FilePeriod) =>
+  [FILES, accountIds, folder, period] as const;
 const contactsKey = (accountId: string) => ["contacts", accountId] as const;
 const messageKey = ({ accountId, folder, uid }: MessageRef) => ["message", accountId, folder, uid] as const;
 const threadPrefix = (accountId: string) => ["thread", accountId] as const;
@@ -84,6 +95,7 @@ const ACCOUNT_QUERY_KEYS = [
   "contacts",
   "message-details",
   "attachment",
+  "thumbnail",
   "contact-search",
 ] as const;
 
@@ -93,6 +105,13 @@ export function removeAccountQueries(queryClient: QueryClient, accountId: string
     queryClient.removeQueries({ queryKey: [key, accountId] });
   }
   queryClient.removeQueries({ queryKey: ["messages", ALL_MAILBOXES] });
+  queryClient.removeQueries({ queryKey: [FILES] });
+}
+
+/** Po odrzuconym haśle nie pytamy dalej sami, żeby dostawca nie zablokował skrzynki. */
+function assertNotRefused(queryClient: QueryClient, accountId: string): void {
+  const refused = queryClient.getQueryState(foldersKey(accountId))?.error;
+  if (refused instanceof ApiError && refused.code === "MAIL_AUTH_FAILED") throw refused;
 }
 
 /** Wybrana skrzynka albo pierwsza z listy. */
@@ -208,9 +227,7 @@ export function useAllMessages(accountIds: readonly string[], search: string | n
       loadMailboxesPage(
         pageParam,
         (accountId, page) => {
-          // Po odrzuconym haśle nie pytamy dalej sami, jak w przeglądarce
-          const refused = queryClient.getQueryState(foldersKey(accountId))?.error;
-          if (refused instanceof ApiError && refused.code === "MAIL_AUTH_FAILED") throw refused;
+          assertNotRefused(queryClient, accountId);
           return search !== null
             ? client.mail.search(accountId, INBOX_PATH, search, page, PAGE_SIZE)
             : client.mail.messages(accountId, INBOX_PATH, page, PAGE_SIZE);
@@ -237,6 +254,50 @@ export function useAllMessages(accountIds: readonly string[], search: string | n
     ...query,
     threads: merged?.threads ?? null,
     total: merged?.total ?? 0,
+    failed: merged?.failed ?? NO_FAILED,
+    refresh,
+  };
+}
+
+/** Spis plików z wybranych skrzynek. Bez folderu serwer przegląda Odebrane, Wysłane i Archiwum. */
+export function useFiles(accountIds: readonly string[], folder: string | null, period: FilePeriod) {
+  const queryClient = useQueryClient();
+  const query = useInfiniteQuery({
+    queryKey: filesKey(accountIds, folder, period),
+    queryFn: ({ pageParam }): Promise<MailboxesPage<FilesPage>> => {
+      const since = periodStart(period);
+      return loadMailboxesPage(
+        pageParam,
+        (accountId, page) => {
+          assertNotRefused(queryClient, accountId);
+          return client.mail.files(accountId, { page, ...(folder && { folder }), ...(since && { since }) });
+        },
+        describeError,
+      );
+    },
+    initialPageParam: { page: 1, accountIds } as MailboxesPageParam,
+    getNextPageParam: nextMailboxesPage,
+    staleTime: 60_000,
+    // Każda strona to przeszukanie całych folderów, więc nie powtarzamy go przy każdym powrocie do aplikacji
+    refetchOnWindowFocus: false,
+    enabled: accountIds.length > 0,
+  });
+  const merged = useMemo(
+    () => (query.data ? mergeFiles(query.data.pages, accountIds) : null),
+    [query.data, accountIds],
+  );
+  /** Pobiera spis od początku: najpierw foldery, potem skraca zapis do pierwszej strony, żeby nie odpytać wszystkich. */
+  const refresh = useCallback(async () => {
+    await Promise.all(accountIds.map((id) => queryClient.invalidateQueries({ queryKey: foldersKey(id) })));
+    queryClient.setQueriesData<MailboxesFilesPages>(
+      { queryKey: [FILES] },
+      (data) => data && { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) },
+    );
+    await queryClient.invalidateQueries({ queryKey: [FILES] });
+  }, [queryClient, accountIds]);
+  return {
+    ...query,
+    files: merged?.files ?? NO_FILES,
     failed: merged?.failed ?? NO_FAILED,
     refresh,
   };
@@ -472,6 +533,8 @@ export function useChangeMessages() {
           ? null
           : queryClient.invalidateQueries({ queryKey: ["messages", ALL_MAILBOXES], ...lists }),
         flagsOnly ? null : queryClient.invalidateQueries({ queryKey: threadPrefix(accountId) }),
+        // Po przeniesieniu albo usunięciu wiadomości jej pliki mają inny adres; spis pobierze się przy otwarciu
+        flagsOnly ? null : queryClient.invalidateQueries({ queryKey: [FILES], refetchType: "none" }),
       ]);
     },
   });
@@ -525,5 +588,32 @@ export const fileQuery = (accountId: string, file: MailFile) =>
     },
     staleTime: Infinity,
     gcTime: isStored(file.source) ? 2 * 60_000 : 0,
+    retry: false,
+  });
+
+/** Osobna kolejka, żeby miniatury w „Załącznikach” nie zatrzymywały pliku, który ktoś właśnie otwiera. */
+const thumbnailsInTurn = limitConcurrency(2);
+/** Większych zdjęć nie pobieramy tylko po to, żeby pokazać miniaturę (telefon często ma limit danych). */
+export const THUMBNAIL_LIMIT = 4 * 1024 * 1024;
+
+export const canThumbnail = (file: MailFile): boolean => isPicture(file) && file.size <= THUMBNAIL_LIMIT;
+
+/** Miniatura zdjęcia do widoku „Załączniki”; w pamięci zostaje tylko zmniejszony obraz. */
+export const thumbnailQuery = (accountId: string, file: MailFile) =>
+  queryOptions({
+    queryKey: ["thumbnail", accountId, file.key] as const,
+    queryFn: ({ signal }): Promise<string> =>
+      thumbnailsInTurn(async () => {
+        // Plik mógł zniknąć z ekranu, zanim przyszła jego kolej
+        if (signal.aborted) throw new Error("Cancelled");
+        const { source } = file;
+        const content = isStored(source)
+          ? await client.mail.attachment(accountId, source.folder, source.uid, source.id)
+          : ((await source.bytes()).buffer as ArrayBuffer);
+        if (signal.aborted) throw new Error("Cancelled");
+        return thumbnailUri(file, content);
+      }),
+    staleTime: Infinity,
+    gcTime: 30 * 60_000,
     retry: false,
   });

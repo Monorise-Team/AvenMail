@@ -1,8 +1,11 @@
 import {
+  DEFAULT_FILES_LAYOUT,
   DEFAULT_LIST_GROUPING,
   DEFAULT_UNDO_SECONDS,
+  FILES_LAYOUTS,
   LIST_GROUPINGS,
   UNDO_SECONDS,
+  type FilesLayout,
   type ListGrouping,
   type UndoSeconds,
 } from "@aven/client/display";
@@ -20,9 +23,7 @@ export type MarkReadMode = (typeof MARK_READ_MODES)[number];
 export const DEFAULT_REPLIES = ["sender", "all"] as const;
 export type DefaultReply = (typeof DEFAULT_REPLIES)[number];
 
-/** Układ widoku „Załączniki”: kafelki z miniaturami albo zwarta lista. */
-export const FILES_LAYOUTS = ["grid", "list"] as const;
-export type FilesLayout = (typeof FILES_LAYOUTS)[number];
+export { FILES_LAYOUTS, type FilesLayout };
 
 /** Ustawienia poczty tej osoby na tym urządzeniu. Nie ma w nich nic ze skrzynki, więc serwer ich nie zna. */
 export interface Preferences {
@@ -48,7 +49,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   groupThreads: true,
   listGrouping: DEFAULT_LIST_GROUPING,
   allMailboxes: false,
-  filesLayout: "grid",
+  filesLayout: DEFAULT_FILES_LAYOUT,
 };
 
 function oneOf<T>(values: readonly T[], candidate: unknown, fallback: T): T {

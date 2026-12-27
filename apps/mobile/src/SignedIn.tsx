@@ -29,6 +29,7 @@ import type { MailPreferences } from "./preferences";
 import { AddAccount } from "./screens/AddAccount";
 import { Compose } from "./screens/Compose";
 import { Contact } from "./screens/Contact";
+import { Files } from "./screens/Files";
 import { FolderName } from "./screens/FolderName";
 import { Mailbox } from "./screens/Mailbox";
 import { MessageView } from "./screens/MessageView";
@@ -184,6 +185,7 @@ function Mail({
               <Stack.Screen name="Message" component={MessageView} />
               <Stack.Screen name="Contact" component={Contact} />
               <Stack.Screen name="Search" component={Search} />
+              <Stack.Screen name="Files" component={Files} />
               <Stack.Screen name="Mailbox" component={Mailbox} />
               <Stack.Group
                 screenOptions={{

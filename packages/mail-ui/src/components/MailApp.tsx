@@ -9,6 +9,7 @@ import {
   canSendMail,
   contactFromQuery,
   contactSearchFolder,
+  DEFAULT_FILES_CHOICE,
   draftFromMailto,
   draftFromMessage,
   errorMessage,
@@ -92,7 +93,7 @@ import { AccountDialog } from "./AccountDialog.js";
 import { useSettingsHotkeys } from "./AppSidebar.js";
 import { ComposerDock } from "./ComposerDock.js";
 import { ContactCardProvider } from "./ContactCard.js";
-import { DEFAULT_FILES_CHOICE, FilesView } from "./FilesView.js";
+import { FilesView } from "./FilesView.js";
 import { FolderDialogs } from "./FolderDialogs.js";
 import { MailCommands } from "./MailCommands.js";
 import { MailPreferences } from "./MailPreferences.js";

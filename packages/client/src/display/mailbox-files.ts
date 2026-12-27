@@ -6,6 +6,14 @@ import { fileKind, fileLabel, storedFile, type FileKind, type MailFile } from ".
 import { listPerson } from "./format.js";
 
 export const FILES_LABEL = "Załączniki";
+export const MAIN_FOLDERS_LABEL = "Odebrane, Wysłane i Archiwum";
+/** Tyle stron doczytuje się samo przy przewijaniu; o kolejne trzeba poprosić, bo każda przeszukuje skrzynkę. */
+export const AUTO_PAGES = 5;
+
+/** Układ widoku „Załączniki”: kafelki z miniaturami albo zwarta lista. */
+export const FILES_LAYOUTS = ["grid", "list"] as const;
+export type FilesLayout = (typeof FILES_LAYOUTS)[number];
+export const DEFAULT_FILES_LAYOUT: FilesLayout = "grid";
 
 export const FILE_FILTERS = ["all", "image", "pdf", "document", "sheet", "other"] as const;
 export type FileFilter = (typeof FILE_FILTERS)[number];
@@ -36,6 +44,16 @@ function fileFilter(file: MailFile): FileFilter {
 
 export const FILE_PERIODS = ["week", "month", "year", "all"] as const;
 export type FilePeriod = (typeof FILE_PERIODS)[number];
+
+/** Wybór osoby w widoku „Załączniki”. */
+export interface FilesChoice {
+  folder: string | null;
+  period: FilePeriod;
+  filter: FileFilter;
+  text: string;
+}
+
+export const DEFAULT_FILES_CHOICE: FilesChoice = { folder: null, period: "year", filter: "all", text: "" };
 
 export const FILE_PERIOD_LABELS: Readonly<Record<FilePeriod, string>> = {
   week: "Ostatnie 7 dni",

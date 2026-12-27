@@ -46,9 +46,43 @@ const ICONS: Record<FileKind, IconComponent> = {
 /** Miniatury jednej wiadomości pobierają się same tylko do tej wielkości, bo telefon często ma limit danych. */
 const THUMBNAILS_LIMIT = 10 * 1024 * 1024;
 
-/** Miniatura zdjęcia, a dla innych plików i do czasu pobrania ikona rodzaju w jego kolorze. */
-function Thumbnail({ accountId, file, enabled }: { accountId: string; file: MailFile; enabled: boolean }) {
+/** Ikona rodzaju pliku w jego kolorze. */
+export function FileKindIcon({ file, size = 44, iconSize = 22 }: { file: MailFile; size?: number; iconSize?: number }) {
   const { mode, radius } = useMobileTheme();
+  const kind = fileKind(file);
+  const Icon = ICONS[kind];
+  const color = resolveColors(mode)[FILE_COLORS[kind]]!;
+  return (
+    <View
+      style={[
+        styles.icon,
+        { width: size, height: size, borderRadius: radius.row, backgroundColor: withAlpha(color, 0.16) },
+      ]}
+    >
+      <Icon size={iconSize} color={color} />
+    </View>
+  );
+}
+
+/** Otwiera załącznik w podglądzie telefonu i pokazuje błąd, gdy się nie uda. */
+export function useOpenFile() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ accountId, file }: { accountId: string; file: MailFile }) =>
+      openFile(file, await queryClient.fetchQuery(fileQuery(accountId, file))),
+    onSuccess: (result) => {
+      if (result === "no-app") Alert.alert("Nie ma czym otworzyć pliku", "Zainstaluj aplikację, która go obsługuje.");
+    },
+    onError: (error) =>
+      Alert.alert(
+        "Nie udało się otworzyć załącznika",
+        error instanceof ApiError ? describeError(error) : "Sprawdź, czy w telefonie jest wolne miejsce.",
+      ),
+  });
+}
+
+/** Miniatura zdjęcia, a dla innych plików i do czasu pobrania ikona rodzaju. */
+function Thumbnail({ accountId, file, enabled }: { accountId: string; file: MailFile; enabled: boolean }) {
   const [broken, setBroken] = useState(false);
   const { data } = useQuery({ ...fileQuery(accountId, file), enabled });
   const uri = useMemo(() => (enabled && data ? pictureUri(file, data) : null), [enabled, data, file]);
@@ -64,14 +98,7 @@ function Thumbnail({ accountId, file, enabled }: { accountId: string; file: Mail
       />
     );
   }
-  const kind = fileKind(file);
-  const Icon = ICONS[kind];
-  const color = resolveColors(mode)[FILE_COLORS[kind]]!;
-  return (
-    <View style={[styles.icon, { borderRadius: radius.row, backgroundColor: withAlpha(color, 0.16) }]}>
-      <Icon size={22} color={color} />
-    </View>
-  );
+  return <FileKindIcon file={file} />;
 }
 
 export interface AttachmentsProps {
@@ -87,18 +114,7 @@ export interface AttachmentsProps {
 /** Pliki przy wiadomości: kafelki z miniaturą albo ikoną. Dotknięcie otwiera plik w podglądzie telefonu. */
 export function Attachments({ accountId, files, disabled = false, inset = 0, onRemove }: AttachmentsProps) {
   const { colors, radius } = useMobileTheme();
-  const queryClient = useQueryClient();
-  const { mutate, isPending, variables } = useMutation({
-    mutationFn: async (file: MailFile) => openFile(file, await queryClient.fetchQuery(fileQuery(accountId, file))),
-    onSuccess: (result) => {
-      if (result === "no-app") Alert.alert("Nie ma czym otworzyć pliku", "Zainstaluj aplikację, która go obsługuje.");
-    },
-    onError: (error) =>
-      Alert.alert(
-        "Nie udało się otworzyć załącznika",
-        error instanceof ApiError ? describeError(error) : "Sprawdź, czy w telefonie jest wolne miejsce.",
-      ),
-  });
+  const { mutate, isPending, variables } = useOpenFile();
   if (files.length === 0) return null;
   const thumbnails = pictureThumbnails(files, THUMBNAILS_LIMIT);
   const size = formatSize(files.reduce((sum, file) => sum + file.size, 0));
@@ -117,7 +133,7 @@ export function Attachments({ accountId, files, disabled = false, inset = 0, onR
         aria-label="Załączniki"
       >
         {files.map((file, index) => {
-          const busy = isPending && variables.key === file.key;
+          const busy = isPending && variables.file.key === file.key;
           return (
             <View key={file.key}>
               <Pressable
@@ -125,7 +141,7 @@ export function Attachments({ accountId, files, disabled = false, inset = 0, onR
                 accessibilityLabel={`Otwórz ${file.name}, ${formatSize(file.size)}`}
                 accessibilityState={{ busy, disabled: isPending || disabled }}
                 disabled={isPending || disabled}
-                onPress={() => mutate(file)}
+                onPress={() => mutate({ accountId, file })}
                 style={({ pressed }) => [
                   styles.tile,
                   {

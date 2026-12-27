@@ -1,8 +1,11 @@
 import {
+  DEFAULT_FILES_LAYOUT,
   DEFAULT_LIST_GROUPING,
   DEFAULT_UNDO_SECONDS,
+  FILES_LAYOUTS,
   LIST_GROUPINGS,
   UNDO_SECONDS,
+  type FilesLayout,
   type ListGrouping,
   type UndoSeconds,
 } from "@aven/client/display";
@@ -15,6 +18,8 @@ export interface MailPreferences {
   readonly listGrouping: ListGrouping;
   /** Ostatnio wybrana lista to „Wszystkie skrzynki”, więc od niej zaczyna się następnym razem. */
   readonly allMailboxes: boolean;
+  /** Układ widoku „Załączniki”: kafelki z miniaturami albo lista. */
+  readonly filesLayout: FilesLayout;
 }
 
 export const DEFAULT_PREFERENCES: MailPreferences = {
@@ -22,6 +27,7 @@ export const DEFAULT_PREFERENCES: MailPreferences = {
   undoSeconds: DEFAULT_UNDO_SECONDS,
   listGrouping: DEFAULT_LIST_GROUPING,
   allMailboxes: false,
+  filesLayout: DEFAULT_FILES_LAYOUT,
 };
 
 export interface PreferencesStorage {
@@ -46,6 +52,7 @@ export function parsePreferences(raw: string | null | undefined): MailPreference
       undoSeconds: UNDO_SECONDS.find((value) => value === stored.undoSeconds) ?? DEFAULT_PREFERENCES.undoSeconds,
       listGrouping: LIST_GROUPINGS.find((value) => value === stored.listGrouping) ?? DEFAULT_PREFERENCES.listGrouping,
       allMailboxes: stored.allMailboxes === true,
+      filesLayout: FILES_LAYOUTS.find((value) => value === stored.filesLayout) ?? DEFAULT_PREFERENCES.filesLayout,
     };
   } catch {
     return DEFAULT_PREFERENCES;
@@ -62,9 +69,9 @@ export function createPreferencesStore(key: string, storage: PreferencesStorage)
         return DEFAULT_PREFERENCES;
       }
     },
-    write({ groupThreads, undoSeconds, listGrouping, allMailboxes }) {
+    write({ groupThreads, undoSeconds, listGrouping, allMailboxes, filesLayout }) {
       try {
-        storage.setItem(key, JSON.stringify({ groupThreads, undoSeconds, listGrouping, allMailboxes }));
+        storage.setItem(key, JSON.stringify({ groupThreads, undoSeconds, listGrouping, allMailboxes, filesLayout }));
       } catch {
         // Zmiana działa do zamknięcia aplikacji, tylko się nie zapamięta
       }

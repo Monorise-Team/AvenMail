@@ -2,6 +2,8 @@
 
 import {
   ALL_MAILBOXES_LABEL,
+  AUTO_PAGES,
+  DEFAULT_FILES_CHOICE,
   errorMessage,
   FILE_FILTER_LABELS,
   FILE_FILTERS,
@@ -16,10 +18,10 @@ import {
   formatSize,
   groupByDate,
   listDate,
+  MAIN_FOLDERS_LABEL,
   mergeFiles,
   previewType,
-  type FileFilter,
-  type FilePeriod,
+  type FilesChoice,
   type LibraryFile,
   type MailFile,
 } from "@aven/client/display";
@@ -67,22 +69,11 @@ import { AttachmentPreview } from "./AttachmentPreview.js";
 import { FILE_CORNER, FILE_GRID, FileCover, FileTile } from "./Attachments.js";
 import { FileIcon } from "./FileIcon.js";
 
-/** Tyle stron doczytuje się samo przy przewijaniu; o kolejne trzeba poprosić, bo każda przeszukuje skrzynkę. */
-const AUTO_PAGES = 5;
 /** Miniatury plików, które tylko przemknęły przy przewijaniu, nie pobierają się. */
 const THUMBNAIL_DELAY_MS = 150;
-const MAIN_FOLDERS_LABEL = "Odebrane, Wysłane i Archiwum";
 const ACTIVE = "bg-bg-selected text-accent-strong hover:bg-bg-selected hover:text-accent-strong";
 
-/** Wybór osoby w widoku. Trzyma go poczta, żeby po powrocie z wiadomości nic nie wracało do początku. */
-export interface FilesChoice {
-  folder: string | null;
-  period: FilePeriod;
-  filter: FileFilter;
-  text: string;
-}
-
-export const DEFAULT_FILES_CHOICE: FilesChoice = { folder: null, period: "year", filter: "all", text: "" };
+export { DEFAULT_FILES_CHOICE, type FilesChoice };
 
 export interface FilesViewProps {
   accounts: readonly { id: string; email: string; name: string }[];

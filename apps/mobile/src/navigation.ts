@@ -28,6 +28,7 @@ export type RootStackParams = {
   Message: MessageRef;
   Contact: { accountId: string; folder: string; address: Address };
   Search: { accountId: string | null; folder: string; query?: string };
+  Files: { accountId: string | null };
   Compose: ComposeParams;
   AddAccount: undefined;
   /** Ustawienia połączenia, nazwa nadawcy, podpis i odłączanie skrzynki. */
