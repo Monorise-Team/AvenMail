@@ -1,4 +1,5 @@
 import type { MailAccountInput } from "@aven/client";
+import { canSendMail } from "@aven/client/display";
 import { detectProvider, guessServers, type Security, type ServerSettings } from "@aven/contracts";
 import {
   AppText,
@@ -13,11 +14,12 @@ import {
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { KeyboardAvoidingView, ScrollView, StyleSheet, View, type TextInputProps } from "react-native";
+import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet, View, type TextInputProps } from "react-native";
 import { client, describeError } from "../api";
 import { useAppState } from "../app-state";
 import type { RootStackParams } from "../navigation";
 import { FieldLabel, FormField } from "../parts/FormField";
+import { companySignatureQuery } from "../queries";
 
 interface ServerForm {
   host: string;
@@ -90,7 +92,7 @@ function ServerFields({
 
 /** Dodawanie skrzynki: adres, hasło i serwery podpowiadane dla znanych dostawców; serwer od razu próbuje połączenia. */
 export function AddAccount({ navigation }: NativeStackScreenProps<RootStackParams, "AddAccount">) {
-  const { openAccount } = useAppState();
+  const { capabilities, openAccount } = useAppState();
   const { gap, radius } = useMobileTheme();
   const queryClient = useQueryClient();
   const [email, setEmail] = useState("");
@@ -107,7 +109,21 @@ export function AddAccount({ navigation }: NativeStackScreenProps<RootStackParam
     onSuccess: async (account) => {
       await queryClient.invalidateQueries({ queryKey: ["accounts"] });
       openAccount(account.id);
-      navigation.goBack();
+      // Skrzynka jest już dodana, więc nieudane pobranie podpisu niczego nie zatrzymuje
+      const signature = canSendMail(capabilities)
+        ? await queryClient.fetchQuery(companySignatureQuery).catch(() => null)
+        : null;
+      if (!signature) {
+        navigation.goBack();
+        return;
+      }
+      Alert.alert("Firma ma wspólny podpis", "Zobacz, jak wygląda z Twoimi danymi, i wstaw go do tej skrzynki.", [
+        { text: "Nie teraz", style: "cancel", onPress: () => navigation.goBack() },
+        {
+          text: "Zobacz podpis",
+          onPress: () => navigation.replace("Mailbox", { accountId: account.id, companySignature: true }),
+        },
+      ]);
     },
   });
 

@@ -20,6 +20,7 @@ import {
   mergeMailboxes,
   nextMailboxesPage,
   periodStart,
+  sortTemplates,
   STARRED_SEARCH,
   withInvitationAnswer,
   withoutMessages,
@@ -68,6 +69,7 @@ import { findThreadGroup, threadsForFolder, uniqueMessages, type ThreadPosition 
 const PAGE_SIZE = 50;
 const MESSAGE_STALE_TIME = 5 * 60_000;
 const THREAD_STALE_TIME = 60_000;
+const TEMPLATES_STALE_TIME = 5 * 60_000;
 /** W kluczu zapytania stoi tam, gdzie zwykle identyfikator skrzynki. */
 export const ALL_MAILBOXES = "all";
 /** Każda skrzynka ma folder o tej nazwie (RFC 9051). */
@@ -103,6 +105,22 @@ const messageDetailsKey = ({ accountId, folder, uid }: MessageRef) =>
   ["message-details", accountId, folder, uid] as const;
 
 export const useAccounts = () => useQuery({ queryKey: ["accounts"], queryFn: () => client.accounts.list() });
+
+/** Szablony osoby i firmy; pyta o nie tylko ekran, na którym da się pisać. */
+export const useTemplates = () =>
+  useQuery({
+    queryKey: ["templates"],
+    queryFn: () => client.templates.list(),
+    staleTime: TEMPLATES_STALE_TIME,
+    select: sortTemplates,
+  });
+
+/** Wzór podpisu całej firmy albo `null`, gdy go nie ma. */
+export const companySignatureQuery = queryOptions({
+  queryKey: ["company-signature"],
+  queryFn: async () => (await client.companySignature.get()).content,
+  staleTime: TEMPLATES_STALE_TIME,
+});
 
 const ACCOUNT_QUERY_KEYS = [
   "folders",

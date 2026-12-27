@@ -9,12 +9,10 @@ import {
   MAILBOX_SENDER_NAME_PLACEHOLDER,
   MAILBOX_SIGNATURE_HINT,
   MAILBOX_SIGNATURE_PLACEHOLDER,
-  MAILBOX_SIGNATURE_TOO_LONG,
-  missingFields,
-  missingFieldsProblem,
   ownFields,
+  signatureProblem,
 } from "@aven/client/display";
-import { MAX_SIGNATURE_LENGTH, type MailAccount, type Me } from "@aven/contracts";
+import type { MailAccount, Me } from "@aven/contracts";
 import { Button, Dialog, TextField, useToast } from "@monorise-team/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
@@ -72,13 +70,7 @@ export function MailboxDialog({
       onClose();
     },
   });
-  const missing = missingFields({ text: "", html: signature });
-  const invalid =
-    signature.length > MAX_SIGNATURE_LENGTH
-      ? MAILBOX_SIGNATURE_TOO_LONG
-      : missing.length
-        ? missingFieldsProblem(missing, "zapisaniem")
-        : null;
+  const invalid = signatureProblem(signature);
   const problem = invalid ?? (save.error ? errorMessage(save.error) : null);
 
   function submit(event: FormEvent) {

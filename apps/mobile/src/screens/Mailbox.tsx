@@ -3,19 +3,16 @@ import {
   canSendMail,
   DISCONNECT_MAILBOX_TITLE,
   disconnectMailboxDescription,
-  editorText,
-  isPlainHtml,
   MAILBOX_DISCONNECTED_TOAST,
   MAILBOX_SAVED_TOAST,
   MAILBOX_SENDER_NAME_HINT,
   MAILBOX_SENDER_NAME_PLACEHOLDER,
   MAILBOX_SIGNATURE_HINT,
   MAILBOX_SIGNATURE_PLACEHOLDER,
-  MAILBOX_SIGNATURE_TOO_LONG,
   readerDate,
-  textToHtml,
+  signatureProblem,
 } from "@aven/client/display";
-import { MAX_SIGNATURE_LENGTH, type MailAccount } from "@aven/contracts";
+import type { MailAccount } from "@aven/contracts";
 import {
   AppText,
   Banner,
@@ -28,7 +25,7 @@ import {
 } from "@monorise-team/mobile/ui";
 import { usePreventRemove } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Unplug from "lucide-react-native/icons/unplug";
 import { useEffect, useState } from "react";
 import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet, View } from "react-native";
@@ -37,7 +34,8 @@ import { useAppState } from "../app-state";
 import type { RootStackParams } from "../navigation";
 import { useOutbox } from "../outbox";
 import { FieldLabel, FormField } from "../parts/FormField";
-import { removeAccountQueries, useAccount, useAccounts } from "../queries";
+import { companySignatureQuery, removeAccountQueries, useAccount, useAccounts } from "../queries";
+import { companySignatureDraft, signatureDraft, signatureHtml } from "../templates";
 
 const FORMATTED_SIGNATURE_NOTICE = "Ten podpis ma formatowanie. Zmienisz go w przeglądarce albo na komputerze.";
 
@@ -55,7 +53,7 @@ function DetailRow({ label, value }: { label: string; value: string }) {
 /** Ustawienia skrzynki: nazwa nadawcy, zwykły podpis, dane połączenia i odłączanie. */
 export function Mailbox({ navigation, route }: NativeStackScreenProps<RootStackParams, "Mailbox">) {
   const { accountId } = route.params;
-  const { capabilities, openAccount } = useAppState();
+  const { me, capabilities, openAccount } = useAppState();
   const { gap, radius } = useMobileTheme();
   const { toast } = useToast();
   const outbox = useOutbox();
@@ -63,30 +61,28 @@ export function Mailbox({ navigation, route }: NativeStackScreenProps<RootStackP
   const account = useAccounts().data?.find((item) => item.id === accountId);
   const isOpen = useAccount()?.id === accountId;
 
+  const canEdit = canSendMail(capabilities);
+  const canDisconnect = canManageMailboxes(capabilities);
+  const { data: companySignature } = useQuery({ ...companySignatureQuery, enabled: canEdit });
+
   const initialDisplayName = account?.displayName ?? "";
-  const initialSignatureHtml = account?.signature ?? "";
-  const plainSignature = isPlainHtml(initialSignatureHtml);
-  const initialSignatureText = initialSignatureHtml ? editorText(initialSignatureHtml) : "";
+  const initialSignature = signatureDraft(account?.signature ?? "");
 
   const [displayName, setDisplayName] = useState(initialDisplayName);
-  const [signatureText, setSignatureText] = useState(initialSignatureText);
+  const [signature, setSignature] = useState(() =>
+    route.params.companySignature && companySignature ? companySignatureDraft(companySignature, me) : initialSignature,
+  );
   const [disconnecting, setDisconnecting] = useState(false);
   const [leaving, setLeaving] = useState<"back" | "top" | null>(null);
 
-  const canEdit = canSendMail(capabilities);
-  const canDisconnect = canManageMailboxes(capabilities);
-  const nextSignatureHtml = signatureText.trim() ? textToHtml(signatureText) : "";
-  const signatureTooLong = plainSignature && textToHtml(signatureText).length > MAX_SIGNATURE_LENGTH;
-  const changed =
-    canEdit &&
-    (displayName.trim() !== initialDisplayName.trim() || (plainSignature && signatureText !== initialSignatureText));
+  const signatureChanged = signature.text !== initialSignature.text || signature.html !== initialSignature.html;
+  const nextSignature = signatureHtml(signature);
+  const problem = signatureChanged ? signatureProblem(nextSignature) : null;
+  const changed = canEdit && (displayName.trim() !== initialDisplayName.trim() || signatureChanged);
 
   const save = useMutation({
     mutationFn: () =>
-      client.accounts.update(
-        accountId,
-        plainSignature ? { displayName, signature: nextSignatureHtml } : { displayName },
-      ),
+      client.accounts.update(accountId, signatureChanged ? { displayName, signature: nextSignature } : { displayName }),
     onSuccess: (saved) => {
       queryClient.setQueryData<MailAccount[]>(["accounts"], (accounts) =>
         accounts?.map((item) => (item.id === saved.id ? saved : item)),
@@ -179,8 +175,8 @@ export function Mailbox({ navigation, route }: NativeStackScreenProps<RootStackP
                   value={displayName}
                   onChangeText={setDisplayName}
                 />
-                {plainSignature ? (
-                  <View style={styles.field}>
+                <View style={styles.field}>
+                  {signature.html === undefined ? (
                     <FormField
                       label="Podpis"
                       hint={MAILBOX_SIGNATURE_HINT}
@@ -189,26 +185,36 @@ export function Mailbox({ navigation, route }: NativeStackScreenProps<RootStackP
                       numberOfLines={4}
                       textAlignVertical="top"
                       disabled={busy}
-                      value={signatureText}
-                      onChangeText={setSignatureText}
+                      value={signature.text}
+                      onChangeText={(text) => setSignature({ text })}
                       style={styles.signatureInput}
                     />
-                    {signatureTooLong ? <Banner tone="danger" message={MAILBOX_SIGNATURE_TOO_LONG} /> : null}
-                  </View>
-                ) : (
-                  <View style={styles.field}>
-                    <FieldLabel>Podpis</FieldLabel>
-                    <AppText variant="muted" selectable>
-                      {initialSignatureText}
-                    </AppText>
-                    <AppText variant="muted">{FORMATTED_SIGNATURE_NOTICE}</AppText>
-                  </View>
-                )}
+                  ) : (
+                    <>
+                      <FieldLabel>Podpis</FieldLabel>
+                      <AppText variant="muted" selectable>
+                        {signature.text}
+                      </AppText>
+                      <AppText variant="muted">{FORMATTED_SIGNATURE_NOTICE}</AppText>
+                    </>
+                  )}
+                  {companySignature ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      label="Wstaw podpis firmowy"
+                      disabled={busy}
+                      style={styles.companySignature}
+                      onPress={() => setSignature(companySignatureDraft(companySignature, me))}
+                    />
+                  ) : null}
+                  {problem ? <Banner tone="danger" message={problem} /> : null}
+                </View>
                 {save.error ? <Banner tone="danger" message={describeError(save.error)} /> : null}
                 <Button
                   label="Zapisz"
                   busy={save.isPending}
-                  disabled={!changed || signatureTooLong || disconnecting}
+                  disabled={!changed || problem !== null || disconnecting}
                   onPress={() => save.mutate()}
                 />
               </Card>
@@ -248,6 +254,7 @@ const styles = StyleSheet.create({
   scroll: { flex: 1, overflow: "hidden" },
   card: { gap: 16 },
   field: { gap: 6 },
+  companySignature: { alignSelf: "flex-start", marginTop: 6 },
   signatureInput: { minHeight: 108, textAlignVertical: "top" },
   detailRow: { gap: 2 },
   detailLabel: { fontWeight: "500" },

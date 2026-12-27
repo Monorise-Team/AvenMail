@@ -9,13 +9,16 @@ import {
   fillDraft,
   fillHtml,
   fillText,
+  findField,
   forwardDraft,
+  insertTemplate,
   messageHtml,
   missingFields,
   ownFields,
   recipientName,
   replyDraft,
   SIGNATURE_FIELDS,
+  signatureProblem,
 } from "../src/display/index.js";
 
 const jan = {
@@ -61,8 +64,12 @@ describe("pola szablonów", () => {
     expect(recipientName("")).toBeNull();
   });
 
-  it("podpis nie ma pola z odbiorcą", () => {
+  it("podpis nie ma pola z odbiorcą, a z pustym polem się nie zapisze", () => {
     expect(SIGNATURE_FIELDS).toEqual(["sender", "position", "company"]);
+    expect(signatureProblem(`<p>Jan Kowalski</p><p>${fieldHtml("position")}</p>`)).toBe(
+      "Uzupełnij przed zapisaniem: moje stanowisko",
+    );
+    expect(signatureProblem("<p>Jan Kowalski</p>")).toBeNull();
   });
 });
 
@@ -100,6 +107,23 @@ describe("puste pola w pisanej wiadomości", () => {
     expect(fillDraft(draft, { recipient: "Anna Nowak" }).text).toBe("Dzień dobry, Anna Nowak");
   });
 
+  it("wiadomość z formatowaniem ma wypełniony też zwykły tekst, który pokazuje telefon", () => {
+    const draft = { text: `Dzień dobry, ${fieldToken("recipient")}`, html: messageHtml(fieldHtml("recipient"), null) };
+    const filled = fillDraft(draft, { recipient: "Anna Nowak" });
+    expect(filled.text).toBe("Dzień dobry, Anna Nowak");
+    expect(filled.html).not.toContain("data-field");
+  });
+
+  it("pierwsze puste pole wskazuje w tym, co napisała osoba, a nie w cytacie", () => {
+    const reply = replyDraft(original, account, false);
+    expect(findField(reply.text, ["recipient"])).toBeNull();
+    const text = `Cześć\n${fieldToken("company")} i ${fieldToken("recipient")}${reply.text}`;
+    const range = findField(text, ["recipient", "company"])!;
+    expect(text.slice(range.start, range.end)).toBe(fieldToken("company"));
+    const known = findField(text, ["recipient"])!;
+    expect(text.slice(known.start, known.end)).toBe(fieldToken("recipient"));
+  });
+
   it("cytat i przekazywana wiadomość to cudze słowa, więc nic się w nich nie zmienia", () => {
     const values = { recipient: "Anna Nowak" };
     const reply = replyDraft(original, account, false);
@@ -112,5 +136,25 @@ describe("puste pola w pisanej wiadomości", () => {
     const answered = { ...reply, text: `Dzień dobry, ${fieldToken("recipient")}${reply.text}` };
     expect(missingFields(answered)).toEqual(["recipient"]);
     expect(fillDraft(answered, values).text).toBe(`Dzień dobry, Anna Nowak${reply.text}`);
+  });
+});
+
+describe("wstawianie szablonu do zwykłego tekstu", () => {
+  const insert = (text: string, start: number, end = start) => {
+    const inserted = insertTemplate(text, { start, end }, "Szablon\nPozdrawiam");
+    expect(inserted.text.slice(0, inserted.cursor).endsWith("Szablon\nPozdrawiam")).toBe(true);
+    return inserted.text;
+  };
+
+  it("staje nad podpisem i cytatem, a pusta wiadomość jest samym szablonem", () => {
+    expect(insert("", 0)).toBe("Szablon\nPozdrawiam");
+    expect(insert("\n\nJan Kowalski", 0)).toBe("Szablon\nPozdrawiam\n\nJan Kowalski");
+    expect(insert("Jan Kowalski", 0)).toBe("Szablon\nPozdrawiam\n\nJan Kowalski");
+  });
+
+  it("w środku tekstu dostaje własne wiersze i zastępuje zaznaczenie", () => {
+    expect(insert("Cześć\nDo jutra", 5)).toBe("Cześć\nSzablon\nPozdrawiam\n\nDo jutra");
+    expect(insert("Cześć\n\nJan", 5)).toBe("Cześć\nSzablon\nPozdrawiam\n\nJan");
+    expect(insert("Cześć TU\n\nJan", 6, 8)).toBe("Cześć \nSzablon\nPozdrawiam\n\nJan");
   });
 });
