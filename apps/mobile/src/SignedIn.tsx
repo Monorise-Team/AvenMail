@@ -33,6 +33,7 @@ import { Files } from "./screens/Files";
 import { FolderName } from "./screens/FolderName";
 import { Mailbox } from "./screens/Mailbox";
 import { MessageView } from "./screens/MessageView";
+import { Newsletters } from "./screens/Newsletters";
 import { Search } from "./screens/Search";
 import { Tabs } from "./screens/Tabs";
 
@@ -186,6 +187,7 @@ function Mail({
               <Stack.Screen name="Contact" component={Contact} />
               <Stack.Screen name="Search" component={Search} />
               <Stack.Screen name="Files" component={Files} />
+              <Stack.Screen name="Newsletters" component={Newsletters} />
               <Stack.Screen name="Mailbox" component={Mailbox} />
               <Stack.Group
                 screenOptions={{
