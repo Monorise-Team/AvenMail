@@ -18,7 +18,7 @@ import {
 import { INVITATION_ANSWERS, type Invitation, type InvitationAnswer, type Message } from "@aven/contracts";
 import { Banner, Button, cn, useToast } from "@monorise-team/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Calendar, Check, Clock, MapPin, Users, Video } from "lucide-react";
+import { Calendar, Check, Clock, MapPin, UserRound, Users, Video } from "lucide-react";
 import { useState } from "react";
 import { useMailClient } from "../lib/context.js";
 
@@ -77,7 +77,8 @@ export function InvitationCard({
   const leaf = invitationLeaf(invitation.start);
   const repeat = repeatLabel(invitation.repeats);
   const timeText = invitationTime(invitation);
-  const summary = attendeesSummary(invitation);
+  // Odpowiedź jednej osoby jest już w nagłówku
+  const summary = invitation.type === "reply" ? null : attendeesSummary(invitation);
   const linkHost = invitation.link ? invitationLinkHost(invitation.link) : null;
   const showJoin = Boolean(invitation.link && !over && (invitation.type === "request" || invitation.type === "event"));
   const showButtons = invitation.canAnswer && canSend && !over;
@@ -92,7 +93,7 @@ export function InvitationCard({
   return (
     <section
       aria-label={invitationHeading(invitation)}
-      className="@container rounded-row border border-border-secondary bg-bg-secondary p-4"
+      className="@container rounded-row border border-border-primary p-4"
     >
       <div className="flex items-start gap-4">
         {leaf ? (
@@ -151,7 +152,7 @@ export function InvitationCard({
 
             {organizer ? (
               <div className="flex items-start gap-2">
-                <Users className="mt-0.5 size-3.5 shrink-0 text-text-tertiary" aria-hidden="true" />
+                <UserRound className="mt-0.5 size-3.5 shrink-0 text-text-tertiary" aria-hidden="true" />
                 <div className="min-w-0 break-words">
                   Zaprasza{" "}
                   {organizer.name && organizer.name !== organizer.address ? (
@@ -170,7 +171,8 @@ export function InvitationCard({
             {summary ? (
               <div className="flex flex-col gap-1.5">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="break-words">{summary}</span>
+                  <Users className="size-3.5 shrink-0 text-text-tertiary" aria-hidden="true" />
+                  <span className="min-w-0 break-words">{summary}</span>
                   {invitation.attendees.length > 0 ? (
                     <Button
                       variant="ghost"
@@ -229,7 +231,7 @@ export function InvitationCard({
                   return (
                     <Button
                       key={option}
-                      variant={selected ? "primary" : "secondary"}
+                      variant={selected ? "primary" : "outline"}
                       size="sm"
                       aria-pressed={selected}
                       disabled={sendAnswer.isPending}
