@@ -104,6 +104,7 @@ import {
 } from "../lib/shortcuts.js";
 import { companySignatureQuery } from "../lib/templates.js";
 import { threadQuery } from "../lib/thread-query.js";
+import { useMessageImages } from "../lib/trusted-senders.js";
 import { APPEARANCE_SECTION, openHash, parseView, SHORTCUTS_SECTION, useHash, VIEW_HASHES } from "../lib/views.js";
 import { announceSignOut, useWindowSync } from "../lib/window-sync.js";
 import { useWriting, type Reading } from "../lib/writing.js";
@@ -530,7 +531,8 @@ function Mailbox({ me, busy, windowed, onSignOut }: MailboxProps) {
   /** Wiersze w kolejności z ekranu: wszystkie i bez tych ze zwiniętych grup. */
   const orderedRows = useMemo(() => visibleThreads(groups, () => false), [groups]);
   const visibleRows = useMemo(() => visibleThreads(groups, ({ id }) => collapsed.has(id)), [groups, collapsed]);
-  const [remoteImagesKey, setRemoteImagesKey] = useState<string | null>(null);
+  /** Wiadomość, w której ktoś kliknął „Pokaż obrazy”. */
+  const [imagesShownKey, setImagesShownKey] = useState<string | null>(null);
   const activeIdRef = useRef<string | null>(activeId);
   useEffect(() => {
     activeIdRef.current = activeId;
@@ -592,7 +594,7 @@ function Mailbox({ me, busy, windowed, onSignOut }: MailboxProps) {
     const { mailbox, uid } = rowSource(number);
     const from = mailboxIds[mailbox];
     if (!from) return;
-    setRemoteImagesKey(null);
+    setImagesShownKey(null);
     if (all) setAccountId(from);
     setSelection((current) => ({ ...current, uid }));
     const row = rowAt(number);
@@ -623,9 +625,13 @@ function Mailbox({ me, busy, windowed, onSignOut }: MailboxProps) {
   // Otwarta rozmowa staje się przeczytana według ustawienia; zmiana ustawienia w trakcie nie działa wstecz
   const opened = openUid ? message.data : undefined;
   const openedKey = opened ? `${activeId ?? ""}\0${selection.folder}\0${opened.uid}` : null;
-  const openedRemoteImages = openedKey !== null && remoteImagesKey === openedKey;
+  const images = useMessageImages(opened, {
+    shown: openedKey !== null && imagesShownKey === openedKey,
+    onShow: () => setImagesShownKey(openedKey),
+    enabled: allowRead,
+  });
   const printOpened =
-    platform === "web" && opened ? () => void printMessage(opened, { remoteImages: openedRemoteImages }) : undefined;
+    platform === "web" && opened ? () => void printMessage(opened, { remoteImages: images.visible }) : undefined;
   const onMessageOpened = useEffectEvent(() => {
     if (!opened || openRow === null) return;
     const unread = new Set<number>();
@@ -779,7 +785,7 @@ function Mailbox({ me, busy, windowed, onSignOut }: MailboxProps) {
 
   const openAccount = useCallback(
     (id: string) => {
-      setRemoteImagesKey(null);
+      setImagesShownKey(null);
       setAllWanted(false);
       setAccountId(id);
       setSelection(INBOX);
@@ -820,7 +826,7 @@ function Mailbox({ me, busy, windowed, onSignOut }: MailboxProps) {
     showFolder(path, uid);
   };
   const showFolder = (path: string, uid: number | null = null) => {
-    setRemoteImagesKey(null);
+    setImagesShownKey(null);
     setSelection({ folder: path, uid });
     setFilter("all");
     clearSearch();
@@ -868,7 +874,7 @@ function Mailbox({ me, busy, windowed, onSignOut }: MailboxProps) {
   });
 
   const closeMessage = useCallback(() => {
-    setRemoteImagesKey(null);
+    setImagesShownKey(null);
     setSelection((current) => ({ ...current, uid: null }));
   }, []);
 
@@ -1033,7 +1039,7 @@ function Mailbox({ me, busy, windowed, onSignOut }: MailboxProps) {
       tracker.reset();
       if (view !== "mail" || platform !== "web" || !opened) return;
       event.preventDefault();
-      void printMessage(opened, { remoteImages: openedRemoteImages });
+      void printMessage(opened, { remoteImages: images.visible });
       return;
     }
     if (event.repeat && tracker.hasPending()) return;
@@ -1097,7 +1103,7 @@ function Mailbox({ me, busy, windowed, onSignOut }: MailboxProps) {
       <SettingsView
         hash={hash}
         own={{
-          mail: <MailPreferences />,
+          mail: <MailPreferences canRead={allowRead} />,
           templates:
             allowSend || allowManageTemplates ? <TemplateSettings canManage={allowManageTemplates} /> : undefined,
           shortcuts: <ShortcutSettings onShowShortcuts={() => setHelpOpen(true)} />,
@@ -1314,8 +1320,7 @@ function Mailbox({ me, busy, windowed, onSignOut }: MailboxProps) {
               message={opened}
               loading={Boolean(openUid) && message.isPending}
               error={message.error && !messageNotFound ? errorMessage(message.error) : null}
-              remoteImages={openedRemoteImages}
-              onShowRemoteImages={() => setRemoteImagesKey(openedKey)}
+              images={images}
               write={
                 write && activeId
                   ? {

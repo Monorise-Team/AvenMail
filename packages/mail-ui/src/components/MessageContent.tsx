@@ -14,6 +14,7 @@ import type { Address, Message } from "@aven/contracts";
 import { Avatar, Banner, cn, Tooltip } from "@monorise-team/ui";
 import { Fragment, useMemo, type ReactNode } from "react";
 import { suspiciousLinks } from "../lib/link-check.js";
+import type { MessageImages } from "../lib/trusted-senders.js";
 import { MessageAttachments } from "./Attachments.js";
 import { useContactCard } from "./ContactCard.js";
 import { InvitationCard } from "./InvitationCard.js";
@@ -54,8 +55,7 @@ export function MessageContent({
   folder,
   message,
   originalColors,
-  remoteImages,
-  onShowRemoteImages,
+  images,
   onMailto,
   folderBadge,
   onCollapse,
@@ -66,8 +66,7 @@ export function MessageContent({
   folder: string;
   message: Message;
   originalColors: boolean;
-  remoteImages?: boolean;
-  onShowRemoteImages?: () => void;
+  images?: MessageImages;
   onMailto?: (href: string) => void;
   folderBadge?: ReactNode;
   /** Gdy podane, nagłówek jest przyciskiem zwijającym rozwiniętą wiadomość w rozmowie. */
@@ -223,8 +222,7 @@ export function MessageContent({
           html={message.html}
           originalColors={originalColors}
           foldHistory={!isForwarded(message.subject)}
-          remoteImages={remoteImages}
-          onShowRemoteImages={onShowRemoteImages}
+          images={images}
           onMailto={onMailto}
         />
       ) : (

@@ -10,6 +10,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "re
 import { useMailClient } from "../lib/context.js";
 import { printMessage } from "../lib/print.js";
 import { threadQuery } from "../lib/thread-query.js";
+import { useMessageImages, type MessageImages } from "../lib/trusted-senders.js";
 import { MessageContent } from "./MessageContent.js";
 import { MessageDetailsDialog } from "./MessageDetailsDialog.js";
 
@@ -115,7 +116,7 @@ function ExpandedThreadMessage({
 }) {
   const { client, platform } = useMailClient();
   const [originalColors, setOriginalColors] = useState(false);
-  const [remoteImages, setRemoteImages] = useState(false);
+  const [imagesShown, setImagesShown] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
 
   const query = useQuery({
@@ -124,6 +125,7 @@ function ExpandedThreadMessage({
     staleTime: 5 * 60_000,
     retry: (count, error) => !(error instanceof ApiError && error.code === "NOT_FOUND") && count < 1,
   });
+  const images = useMessageImages(query.data, { shown: imagesShown, onShow: () => setImagesShown(true) });
 
   const sender = displayName(item.from);
   const folderBadge = badge ? <FolderBadge label={badge} /> : null;
@@ -195,7 +197,7 @@ function ExpandedThreadMessage({
           </MenuItem>
         ) : null}
         {platform === "web" ? (
-          <MenuItem icon={<Printer />} onSelect={() => void printMessage(loaded, { remoteImages })}>
+          <MenuItem icon={<Printer />} onSelect={() => void printMessage(loaded, { remoteImages: images.visible })}>
             Drukuj
           </MenuItem>
         ) : null}
@@ -213,8 +215,7 @@ function ExpandedThreadMessage({
         folder={item.folder}
         message={loaded}
         originalColors={originalColors}
-        remoteImages={remoteImages}
-        onShowRemoteImages={() => setRemoteImages(true)}
+        images={images}
         onMailto={onMailto}
         folderBadge={folderBadge}
         onCollapse={onCollapse}
@@ -264,8 +265,7 @@ export function Conversation({
   folders,
   message,
   originalColors,
-  remoteImages,
-  onShowRemoteImages,
+  images,
   enabled,
   unreadUids,
   write,
@@ -277,8 +277,7 @@ export function Conversation({
   folders: readonly Folder[];
   message: Message;
   originalColors: boolean;
-  remoteImages?: boolean;
-  onShowRemoteImages?: () => void;
+  images: MessageImages;
   enabled: boolean;
   /** Nieprzeczytane wiadomości rozmowy z otwartego folderu. */
   unreadUids?: readonly number[];
@@ -414,8 +413,7 @@ export function Conversation({
           folder={folder}
           message={message}
           originalColors={originalColors}
-          remoteImages={remoteImages}
-          onShowRemoteImages={onShowRemoteImages}
+          images={images}
           onMailto={onMailto}
           footerActions={
             write && !message.draft ? <ReplyButtons write={write} uid={message.uid} folder={folder} /> : null

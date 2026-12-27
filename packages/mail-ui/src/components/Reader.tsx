@@ -39,6 +39,7 @@ import {
 import { useRef, useState, type Ref } from "react";
 import type { DefaultReply, ReadingPane } from "../lib/preferences.js";
 import { shortcutHint, type ShortcutKeys } from "../lib/shortcuts.js";
+import type { MessageImages } from "../lib/trusted-senders.js";
 import { Conversation, type ConversationWriteActions } from "./Conversation.js";
 import { MessageDetailsDialog } from "./MessageDetailsDialog.js";
 import { MoveMenuItems, OPEN_WINDOW_LABEL } from "./MessageMenu.js";
@@ -91,8 +92,7 @@ export function Reader({
   message,
   loading,
   error,
-  remoteImages,
-  onShowRemoteImages,
+  images,
   actions,
   write,
   shortcuts,
@@ -109,8 +109,7 @@ export function Reader({
   message: Message | undefined;
   loading: boolean;
   error: string | null;
-  remoteImages?: boolean;
-  onShowRemoteImages?: () => void;
+  images: MessageImages;
   actions: ReaderActions;
   write?: ConversationWriteActions;
   shortcuts: ShortcutKeys;
@@ -343,8 +342,7 @@ export function Reader({
           folders={folders}
           message={message}
           originalColors={originalColors}
-          remoteImages={remoteImages}
-          onShowRemoteImages={onShowRemoteImages}
+          images={images}
           enabled={groupThreads && mayHaveThread(message, threadGroup)}
           unreadUids={threadGroup?.messages.filter(({ seen }) => !seen).map(({ uid }) => uid)}
           write={write}

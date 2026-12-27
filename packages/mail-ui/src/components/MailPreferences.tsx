@@ -25,6 +25,7 @@ import {
   type ReadingPane,
 } from "../lib/preferences.js";
 import { useShortcuts } from "../lib/shortcuts.js";
+import { TrustedSenders } from "./TrustedSenders.js";
 
 const READING_PANE_LABELS: Record<ReadingPane, string> = {
   right: "Z prawej strony listy",
@@ -44,7 +45,7 @@ const DEFAULT_REPLY_LABELS: Record<DefaultReply, string> = {
 };
 
 /** „Ustawienia”, „Poczta”: czytanie, cofanie wysyłki i powiadomienia. */
-export function MailPreferences() {
+export function MailPreferences({ canRead }: { canRead: boolean }) {
   const { platform } = useMailClient();
   const { toast } = useToast();
   const { readingPane, markRead, defaultReply, groupThreads, undoSeconds, notifications } = usePreferences();
@@ -135,6 +136,7 @@ export function MailPreferences() {
           checked={groupThreads}
           onCheckedChange={(on) => changePreferences({ groupThreads: on })}
         />
+        {canRead ? <TrustedSenders /> : null}
       </SettingSection>
       <SettingSection title="Pisanie i powiadomienia">
         <SettingRow

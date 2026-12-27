@@ -1,3 +1,4 @@
+import type { Message } from "@aven/client";
 import {
   describeSuspiciousLink,
   formatLinkWarnings,
@@ -5,6 +6,7 @@ import {
   LINK_WARNING_TITLE,
   messagePage,
   PAPER,
+  UNCONFIRMED_SENDER_MESSAGE,
 } from "@aven/client/display";
 import { AppText, Banner, Button, useMobileTheme } from "@monorise-team/mobile/ui";
 import ImageIcon from "lucide-react-native/icons/image";
@@ -13,6 +15,7 @@ import { Alert, Linking, Platform, StyleSheet, View } from "react-native";
 import { WebView, type WebViewProps } from "react-native-webview";
 import { checkMessageLinks, findSuspiciousLink } from "../link-check";
 import { cleanMessageHtml, linkTarget } from "../message-html";
+import { useSenderImages } from "../trusted-senders";
 
 /** Widok strony bez JavaScriptu, ciasteczek, pamięci na dysku i dostępu do plików. */
 const ISOLATED: Partial<WebViewProps> = {
@@ -34,6 +37,8 @@ const ISOLATED: Partial<WebViewProps> = {
 
 export interface HtmlMessageProps {
   html: string;
+  /** Od kogo jest wiadomość i czy serwer poczty to potwierdził; decyduje o obrazach z internetu. */
+  sender: Pick<Message, "from" | "authentication">;
   /** Biała kartka z kolorami nadawcy zamiast kolorów aplikacji. */
   originalColors: boolean;
   foldHistory: boolean;
@@ -41,10 +46,12 @@ export interface HtmlMessageProps {
   onWriteTo?: (address: string) => void;
 }
 
-/** Treść HTML: oczyszczona, bez dostępu do aplikacji, z obrazami z internetu dopiero po zgodzie osoby. */
-export function HtmlMessage({ html, originalColors, foldHistory, onWriteTo }: HtmlMessageProps) {
+/** Treść HTML: oczyszczona, bez dostępu do aplikacji, a obrazy z internetu po zgodzie na wiadomość albo nadawcę. */
+export function HtmlMessage({ html, sender, originalColors, foldHistory, onWriteTo }: HtmlMessageProps) {
   const { colors, radius, mode } = useMobileTheme();
-  const [remoteImages, setRemoteImages] = useState(false);
+  const [imagesShown, setImagesShown] = useState(false);
+  const images = useSenderImages(sender);
+  const remoteImages = imagesShown || images.visible;
   const messageLinks = useMemo(() => checkMessageLinks(html), [html]);
   const message = useMemo(
     () => cleanMessageHtml(html, { remoteImages, mode: originalColors ? null : mode, foldHistory }),
@@ -87,17 +94,37 @@ export function HtmlMessage({ html, originalColors, foldHistory, onWriteTo }: Ht
         />
       ) : null}
       {message.hasRemoteImages && !remoteImages ? (
-        <View style={[styles.notice, { borderRadius: radius.row, backgroundColor: colors.control }]}>
-          <AppText variant="muted" style={styles.noticeText}>
-            Obrazy z internetu są ukryte, żeby nadawca nie wiedział, że otwierasz wiadomość.
+        // Jeden przycisk mieści się obok tekstu, dwa stoją pod nim
+        <View
+          style={[
+            styles.notice,
+            images.onTrust ? null : styles.noticeRow,
+            { borderRadius: radius.row, backgroundColor: colors.control },
+          ]}
+        >
+          <AppText variant="muted" style={images.onTrust ? null : styles.noticeRowText}>
+            {images.unconfirmed
+              ? UNCONFIRMED_SENDER_MESSAGE
+              : "Obrazy z internetu są ukryte, żeby nadawca nie wiedział, że otwierasz wiadomość."}
           </AppText>
-          <Button
-            size="sm"
-            variant="outline"
-            icon={ImageIcon}
-            label="Pokaż obrazy"
-            onPress={() => setRemoteImages(true)}
-          />
+          <View style={styles.noticeButtons}>
+            <Button
+              size="sm"
+              variant="outline"
+              icon={ImageIcon}
+              label="Pokaż obrazy"
+              onPress={() => setImagesShown(true)}
+            />
+            {images.onTrust ? (
+              <Button
+                size="sm"
+                variant="outline"
+                label="Zawsze od tego nadawcy"
+                busy={images.trusting}
+                onPress={images.onTrust}
+              />
+            ) : null}
+          </View>
         </View>
       ) : null}
       <View style={originalColors ? [styles.paper, { borderRadius: radius.row }] : styles.page}>
@@ -115,16 +142,10 @@ export function HtmlMessage({ html, originalColors, foldHistory, onWriteTo }: Ht
 
 const styles = StyleSheet.create({
   body: { flex: 1, gap: 8, padding: 8, paddingTop: 0 },
-  notice: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  noticeText: { flexGrow: 1, flexShrink: 1, flexBasis: 180 },
+  notice: { gap: 8, paddingHorizontal: 12, paddingVertical: 8 },
+  noticeRow: { flexDirection: "row", alignItems: "center" },
+  noticeRowText: { flex: 1 },
+  noticeButtons: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   paper: { flex: 1, overflow: "hidden", backgroundColor: PAPER.background },
   // Przezroczysty widok strony: treść leży wprost na karcie
   page: { flex: 1, backgroundColor: "transparent" },

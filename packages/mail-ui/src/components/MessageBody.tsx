@@ -1,11 +1,12 @@
 "use client";
 
-import { isMailto } from "@aven/client/display";
+import { isMailto, UNCONFIRMED_SENDER_MESSAGE } from "@aven/client/display";
 import { fontScale, resolveColors } from "@monorise-team/tokens";
 import { Button, cn, useTheme } from "@monorise-team/ui";
 import { Image as ImageIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { messageDocument } from "../lib/html.js";
+import type { MessageImages } from "../lib/trusted-senders.js";
 
 /** Szerokie newslettery zmniejszamy najwyżej do tylu, a resztę można przesunąć w bok. */
 const SMALLEST_ZOOM = 0.4;
@@ -110,28 +111,25 @@ function MessageFrame({
   );
 }
 
-/** Treść HTML w kolorach karty albo, na życzenie, w oryginalnych na białej kartce; obrazy z internetu po kliknięciu. */
+/** Treść HTML w kolorach karty albo, na życzenie, w oryginalnych na białej kartce; obrazy z internetu dopiero po zgodzie. */
 export function MessageBody({
   html,
   originalColors,
   foldHistory,
-  remoteImages,
-  onShowRemoteImages,
+  images,
   onMailto,
 }: {
   html: string;
   originalColors: boolean;
   foldHistory?: boolean;
-  /** Kontrolowana zgoda na obrazy z internetu (np. żeby drukarka wiedziała, czy je pokazać). */
-  remoteImages?: boolean;
-  onShowRemoteImages?: () => void;
+  /** Zgoda na obrazy z internetu; bez niej (cytat w oknie pisania) działa samo „Pokaż obrazy”. */
+  images?: MessageImages;
   onMailto?: (href: string) => void;
 }) {
   const { appearance, resolvedMode: mode } = useTheme();
   const { theme, fontScale: scale } = appearance;
-  const [localRemoteImages, setLocalRemoteImages] = useState(false);
-  const showRemoteImages = remoteImages ?? localRemoteImages;
-  const allowRemoteImages = onShowRemoteImages ?? (() => setLocalRemoteImages(true));
+  const [shownHere, setShownHere] = useState(false);
+  const showRemoteImages = images?.visible ?? shownHere;
   const { page, hasRemoteImages } = useMemo(() => {
     const tokens = resolveColors(mode, theme);
     const card = {
@@ -153,11 +151,25 @@ export function MessageBody({
       {hasRemoteImages && !showRemoteImages ? (
         <div className="mr-card mr-strong flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2 text-xs text-text-secondary">
           <span className="min-w-0 flex-1 basis-60">
-            Obrazy z internetu są ukryte, żeby nadawca nie wiedział, że otwierasz wiadomość.
+            {images?.unconfirmed
+              ? UNCONFIRMED_SENDER_MESSAGE
+              : "Obrazy z internetu są ukryte, żeby nadawca nie wiedział, że otwierasz wiadomość."}
           </span>
-          <Button size="xs" variant="outline" icon={<ImageIcon />} onClick={allowRemoteImages}>
-            Pokaż obrazy
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="xs"
+              variant="outline"
+              icon={<ImageIcon />}
+              onClick={images?.onShow ?? (() => setShownHere(true))}
+            >
+              Pokaż obrazy
+            </Button>
+            {images?.onTrust ? (
+              <Button size="xs" variant="outline" disabled={images.trusting} onClick={images.onTrust}>
+                Zawsze od tego nadawcy
+              </Button>
+            ) : null}
+          </div>
         </div>
       ) : null}
       <MessageFrame page={page} paper={originalColors} mode={mode} onMailto={onMailto} />
