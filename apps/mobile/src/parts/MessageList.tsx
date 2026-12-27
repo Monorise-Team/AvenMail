@@ -126,7 +126,7 @@ export interface MessageListProps {
   /** Skrzynki na liście, w kolejności użytej w numerach wierszy (`rowNumber`). */
   accountIds: readonly string[];
   folder: string;
-  threads: Thread[] | null;
+  threads: readonly Thread[] | null;
   /** Skrzynki do wyświetlenia nazwy przy temacie na wspólnej liście. */
   mailboxes?: readonly Pick<MailAccount, "id" | "email">[];
   /** Skrzynki, których wiadomości nie udało się pobrać na wspólnej liście. */

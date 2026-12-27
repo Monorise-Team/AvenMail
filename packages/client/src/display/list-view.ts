@@ -66,92 +66,46 @@ export function canShowStarredFirst(
 }
 
 /**
- * Dopisuje do listy wiadomości z gwiazdką, których jeszcze na niej nie ma. Łączy rozmowy tylko w obrębie jednej
- * skrzynki, żeby wiadomości z różnych skrzynek o tym samym `Message-ID` zostały osobno.
+ * Dopisuje do listy wiadomości z gwiazdką, których jeszcze na niej nie ma. Odpowiedź z listy i dopisana wiadomość
+ * z tej samej rozmowy zostają jednym wierszem na dotychczasowym miejscu, a pozostałe idą na koniec. Rozmowy łączymy
+ * tylko w obrębie skrzynki, bo ta sama wiadomość w dwóch skrzynkach ma ten sam `Message-ID`.
  */
-export function withStarred(
-  rows: Thread[],
-  starred: readonly Thread[] | null | undefined,
-  threading: boolean,
-): Thread[];
-export function withStarred(
-  rows: readonly Thread[],
-  starred: readonly Thread[] | null | undefined,
-  threading: boolean,
-): readonly Thread[];
 export function withStarred(
   rows: readonly Thread[],
   starred: readonly Thread[] | null | undefined,
   threading: boolean,
 ): readonly Thread[] {
-  if (!starred?.length) return rows;
-
-  const existing = new Set<number>();
-  for (const row of rows) {
-    for (const item of row.messages) existing.add(item.uid);
-  }
-
-  const added: MessageSummary[] = [];
-  const addedUids = new Set<number>();
-  for (const thread of starred) {
-    for (const item of thread.messages) {
-      if (!item.flagged || existing.has(item.uid) || addedUids.has(item.uid)) continue;
-      addedUids.add(item.uid);
-      added.push(item);
-    }
-  }
+  const listed = new Set(rows.flatMap(({ messages }) => messages.map(({ uid }) => uid)));
+  // Zdjęta gwiazdka zostaje w wynikach wyszukiwania do ich odświeżenia, a wiadomość może być na dwóch stronach wyników
+  const fromSearch = (starred ?? [])
+    .flatMap(({ messages }) => messages)
+    .filter(({ flagged, uid }) => flagged && !listed.has(uid));
+  const added = [...new Map(fromSearch.map((message) => [message.uid, message])).values()];
   if (added.length === 0) return rows;
+  if (!threading) return [...rows, ...added.map((message) => ({ latest: message, messages: [message] }))];
 
-  if (!threading) return [...rows, ...added.map((item) => ({ latest: item, messages: [item] }))];
-
-  const rowOrder = new Map<number, number>();
-  rows.forEach((row, index) => {
-    for (const item of row.messages) rowOrder.set(item.uid, index);
-  });
-  const addedOrder = new Map<number, number>();
-  added.forEach((item, index) => addedOrder.set(item.uid, index));
-
-  const touchedMailboxes = new Set<number>();
-  const addedByMailbox = new Map<number, MessageSummary[]>();
-  for (const item of added) {
-    const { mailbox } = rowSource(item.uid);
-    touchedMailboxes.add(mailbox);
-    const list = addedByMailbox.get(mailbox);
-    if (list) list.push(item);
-    else addedByMailbox.set(mailbox, [item]);
+  const byMailbox = new Map<number, MessageSummary[]>();
+  for (const message of added) {
+    const { mailbox } = rowSource(message.uid);
+    byMailbox.set(mailbox, [...(byMailbox.get(mailbox) ?? []), message]);
   }
-
-  const entries: { group: 0 | 1; order: number; thread: Thread }[] = [];
-  const rowsByMailbox = new Map<number, MessageSummary[]>();
-  rows.forEach((row, index) => {
-    const { mailbox } = rowSource(row.latest.uid);
-    if (!touchedMailboxes.has(mailbox)) {
-      entries.push({ group: 0, order: index, thread: row });
-      return;
-    }
-    const list = rowsByMailbox.get(mailbox);
-    if (list) list.push(...row.messages);
-    else rowsByMailbox.set(mailbox, [...row.messages]);
-  });
-
-  for (const mailbox of touchedMailboxes) {
-    const combined = [...(rowsByMailbox.get(mailbox) ?? []), ...(addedByMailbox.get(mailbox) ?? [])];
-    for (const thread of groupThreads(combined)) {
-      let minRow = Infinity;
-      let minAdded = Infinity;
-      for (const item of thread.messages) {
-        const existingIndex = rowOrder.get(item.uid);
-        if (existingIndex !== undefined && existingIndex < minRow) minRow = existingIndex;
-        const addedIndex = addedOrder.get(item.uid);
-        if (addedIndex !== undefined && addedIndex < minAdded) minAdded = addedIndex;
+  /** Rozmowy z dopisaną wiadomością; pozostałe wiersze zostają bez zmian. */
+  const extended = new Map<number, Thread>();
+  for (const [mailbox, messages] of byMailbox) {
+    const own = rows.filter(({ latest }) => rowSource(latest.uid).mailbox === mailbox);
+    const fresh = new Set(messages);
+    for (const thread of groupThreads([...own.flatMap((row) => row.messages), ...messages])) {
+      if (thread.messages.some((message) => fresh.has(message))) {
+        for (const { uid } of thread.messages) extended.set(uid, thread);
       }
-      if (minRow < Infinity) entries.push({ group: 0, order: minRow, thread });
-      else entries.push({ group: 1, order: minAdded, thread });
     }
   }
-
-  entries.sort((a, b) => a.group - b.group || a.order - b.order);
-  return entries.map((entry) => entry.thread);
+  return [
+    ...new Set([
+      ...rows.map((row) => extended.get(row.latest.uid) ?? row),
+      ...added.map((message) => extended.get(message.uid)!),
+    ]),
+  ];
 }
 
 export const LIST_GROUPINGS = ["date", "sender", "none"] as const;

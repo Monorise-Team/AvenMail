@@ -424,7 +424,11 @@ export function useNewsletters(accountIds: readonly string[], folder: string, vi
 }
 
 /** Wczytane wiersze listy folderu, wspólnej listy albo wyników wyszukiwania, ułożone tak jak na ekranie. */
-export function useLoadedThreads(accountIds: readonly string[], folder: string, query: string | null): () => Thread[] {
+export function useLoadedThreads(
+  accountIds: readonly string[],
+  folder: string,
+  query: string | null,
+): () => readonly Thread[] {
   const queryClient = useQueryClient();
   const { preferences } = useAppState();
   const role = useFolder(accountIds.length === 1 ? accountIds[0] : undefined, folder)?.role ?? null;

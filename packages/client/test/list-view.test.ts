@@ -321,9 +321,11 @@ describe("widok listy", () => {
     // Z grupowaniem stara wiadomość łączy się z odpowiedzią na jej miejscu, a osobna idzie na koniec
     const merged = withStarred(rows, [oldStarred, standaloneStarred, lostStar], true);
     expect(merged.map((item) => item.messages.map((m) => m.uid))).toEqual([[10], [20, 1], [2]]);
+    // Wiersz bez dopisanych wiadomości zostaje tym samym obiektem
+    expect(merged[0]).toBe(newer);
 
     // Bez grupowania każda dodana wiadomość jest osobnym wierszem na końcu
-    const flat = withStarred(rows, [oldStarred, standaloneStarred, lostStar], false);
+    const flat = withStarred(rows, [oldStarred, standaloneStarred, lostStar, oldStarred], false);
     expect(flat.map((item) => item.messages.map((m) => m.uid))).toEqual([[10], [20], [1], [2]]);
 
     // Dwie skrzynki o tym samym Message-ID nie łączą się
