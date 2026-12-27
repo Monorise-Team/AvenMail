@@ -28,6 +28,7 @@ import {
   TextField,
   useMobileTheme,
 } from "@monorise-team/mobile/ui";
+import { useIsFocused } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import Archive from "lucide-react-native/icons/archive";
 import Check from "lucide-react-native/icons/check";
@@ -96,7 +97,7 @@ function SenderRow({
       <View style={styles.rowBody}>
         <Pressable
           accessibilityRole={selecting ? "checkbox" : "button"}
-          accessibilityState={selecting ? { selected } : undefined}
+          accessibilityState={selecting ? { checked: selected } : undefined}
           accessibilityLabel={selecting ? `${sender.name}, ${amount}` : `Pokaż wiadomości: ${sender.name}, ${amount}`}
           accessibilityActions={selecting ? undefined : LONG_PRESS}
           onAccessibilityAction={selecting ? undefined : onLongPress}
@@ -196,7 +197,7 @@ export function Newsletters({ route, navigation }: NativeStackScreenProps<RootSt
   const folderActive = activeFolder !== INBOX_PATH;
   const canSend = canSendMail(capabilities);
 
-  const { lists, failed, isPending, isFetching, refresh } = useNewsletters(accountIds, activeFolder);
+  const { lists, failed, isPending, isFetching, refresh } = useNewsletters(accountIds, activeFolder, useIsFocused());
   const everyone = useMemo(() => newsletterSenders(lists, sort, ""), [lists, sort]);
   const senders = useMemo(() => newsletterSenders(lists, sort, text), [lists, sort, text]);
 
@@ -523,6 +524,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 12,
     paddingLeft: 12,
+    paddingRight: 8,
     paddingTop: 10,
     paddingBottom: 6,
   },

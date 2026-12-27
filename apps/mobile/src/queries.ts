@@ -308,8 +308,11 @@ export function useFiles(accountIds: readonly string[], folder: string | null, p
   };
 }
 
-/** Nadawcy newsletterów z ostatniego roku ze wskazanych skrzynek. */
-export function useNewsletters(accountIds: readonly string[], folder: string) {
+/**
+ * Nadawcy newsletterów z ostatniego roku ze wskazanych skrzynek. Pod otwartą wiadomością (`visible` fałszywe) spis nie
+ * szuka od nowa po każdej zmianie; odświeża się dopiero po powrocie na ekran.
+ */
+export function useNewsletters(accountIds: readonly string[], folder: string, visible: boolean) {
   const queryClient = useQueryClient();
   const queries = useQueries({
     queries: accountIds.map((id) => ({
@@ -319,6 +322,7 @@ export function useNewsletters(accountIds: readonly string[], folder: string) {
         return client.mail.newsletters(id, { folder, since: periodStart("year") });
       },
       staleTime: MESSAGE_STALE_TIME,
+      gcTime: 30 * 60_000,
       // Błąd widać od razu, bo druga próba to znowu przeszukanie całego folderu
       retry: false,
       // Spis to nagłówki tysięcy wiadomości, więc nie pobieramy go przy każdym powrocie do aplikacji
@@ -338,6 +342,7 @@ export function useNewsletters(accountIds: readonly string[], folder: string) {
       }),
       [accountIds],
     ),
+    subscribed: visible,
   });
   /** Najpierw foldery: po nich widać, czy skrzynka z odrzuconym hasłem już działa. */
   const refresh = useCallback(async () => {
