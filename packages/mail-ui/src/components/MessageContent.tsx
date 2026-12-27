@@ -16,6 +16,7 @@ import { Fragment, useMemo, type ReactNode } from "react";
 import { suspiciousLinks } from "../lib/link-check.js";
 import { MessageAttachments } from "./Attachments.js";
 import { useContactCard } from "./ContactCard.js";
+import { InvitationCard } from "./InvitationCard.js";
 import { MessageBody } from "./MessageBody.js";
 import { MessageText } from "./MessageText.js";
 import { Unsubscribe } from "./Unsubscribe.js";
@@ -205,6 +206,16 @@ export function MessageContent({
               ))}
             </ul>
           }
+        />
+      ) : null}
+      {message.invitation ? (
+        <InvitationCard
+          key={`${folder}:${message.uid}`}
+          accountId={accountId}
+          folder={folder}
+          uid={message.uid}
+          invitation={message.invitation}
+          canSend={Boolean(onMailto)}
         />
       ) : null}
       {message.html ? (

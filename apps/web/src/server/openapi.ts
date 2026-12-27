@@ -23,6 +23,10 @@ import {
   Folder,
   FolderRole,
   Health,
+  Invitation,
+  InvitationAnswer,
+  InvitationAttendee,
+  InvitationRepeat,
   MailAccount,
   Me,
   MessageAuthentication,
@@ -191,6 +195,10 @@ function buildSchemaRegistry(routes: readonly RouteDefinition[]) {
   register("MessageAuthentication", MessageAuthentication);
   register("Attachment", Attachment);
   register("AttachmentRef", AttachmentRef);
+  register("InvitationAnswer", InvitationAnswer);
+  register("InvitationAttendee", InvitationAttendee);
+  register("InvitationRepeat", InvitationRepeat);
+  register("Invitation", Invitation);
 
   const responseEnvelopes = new Map<string, z.ZodType>();
   for (const route of routes) {

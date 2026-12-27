@@ -287,6 +287,12 @@ export function parseAuthenticationResults(
   };
 }
 
+/** Czy serwer skrzynki stwierdził, że ktoś podszywa się pod nadawcę (zaufany wynik `dmarc=fail`). */
+export function isSpoofed(rawHeaders: string, imapHost: string): boolean {
+  const authentication = parseAuthenticationResults(rawHeaders, { imapHost });
+  return Boolean(authentication?.trusted && authentication.dmarc?.result === "fail");
+}
+
 function headerText(value: unknown): string | null {
   if (typeof value === "string") return value.trim() || null;
   if (Array.isArray(value)) {

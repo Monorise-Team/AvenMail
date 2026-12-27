@@ -19,6 +19,7 @@ import * as drafts from "@/app/api/v1/accounts/[id]/drafts/route";
 import * as draftByUid from "@/app/api/v1/accounts/[id]/drafts/[uid]/route";
 import * as folders from "@/app/api/v1/accounts/[id]/folders/route";
 import * as messageDetails from "@/app/api/v1/accounts/[id]/messages/[uid]/details/route";
+import * as messageInvitation from "@/app/api/v1/accounts/[id]/messages/[uid]/invitation/route";
 import * as messageUnsubscribe from "@/app/api/v1/accounts/[id]/messages/[uid]/unsubscribe/route";
 import * as messageSource from "@/app/api/v1/accounts/[id]/messages/[uid]/source/route";
 import * as messageThread from "@/app/api/v1/accounts/[id]/messages/[uid]/thread/route";
@@ -39,6 +40,7 @@ import {
   CORE_PERMISSIONS_REGISTER_SCOPE,
 } from "@/server/core-machine";
 import { assertPermission, invalidatePermissionCache, PRODUCT_ACCESS_REQUIRED_MESSAGE } from "@/server/permissions";
+import { saveToSent } from "@/server/sent";
 
 const API = "http://aven.localhost:3000";
 const BASE = `${API}/api/v1`;
@@ -655,5 +657,84 @@ describe("API: sesja, Core SDK, uprawnienia i ochrona CSRF", () => {
     });
     const fileRes = await fileRoute(new NextRequest(`${BASE}/source`), { params: Promise.resolve({}) });
     expect(fileRes.headers.get("cache-control")).toBe("private, no-store");
+  });
+
+  it("wymaga mail.read i mail.send dla odpowiedzi na zaproszenie oraz sprawdza treść i saveToSent", async () => {
+    const readOnlyRole = acme.addRole({
+      name: "Tylko odczyt zaproszeń",
+      product: "avenmail",
+      permissions: [AVENMAIL_PERMISSIONS.keys["mail.read"]],
+    });
+    const sendOnlyRole = acme.addRole({
+      name: "Tylko wysyłka zaproszeń",
+      product: "avenmail",
+      permissions: [AVENMAIL_PERMISSIONS.keys["mail.send"]],
+    });
+    const reader = acme.addEmployee({ firstName: "Ola", lastName: "Czyta", products: ["avenmail"] });
+    acme.assignRole({ accountId: reader.accountId, roleId: readOnlyRole.id, scope: { type: "ORGANIZATION" } });
+    const readerToken = await acme.signUserToken(reader.accountId, { audience: API });
+
+    const sender = acme.addEmployee({ firstName: "Jan", lastName: "Wysyła", products: ["avenmail"] });
+    acme.assignRole({ accountId: sender.accountId, roleId: sendOnlyRole.id, scope: { type: "ORGANIZATION" } });
+    const senderToken = await acme.signUserToken(sender.accountId, { audience: API });
+
+    const fullToken = await acme.signUserToken(anna.accountId, { audience: API });
+    const id = "019a0000-0000-7000-8000-000000000001";
+
+    expect(
+      await call(
+        messageInvitation.POST,
+        `/accounts/${id}/messages/1/invitation?folder=INBOX`,
+        { method: "POST", token: readerToken, body: { answer: "accepted" } },
+        { id, uid: "1" },
+      ),
+    ).toMatchObject({ status: 403, body: { error: { code: "PERMISSION_DENIED" } } });
+
+    expect(
+      await call(
+        messageInvitation.POST,
+        `/accounts/${id}/messages/1/invitation?folder=INBOX`,
+        { method: "POST", token: senderToken, body: { answer: "accepted" } },
+        { id, uid: "1" },
+      ),
+    ).toMatchObject({ status: 403, body: { error: { code: "PERMISSION_DENIED" } } });
+
+    expect(
+      await call(
+        messageInvitation.POST,
+        `/accounts/${id}/messages/1/invitation?folder=INBOX`,
+        { method: "POST", token: fullToken, body: { answer: "maybe" } },
+        { id, uid: "1" },
+      ),
+    ).toMatchObject({ status: 422, body: { error: { code: "VALIDATION_FAILED" } } });
+
+    expect(
+      await call(
+        messageInvitation.POST,
+        `/accounts/nie-uuid/messages/1/invitation?folder=INBOX`,
+        { method: "POST", token: fullToken, body: { answer: "accepted" } },
+        { id: "nie-uuid", uid: "1" },
+      ),
+    ).toMatchObject({ status: 404, body: { error: { code: "NOT_FOUND" } } });
+
+    const appendOk = vi.fn().mockResolvedValue(true);
+    const appendFail = vi.fn().mockRejectedValue(new Error("IMAP down"));
+    const gmailMailbox = {
+      email: "anna@gmail.com",
+      password: "x",
+      imap: { host: "imap.gmail.com", port: 993, security: "ssl" as const },
+      smtp: { host: "smtp.gmail.com", port: 465, security: "ssl" as const },
+    };
+    const acmeMailbox = {
+      ...gmailMailbox,
+      email: "anna@acme.test",
+      imap: { host: "imap.acme.test", port: 993, security: "ssl" as const },
+      smtp: { host: "smtp.acme.test", port: 465, security: "ssl" as const },
+    };
+    expect(await saveToSent(gmailMailbox, Buffer.from("raw"), appendOk)).toBe(true);
+    expect(appendOk).not.toHaveBeenCalled();
+    expect(await saveToSent(acmeMailbox, Buffer.from("raw"), appendOk)).toBe(true);
+    expect(appendOk).toHaveBeenCalledTimes(1);
+    expect(await saveToSent(acmeMailbox, Buffer.from("raw"), appendFail)).toBe(false);
   });
 });

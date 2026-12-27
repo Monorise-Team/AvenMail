@@ -3,6 +3,12 @@ import type { Address } from "@aven/contracts";
 import MailComposer from "nodemailer/lib/mail-composer/index.js";
 import type { AttachmentContent, MailboxConfig } from "./types.js";
 
+export interface CalendarEventPart {
+  method: "REQUEST" | "REPLY" | "CANCEL" | "PUBLISH";
+  filename?: string;
+  content: string;
+}
+
 export interface ComposableMessage {
   to: Address[];
   cc: Address[];
@@ -13,6 +19,8 @@ export interface ComposableMessage {
   html?: string;
   inReplyTo?: string;
   references?: string[];
+  /** Część kalendarza (iMIP, RFC 6047), np. odpowiedź `REPLY` na zaproszenie na spotkanie. */
+  icalEvent?: CalendarEventPart;
 }
 
 const format = (address: Address) =>
@@ -67,6 +75,7 @@ export async function composeMessage(
     html: rich?.html,
     inReplyTo: message.inReplyTo,
     references: message.references,
+    icalEvent: message.icalEvent,
     attachments: [
       ...(rich?.images ?? []),
       ...attachments.map(({ filename, contentType, content }) => ({

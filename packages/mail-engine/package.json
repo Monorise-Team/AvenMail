@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@aven/contracts": "workspace:*",
+    "ical.js": "^2.2.1",
     "imapflow": "^2.12.0",
     "mailparser": "^3.14.4",
     "nodemailer": "^10.6.0"

@@ -121,3 +121,11 @@ export function forwardHeader({
 export function prefixSubject(prefix: "Re" | "Fwd", subject: string): string {
   return new RegExp(`^${prefix}:`, "i").test(subject.trim()) ? subject : `${prefix}: ${subject}`;
 }
+
+/** Polska odmiana rzeczownika po liczbie (bez `Intl.PluralRules`, którego nie ma silnik Hermes na telefonie). */
+export function polishPlural(count: number, one: string, few: string, many: string): string {
+  if (count === 1) return one;
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  return mod10 >= 2 && mod10 <= 4 && !(mod100 >= 12 && mod100 <= 14) ? few : many;
+}

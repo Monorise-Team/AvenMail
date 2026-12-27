@@ -7,14 +7,26 @@ import type { HostPolicy } from "./hosts.js";
 import { verifySmtp } from "./smtp.js";
 import type { MailboxConfig } from "./types.js";
 
-export { composeMessage, type ComposableMessage } from "./compose.js";
+export { composeMessage, type CalendarEventPart, type ComposableMessage } from "./compose.js";
 export { listContacts, rankContacts, type ContactObservation, type RankContactsOptions } from "./contacts.js";
-export { getMessageDetails, getMessageSource, parseAuthenticationResults } from "./details.js";
+export { getMessageDetails, getMessageSource, isSpoofed, parseAuthenticationResults } from "./details.js";
 export { MailError, toMailError } from "./errors.js";
 export { fileParts, listFiles } from "./files.js";
 export { listNewsletters } from "./newsletters.js";
 export { changeFolderMessages, createFolder, deleteFolder, listFolders, updateFolder } from "./folders.js";
 export { isPrivateAddress, resolveMailHost, type HostPolicy } from "./hosts.js";
+export {
+  answerInvitation,
+  buildInvitationReply,
+  INVITATION_FLAGS,
+  MAX_CALENDAR_BYTES,
+  parseInvitation,
+  pickCalendarPart,
+  readInvitation,
+  type CalendarPart,
+  type InvitationContext,
+  type ParsedInvitation,
+} from "./invitations.js";
 export {
   appendToSent,
   changeMessages,

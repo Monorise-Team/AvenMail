@@ -14,6 +14,11 @@ import {
   ERROR_CODES,
   guessServers,
   Health,
+  Invitation,
+  INVITATION_ANSWERS,
+  InvitationAnswerRequest,
+  InvitationAnswerResult,
+  isValidEmail,
   MailAccountInput,
   MAX_CONTACTS,
   MAX_SUMMARY_REFERENCES,
@@ -270,6 +275,74 @@ describe("schematy", () => {
         },
       }).success,
     ).toBe(false);
+  });
+
+  it("waliduje schematy zaproszeń na spotkania oraz isValidEmail", () => {
+    expect(INVITATION_ANSWERS).toEqual(["accepted", "tentative", "declined"]);
+    expect(isValidEmail("anna@acme.test")).toBe(true);
+    expect(isValidEmail("nie-adres")).toBe(false);
+
+    const attendee = { name: "Anna Nowak", address: "anna@acme.test", status: "accepted" as const, self: true };
+    const invitation = {
+      type: "request" as const,
+      title: "Planowanie tygodnia",
+      start: "2026-12-29T09:00:00.000Z",
+      end: "2026-12-29T10:00:00.000Z",
+      allDay: false,
+      location: "Sala A",
+      repeats: { every: "week" as const, interval: 1 },
+      link: "https://meet.google.com/abc-defg-hij",
+      updated: false,
+      organizer: { name: "Jan Kowalski", address: "jan@acme.test", self: false },
+      attendees: [attendee],
+      attendeeCount: 1,
+      answer: "accepted" as const,
+      canAnswer: true,
+    };
+    expect(Invitation.parse(invitation)).toEqual(invitation);
+    expect(InvitationAnswerRequest.parse({ answer: "tentative" })).toEqual({ answer: "tentative" });
+    expect(InvitationAnswerRequest.safeParse({ answer: "maybe" }).success).toBe(false);
+    expect(InvitationAnswerResult.parse({ answer: "declined", savedToSent: true })).toEqual({
+      answer: "declined",
+      savedToSent: true,
+    });
+    expect(
+      Invitation.safeParse({
+        ...invitation,
+        attendees: Array.from({ length: 51 }, (_, i) => ({
+          name: null,
+          address: `p${i}@acme.test`,
+          status: null,
+          self: false,
+        })),
+      }).success,
+    ).toBe(false);
+    expect(
+      Message.parse({
+        uid: 1,
+        messageId: null,
+        inReplyTo: null,
+        references: [],
+        subject: "Zaproszenie",
+        from: null,
+        to: [],
+        date: "2026-12-28T10:00:00.000Z",
+        seen: false,
+        flagged: false,
+        answered: false,
+        draft: false,
+        hasAttachments: false,
+        preview: null,
+        size: 100,
+        cc: [],
+        bcc: [],
+        replyTo: [],
+        html: null,
+        text: null,
+        attachments: [],
+        invitation,
+      }).invitation,
+    ).toEqual(invitation);
   });
 });
 

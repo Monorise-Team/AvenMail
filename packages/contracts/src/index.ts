@@ -141,8 +141,13 @@ export const ServerSettings = z.object({
 });
 export type ServerSettings = z.infer<typeof ServerSettings>;
 
+const EmailAddress = z.email().max(254);
+
+/** Sprawdza adres e-mail według tej samej reguły co konfiguracja skrzynki i wysyłka. */
+export const isValidEmail = (value: string): boolean => EmailAddress.safeParse(value).success;
+
 export const MailAccountInput = z.object({
-  email: z.email().max(254),
+  email: EmailAddress,
   displayName: z.string().trim().max(120).optional(),
   /** Login, gdy różni się od adresu e-mail. */
   username: z.string().trim().max(254).optional(),
@@ -356,6 +361,62 @@ export const UnsubscribeOption = z.discriminatedUnion("type", [
 ]);
 export type UnsubscribeOption = z.infer<typeof UnsubscribeOption>;
 
+/** Odpowiedź na zaproszenie na spotkanie (iMIP, RFC 5546). */
+export const INVITATION_ANSWERS = ["accepted", "tentative", "declined"] as const;
+export const InvitationAnswer = z.enum(INVITATION_ANSWERS);
+export type InvitationAnswer = (typeof INVITATION_ANSWERS)[number];
+
+export const InvitationAttendee = Address.extend({
+  status: InvitationAnswer.nullable(),
+  self: z.boolean(),
+});
+export type InvitationAttendee = z.infer<typeof InvitationAttendee>;
+
+export const InvitationRepeat = z.object({
+  every: z.enum(["day", "week", "month", "year"]),
+  interval: z.number().int().min(1),
+});
+export type InvitationRepeat = z.infer<typeof InvitationRepeat>;
+
+/**
+ * Zaproszenie na spotkanie odczytane z pliku kalendarza w wiadomości (iMIP, RFC 6047 i RFC 5546).
+ * Format `start` i `end`:
+ * - `2026-12-29T09:00:00.000Z`: konkretna chwila (UTC),
+ * - `2026-12-29T10:00:00` (bez strefy): czas lokalny osoby czytającej (czas „pływający” lub nieznana strefa),
+ * - `2026-12-29`: cały dzień. Dla spotkań całodniowych `end` to ostatni dzień spotkania (w iCalendar zapisany jest
+ *   dzień następny); `null`, gdy spotkanie trwa jeden dzień albo brak końca późniejszego niż początek.
+ */
+export const Invitation = z.object({
+  type: z.enum(["request", "cancel", "reply", "event"]),
+  title: z.string(),
+  start: z.string(),
+  end: z.string().nullable(),
+  allDay: z.boolean(),
+  location: z.string().nullable(),
+  repeats: InvitationRepeat.nullable(),
+  link: z.string().nullable(),
+  updated: z.boolean(),
+  /** `self`: spotkanie założone z tej skrzynki. */
+  organizer: Address.extend({ self: z.boolean() }).nullable(),
+  attendees: z.array(InvitationAttendee).max(50),
+  attendeeCount: z.number().int().min(0),
+  answer: InvitationAnswer.nullable(),
+  canAnswer: z.boolean(),
+});
+export type Invitation = z.infer<typeof Invitation>;
+
+export const InvitationAnswerRequest = z.object({
+  answer: InvitationAnswer,
+});
+export type InvitationAnswerRequest = z.infer<typeof InvitationAnswerRequest>;
+
+export const InvitationAnswerResult = z.object({
+  answer: InvitationAnswer,
+  /** Czy kopia odpowiedzi trafiła do folderu Wysłane (część serwerów robi to sama). */
+  savedToSent: z.boolean(),
+});
+export type InvitationAnswerResult = z.infer<typeof InvitationAnswerResult>;
+
 export const Message = MessageSummary.extend({
   cc: z.array(Address),
   bcc: z.array(Address),
@@ -368,6 +429,8 @@ export const Message = MessageSummary.extend({
   attachments: z.array(Attachment),
   /** Sposoby wypisania się, od najwygodniejszego; brak, gdy to nie lista mailingowa albo wiadomość jest w spamie. */
   unsubscribe: z.array(UnsubscribeOption).min(1).optional(),
+  /** Zaproszenie na spotkanie albo jego aktualizacja, odwołanie czy odpowiedź z pliku kalendarza. */
+  invitation: Invitation.optional(),
 });
 export type Message = z.infer<typeof Message>;
 
