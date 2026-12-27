@@ -5,6 +5,7 @@ import {
   FILES_LABEL,
   flattenFolders,
   folderTree,
+  NEWSLETTERS_LABEL,
   unreadCount,
   type FolderNode,
 } from "@aven/client/display";
@@ -19,12 +20,14 @@ import {
   SectionHeader,
   Separator,
   useMobileTheme,
+  type IconComponent,
 } from "@monorise-team/mobile/ui";
 import { useNavigation } from "@react-navigation/native";
 import { useQueryClient } from "@tanstack/react-query";
 import NoFolders from "lucide-react-native/icons/folder";
 import FolderPlus from "lucide-react-native/icons/folder-plus";
 import Mails from "lucide-react-native/icons/mails";
+import Newspaper from "lucide-react-native/icons/newspaper";
 import Paperclip from "lucide-react-native/icons/paperclip";
 import { useMemo, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
@@ -81,6 +84,28 @@ function FolderRow({ node: { folder, label, depth }, selected, onPress, onLongPr
           <Badge label={String(count)} tone="accent" />
         </View>
       ) : null}
+    </Pressable>
+  );
+}
+
+/** Wiersz widoku zbiorczego, np. „Załączniki” albo „Newslettery”, taki sam w obu trybach listy. */
+function CollectionRow({ icon: Icon, label, onPress }: { icon: IconComponent; label: string; onPress: () => void }) {
+  const { colors, radius } = useMobileTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.folder,
+        { borderRadius: radius.row },
+        pressed ? { backgroundColor: colors.pressed } : null,
+      ]}
+    >
+      <Icon size={20} color={colors.textSecondary} />
+      <AppText numberOfLines={1} style={styles.folderName}>
+        {label}
+      </AppText>
     </Pressable>
   );
 }
@@ -185,21 +210,18 @@ export function Folders({ onOpen }: { onOpen: () => void }) {
                   </View>
                 ) : null}
               </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={FILES_LABEL}
+              <CollectionRow
+                icon={Paperclip}
+                label={FILES_LABEL}
                 onPress={() => navigation.navigate("Files", { accountId: null })}
-                style={({ pressed }) => [
-                  styles.folder,
-                  { borderRadius: radius.row },
-                  pressed ? { backgroundColor: colors.pressed } : null,
-                ]}
-              >
-                <Paperclip size={20} color={colors.textSecondary} />
-                <AppText numberOfLines={1} style={styles.folderName}>
-                  {FILES_LABEL}
-                </AppText>
-              </Pressable>
+              />
+              {canReadMail(capabilities) ? (
+                <CollectionRow
+                  icon={Newspaper}
+                  label={NEWSLETTERS_LABEL}
+                  onPress={() => navigation.navigate("Newsletters", { accountId: null })}
+                />
+              ) : null}
               <View style={styles.section}>
                 <SectionHeader title="Skrzynki" />
               </View>
@@ -277,21 +299,16 @@ export function Folders({ onOpen }: { onOpen: () => void }) {
               >
                 {folders.error ? <ListBanner tone="danger" message={describeError(folders.error)} /> : null}
                 {system.map(row)}
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={FILES_LABEL}
+                <CollectionRow
+                  icon={Paperclip}
+                  label={FILES_LABEL}
                   onPress={() => navigation.navigate("Files", { accountId: account.id })}
-                  style={({ pressed }) => [
-                    styles.folder,
-                    { borderRadius: radius.row },
-                    pressed ? { backgroundColor: colors.pressed } : null,
-                  ]}
-                >
-                  <Paperclip size={20} color={colors.textSecondary} />
-                  <AppText numberOfLines={1} style={styles.folderName}>
-                    {FILES_LABEL}
-                  </AppText>
-                </Pressable>
+                />
+                <CollectionRow
+                  icon={Newspaper}
+                  label={NEWSLETTERS_LABEL}
+                  onPress={() => navigation.navigate("Newsletters", { accountId: account.id })}
+                />
                 {own.length > 0 ? (
                   <View style={styles.section}>
                     <SectionHeader title="Foldery" />

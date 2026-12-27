@@ -5,12 +5,13 @@ import {
   automaticSteps,
   errorMessage,
   folderLabel,
-  folderNodes,
-  isUnsubscribeRefused,
+  leaveSenders,
   listDate,
+  messagesOf,
   newestMessage,
   NEWSLETTER_SORT_LABELS,
   NEWSLETTER_SORTS,
+  newsletterFolders,
   newsletterSenders,
   NEWSLETTERS_LABEL,
   permanentRemovalQuestion,
@@ -64,8 +65,6 @@ import { useSavedScroll } from "../lib/saved-scroll.js";
 import { UnsubscribeDialog } from "./Unsubscribe.js";
 
 const NONE: ReadonlySet<string> = new Set();
-/** W tych folderach nikt nie szuka newsletterów, a w spamie wypisanie potwierdziłoby tylko, że adres działa. */
-const SKIPPED_ROLES: readonly Folder["role"][] = ["sent", "drafts", "junk", "trash"];
 
 /** Wybór osoby w widoku. Trzyma go poczta, żeby po powrocie z wiadomości nic nie wracało do początku. */
 export interface NewslettersChoice {
@@ -94,8 +93,6 @@ export interface NewslettersViewProps {
   onOpenMessages: (sender: NewsletterSender, folder: string) => void;
   canSend: boolean;
 }
-
-const count = (messages: number): string => `${messages} ${messages === 1 ? "wiadomość" : "wiadomości"}`;
 
 /** „Newslettery”: nadawcy, od których da się wypisać, i porządki w ich wiadomościach. */
 export function NewslettersView({
@@ -197,17 +194,11 @@ export function NewslettersView({
                   </Button>
                 </MenuTrigger>
                 <MenuContent align="end" className="max-h-80 w-64 overflow-y-auto">
-                  {folderNodes(folders)
-                    .filter((node) => !SKIPPED_ROLES.includes(node.folder.role))
-                    .map(({ folder: { path }, pathLabel }) => (
-                      <MenuCheckboxItem
-                        key={path}
-                        checked={folder === path}
-                        onSelect={() => onChoose({ folder: path })}
-                      >
-                        {pathLabel}
-                      </MenuCheckboxItem>
-                    ))}
+                  {newsletterFolders(folders).map(({ folder: { path }, pathLabel }) => (
+                    <MenuCheckboxItem key={path} checked={folder === path} onSelect={() => onChoose({ folder: path })}>
+                      {pathLabel}
+                    </MenuCheckboxItem>
+                  ))}
                 </MenuContent>
               </Menu>
             ) : null}
@@ -384,8 +375,8 @@ function SenderRow({
   onArchive?: () => void;
   onRemove: () => void;
 }) {
-  const { name, from, uids, unread, date, subject } = sender;
-  const amount = [count(uids.length), ...(unread ? [`nieprzeczytane: ${unread}`] : [])].join(", ");
+  const { name, from, unread, date, subject } = sender;
+  const amount = messagesOf(sender);
   return (
     <li
       className={cn(
@@ -488,34 +479,20 @@ function LeaveManyDialog({
 
   const run = async () => {
     stopped.current = false;
-    let done = 0;
-    const refused: string[] = [];
-    // Po kolei, bo każda prośba to osobne połączenie ze skrzynką i z serwerem nadawcy
-    for (const [index, { sender, steps }] of automatic.entries()) {
-      if (stopped.current) break;
-      setProgress(index + 1);
-      let left = false;
-      for (const step of steps) {
-        try {
-          await performUnsubscribe(client, sender.accountId, newestMessage(sender, folder), step);
-          left = true;
-          break;
-        } catch (error) {
-          if (!isUnsubscribeRefused(error)) break;
-        }
-      }
-      if (left) {
-        done += 1;
-        onDone(sender.key);
-      } else refused.push(sender.name);
-    }
+    const { left, refused } = await leaveSenders({
+      plan: automatic,
+      perform: (sender, step) => performUnsubscribe(client, sender.accountId, newestMessage(sender, folder), step),
+      onProgress: (current) => setProgress(current),
+      onLeft: (sender) => onDone(sender.key),
+      isStopped: () => stopped.current,
+    });
     setProgress(null);
     onOpenChange(false);
     void queryClient.invalidateQueries({ queryKey: ["messages"], refetchType: "none" });
-    if (done) {
+    if (left) {
       toast({
         tone: "success",
-        title: `Wypisano z list: ${done}`,
+        title: `Wypisano z list: ${left}`,
         description: "Nadawcy mogą potrzebować na to kilku dni.",
       });
     }
