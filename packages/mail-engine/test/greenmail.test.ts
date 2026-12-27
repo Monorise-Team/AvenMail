@@ -1005,7 +1005,14 @@ describe.skipIf(!host)("silnik na serwerze GreenMail", () => {
       });
       const replyRaw = await getMessageSource(organizerConfig, policy, { folder: "INBOX", uid: replySummary.uid });
       expect(replyRaw.toString("utf8")).toMatch(/text\/calendar;[^\r\n]*method=REPLY/i);
-      expect(replyRaw.toString("utf8")).toContain("PARTSTAT=ACCEPTED");
+      const reply = await getMessage(organizerConfig, policy, { folder: "INBOX", uid: replySummary.uid });
+      expect(reply.invitation).toMatchObject({
+        type: "reply",
+        title: "Przegląd kwartalny",
+        organizer: { address: organizerEmail, self: true },
+        attendees: [{ status: "accepted", self: false }],
+        canAnswer: false,
+      });
 
       const reread = await getMessage(attendeeConfig, policy, { folder: "INBOX", uid: inviteUid });
       expect(reread.invitation?.answer).toBe("accepted");
