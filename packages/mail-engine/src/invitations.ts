@@ -736,12 +736,13 @@ export function parseInvitation(
     }
 
     const selfItem = allAttendees.find(({ entry }) => entry.self);
+    // W pliku zostaje stan z chwili wysłania zaproszenia, a wysłaną stąd odpowiedź pamięta znacznik wiadomości
+    const answer = answerFromFlags(context.flags) ?? selfItem?.entry.status ?? null;
     const ordered = [
-      ...(selfItem ? [selfItem.entry] : []),
+      ...(selfItem ? [{ ...selfItem.entry, status: answer }] : []),
       ...allAttendees.filter(({ entry }) => !entry.self).map(({ entry }) => entry),
     ];
     const attendees = ordered.slice(0, MAX_ATTENDEES);
-    const answer = answerFromFlags(context.flags) ?? selfItem?.entry.status ?? null;
     const canAnswer =
       type === "request" &&
       Boolean(selfItem) &&
