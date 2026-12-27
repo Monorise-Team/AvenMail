@@ -1,9 +1,9 @@
 /**
  * Zaproszenia na spotkania z plików kalendarza (iMIP, RFC 6047 i RFC 5546).
  *
- * Plik pochodzi od obcej osoby: strefy czasowe w `VTIMEZONE` sprawdzamy ściśle przed użyciem `ical.js`,
- * bo pełne rozwijanie nietypowych reguł (np. `FREQ=HOURLY`) potrafi zablokować serwer na dziesiątki sekund.
- * Nie używamy `ICAL.Event`, `toJSDate` ani globalnego `ICAL.TimezoneService`.
+ * Plik pochodzi od obcej osoby. `ical.js` tylko czyta i zapisuje format, a strefy z `VTIMEZONE` liczymy sami
+ * (`zoneOffsetMs`), bo jego rozwijanie reguł spreparowanego pliku potrafi zająć serwer na dziesiątki sekund.
+ * Dlatego nie używaj tu `ICAL.Timezone`, `ICAL.Event`, `toJSDate` ani `ICAL.TimezoneService`.
  */
 import {
   isValidEmail,
@@ -41,11 +41,7 @@ const MAX_LINK_LENGTH = 2048;
 const MAX_DESCRIPTION_URLS = 50;
 const MIN_YEAR = 1970;
 const MAX_YEAR = 2200;
-const MIN_VTIMEZONE_YEAR = 1600;
-const MAX_VTIMEZONE_OBSERVANCES = 20;
-const MAX_VTIMEZONE_RDATES = 20;
-const MAX_BYMONTHDAY_VALUES = 7;
-const MAX_VTIMEZONE_COUNT = 1000;
+const MAX_OFFSET_MS = 18 * 3_600_000;
 const MAX_DURATION_WEEKS = 100_000;
 const MAX_DURATION_DAYS = 100_000;
 const DAY_MS = 86_400_000;
@@ -64,7 +60,8 @@ const ALLOWED_FREQS: Readonly<Record<string, NonNullable<Invitation["repeats"]>[
   YEARLY: "year",
 };
 
-const ALLOWED_TZ_RRULE_KEYS = new Set(["freq", "interval", "until", "count", "wkst", "bymonth", "byday", "bymonthday"]);
+const ZONE_RULE_KEYS = new Set(["freq", "interval", "until", "count", "wkst", "bymonth", "byday", "bymonthday"]);
+const WEEKDAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 
 const EXACT_MEETING_HOSTS = new Set([
   "meet.google.com",
@@ -164,7 +161,7 @@ function isValidCalendarDate(year: number, month: number, day: number): boolean 
   return check.getUTCFullYear() === year && check.getUTCMonth() === month - 1 && check.getUTCDate() === day;
 }
 
-function readRawDateTime(prop: ICAL.Property | null, minYear: number, maxYear: number): RawDateTime | null {
+function readRawDateTime(prop: ICAL.Property | null): RawDateTime | null {
   if (!prop) return null;
   const json = prop.toJSON() as [string, Record<string, unknown>, string, unknown];
   const params = json[1] ?? {};
@@ -179,7 +176,7 @@ function readRawDateTime(prop: ICAL.Property | null, minYear: number, maxYear: n
     const year = Number(dateMatch[1]);
     const month = Number(dateMatch[2]);
     const day = Number(dateMatch[3]);
-    if (year < minYear || year > maxYear || !isValidCalendarDate(year, month, day)) return null;
+    if (year < MIN_YEAR || year > MAX_YEAR || !isValidCalendarDate(year, month, day)) return null;
     return { year, month, day, hour: 0, minute: 0, second: 0, isDate: true, isUtc: false, tzid: null };
   }
 
@@ -192,7 +189,7 @@ function readRawDateTime(prop: ICAL.Property | null, minYear: number, maxYear: n
   const minute = Number(dtMatch[5]);
   const second = Number(dtMatch[6]);
   const isUtc = Boolean(dtMatch[7]);
-  if (year < minYear || year > maxYear || !isValidCalendarDate(year, month, day)) return null;
+  if (year < MIN_YEAR || year > MAX_YEAR || !isValidCalendarDate(year, month, day)) return null;
   if (hour > 23 || minute > 59 || second > 59) return null;
   return { year, month, day, hour, minute, second, isDate: false, isUtc, tzid: isUtc ? null : tzid };
 }
@@ -218,7 +215,6 @@ function wallClockInZone(formatter: Intl.DateTimeFormat, utcMs: number): number 
 
 /**
  * Liczy chwilę UTC dla czasu lokalnego w strefie IANA bez użycia `VTIMEZONE` i `ical.js`.
- * Nieistniejąca godzina przy zmianie czasu na letni przesuwa się do przodu.
  */
 function resolveIanaTime(wallMs: number, tzid: string, cache: Map<string, Intl.DateTimeFormat | null>): number | null {
   let formatter = cache.get(tzid);
@@ -241,136 +237,188 @@ function resolveIanaTime(wallMs: number, tzid: string, cache: Map<string, Intl.D
   }
   if (!formatter) return null;
 
-  const offset1 = wallClockInZone(formatter, wallMs) - wallMs;
-  const candidate1 = wallMs - offset1;
-  const wall2 = wallClockInZone(formatter, candidate1);
-  if (wall2 === wallMs) return candidate1;
-
-  const offset2 = wall2 - candidate1;
-  const candidate2 = wallMs - offset2;
-  const wall3 = wallClockInZone(formatter, candidate2);
-  if (wall3 === wallMs) return candidate2;
-
-  // Luka przy przejściu na czas letni: wybieramy wynik, który przesuwa czas do przodu
-  if (wall2 >= wallMs) return candidate1;
-  if (wall3 >= wallMs) return candidate2;
-  return Math.max(candidate1, candidate2);
+  const zone = formatter;
+  const offsetAt = (utcMs: number): number => wallClockInZone(zone, utcMs) - utcMs;
+  // Zmiana czasu wypada najwyżej raz między tymi dniami. Godzina, która jest dwa razy, oznacza pierwszą z nich
+  // (RFC 5545), a godziny, której nie ma, szukamy przesunięciem sprzed zmiany.
+  const before = wallMs - offsetAt(wallMs - DAY_MS);
+  const after = wallMs - offsetAt(wallMs + DAY_MS);
+  return wallClockInZone(zone, before) !== wallMs && wallClockInZone(zone, after) === wallMs ? after : before;
 }
 
-function isSafeTimezoneRrule(raw: unknown): boolean {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+/** Moment zapisany w pliku jako czas lokalny, bez strefy. */
+function readWallMs(value: unknown): number | null {
+  const [, year, month, day, hour = "0", minute = "0", second = "0"] =
+    /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}):(\d{2}))?/.exec(typeof value === "string" ? value : "") ?? [];
+  if (!year || !isValidCalendarDate(Number(year), Number(month), Number(day))) return null;
+  return Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second));
+}
+
+function readOffsetMs(value: unknown): number | null {
+  const [, sign, hours, minutes, seconds = "0"] =
+    /^([+-])(\d{2}):?(\d{2})(?::?(\d{2}))?$/.exec(typeof value === "string" ? value : "") ?? [];
+  if (!sign) return null;
+  const total = (Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds)) * 1000;
+  return total > MAX_OFFSET_MS ? null : sign === "-" ? -total : total;
+}
+
+/** Coroczna zmiana czasu, np. ostatnia niedziela marca (`BYMONTH=3;BYDAY=-1SU`). */
+interface ZoneRule {
+  interval: number;
+  count: number;
+  untilMs: number;
+  month: number;
+  weekday: number | null;
+  nth: number | null;
+  monthDays: number[] | null;
+}
+
+/** Zmiana czasu z `STANDARD` albo `DAYLIGHT`: kiedy następuje i z jakiego przesunięcia na jakie. */
+interface ZoneChange {
+  startMs: number;
+  fromMs: number;
+  toMs: number;
+  extraMs: number[];
+  rule: ZoneRule | null;
+}
+
+const rawValues = (component: ICAL.Component, name: string): unknown[] =>
+  component.getAllProperties(name).flatMap((property) => (property.toJSON() as unknown[]).slice(3));
+
+const wholeNumber = (value: unknown, fallback: number): number => (value === undefined ? fallback : Number(value));
+
+/** `undefined`, gdy reguła jest inna niż jedna zmiana czasu w roku: takiej strefie nie ufamy. */
+function readZoneRule(raw: unknown, startMs: number, fromMs: number): ZoneRule | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const rule = raw as Record<string, unknown>;
-  for (const key of Object.keys(rule)) {
-    if (!ALLOWED_TZ_RRULE_KEYS.has(key.toLowerCase())) return false;
+  if (Object.keys(rule).some((key) => !ZONE_RULE_KEYS.has(key.toLowerCase()))) return undefined;
+  if (typeof rule.freq !== "string" || rule.freq.toUpperCase() !== "YEARLY") return undefined;
+
+  const interval = wholeNumber(rule.interval, 1);
+  const count = wholeNumber(rule.count, Infinity);
+  if (!(interval >= 1) || !(count >= 1)) return undefined;
+
+  let untilMs = Infinity;
+  if (rule.until !== undefined) {
+    const until = readWallMs(rule.until);
+    if (until === null || typeof rule.until !== "string") return undefined;
+    // `UNTIL` jest w UTC, a sama data obejmuje cały dzień
+    untilMs = rule.until.endsWith("Z") ? until + fromMs : rule.until.includes("T") ? until : until + DAY_MS - 1;
   }
-  const freq = typeof rule.freq === "string" ? rule.freq.toUpperCase() : "";
-  if (freq !== "YEARLY") return false;
-  if ("interval" in rule) {
-    const interval = Number(rule.interval);
-    if (!Number.isInteger(interval) || interval < 1 || interval > MAX_VTIMEZONE_COUNT) return false;
+
+  const months = [rule.bymonth ?? new Date(startMs).getUTCMonth() + 1].flat().map(Number);
+  const days = [rule.byday ?? []].flat();
+  const monthDays = [rule.bymonthday ?? []].flat().map(Number);
+  const [month] = months;
+  if (months.length !== 1 || !month || month > 12 || days.length > 1) return undefined;
+  if (!days.length) {
+    return {
+      interval,
+      count,
+      untilMs,
+      month,
+      weekday: null,
+      nth: null,
+      monthDays: monthDays.length ? monthDays : [new Date(startMs).getUTCDate()],
+    };
   }
-  if ("count" in rule) {
-    const count = Number(rule.count);
-    if (!Number.isInteger(count) || count < 1 || count > MAX_VTIMEZONE_COUNT) return false;
-  }
-  if ("until" in rule) {
-    if (typeof rule.until !== "string") return false;
-    const match = /^(\d{4})-/.exec(rule.until);
-    if (!match) return false;
-    const year = Number(match[1]);
-    if (year < MIN_VTIMEZONE_YEAR || year > MAX_YEAR) return false;
-  }
-  if ("bymonth" in rule && Array.isArray(rule.bymonth) && rule.bymonth.length > 1) return false;
-  if ("byday" in rule && Array.isArray(rule.byday) && rule.byday.length > 1) return false;
-  if ("bymonthday" in rule && Array.isArray(rule.bymonthday) && rule.bymonthday.length > MAX_BYMONTHDAY_VALUES) {
-    return false;
-  }
-  return true;
+  const [, nth, weekday] = /^([+-]?\d)?(SU|MO|TU|WE|TH|FR|SA)$/i.exec(String(days[0])) ?? [];
+  // Sam dzień tygodnia to każda niedziela miesiąca, a nie jedna zmiana czasu
+  if (!weekday || (!nth && !monthDays.length)) return undefined;
+  return {
+    interval,
+    count,
+    untilMs,
+    month,
+    weekday: WEEKDAYS.indexOf(weekday.toUpperCase()),
+    nth: nth ? Number(nth) : null,
+    monthDays: monthDays.length ? monthDays : null,
+  };
 }
 
-function isSafeVTimezone(component: ICAL.Component): boolean {
-  const allSubcomponents = component.getAllSubcomponents();
-  if (allSubcomponents.length === 0 || allSubcomponents.length > MAX_VTIMEZONE_OBSERVANCES) return false;
+function readZoneChanges(zone: ICAL.Component): ZoneChange[] | null {
+  const changes: ZoneChange[] = [];
+  for (const part of zone.getAllSubcomponents()) {
+    if (part.name !== "standard" && part.name !== "daylight") return null;
+    const startMs = readWallMs(rawValues(part, "dtstart")[0]);
+    const fromMs = readOffsetMs(rawValues(part, "tzoffsetfrom")[0]);
+    const toMs = readOffsetMs(rawValues(part, "tzoffsetto")[0]);
+    if (startMs === null || fromMs === null || toMs === null) return null;
+    const rules = rawValues(part, "rrule");
+    const rule = rules.length ? readZoneRule(rules[0], startMs, fromMs) : null;
+    if (rules.length > 1 || rule === undefined) return null;
+    const extraMs = rawValues(part, "rdate").map(readWallMs);
+    if (extraMs.includes(null)) return null;
+    changes.push({ startMs, fromMs, toMs, extraMs: extraMs.filter((at) => at !== null), rule });
+  }
+  return changes.length ? changes : null;
+}
 
-  let rdateCount = 0;
-  for (const sub of allSubcomponents) {
-    if (sub.name !== "standard" && sub.name !== "daylight") return false;
-    if (!readRawDateTime(sub.getFirstProperty("dtstart"), MIN_VTIMEZONE_YEAR, MAX_YEAR)) return false;
-    if (!sub.getFirstProperty("tzoffsetto") || !sub.getFirstProperty("tzoffsetfrom")) return false;
-
-    const rrules = sub.getAllProperties("rrule");
-    if (rrules.length > 1) return false;
-    if (rrules.length === 1) {
-      const ruleJson = rrules[0]!.toJSON() as [string, Record<string, unknown>, string, unknown];
-      if (!isSafeTimezoneRrule(ruleJson[3])) return false;
-    }
-
-    for (const rdate of sub.getAllProperties("rdate")) {
-      const values = (rdate.toJSON() as unknown[]).slice(3);
-      rdateCount += values.length;
-      if (rdateCount > MAX_VTIMEZONE_RDATES) return false;
-      for (const item of values) {
-        if (typeof item !== "string") return false;
-        const match = /^(\d{4})-/.exec(item);
-        if (!match) return false;
-        const year = Number(match[1]);
-        if (year < MIN_VTIMEZONE_YEAR || year > MAX_YEAR) return false;
+/** Ostatnia zmiana według reguły, nie później niż `wallMs`. Sprawdza tylko dwa ostatnie lata, w których reguła działa. */
+function lastByRule({ startMs, rule }: ZoneChange, wallMs: number): number {
+  if (!rule) return -Infinity;
+  const limit = Math.min(wallMs, rule.untilMs);
+  if (limit < startMs) return -Infinity;
+  const startYear = new Date(startMs).getUTCFullYear();
+  const step = Math.min(Math.floor((new Date(limit).getUTCFullYear() - startYear) / rule.interval), rule.count - 1);
+  let last = -Infinity;
+  for (const nth of [step - 1, step]) {
+    if (nth < 0) continue;
+    const year = startYear + nth * rule.interval;
+    const length = new Date(Date.UTC(year, rule.month, 0)).getUTCDate();
+    for (let day = 1; day <= length; day++) {
+      const dayMs = Date.UTC(year, rule.month - 1, day);
+      if (rule.weekday !== null && new Date(dayMs).getUTCDay() !== rule.weekday) continue;
+      if (rule.nth !== null && rule.nth !== Math.ceil(day / 7) && rule.nth !== -Math.ceil((length - day + 1) / 7)) {
+        continue;
       }
+      if (rule.monthDays && !rule.monthDays.includes(day) && !rule.monthDays.includes(day - length - 1)) continue;
+      const at = dayMs + (((startMs % DAY_MS) + DAY_MS) % DAY_MS);
+      if (at >= startMs && at <= limit) last = Math.max(last, at);
     }
   }
-  return true;
+  return last;
+}
+
+/**
+ * Przesunięcie strefy z pliku dla czasu lokalnego. Liczymy je sami, bo `ical.js` rozwija wszystkie zmiany czasu
+ * od początku strefy (Outlook podaje rok 1601), a spreparowany plik potrafi tak zająć serwer na kilkanaście sekund.
+ */
+function zoneOffsetMs(changes: readonly ZoneChange[], wallMs: number): number {
+  let current: ZoneChange | null = null;
+  let currentAt = -Infinity;
+  for (const change of changes) {
+    let at = lastByRule(change, wallMs);
+    for (const once of [change.startMs, ...change.extraMs]) if (once <= wallMs && once > at) at = once;
+    if (at > currentAt) {
+      current = change;
+      currentAt = at;
+    }
+  }
+  if (!current) return changes.reduce((first, change) => (change.startMs < first.startMs ? change : first)).fromMs;
+  // Godzina, której nie ma przy zmianie czasu na letni, przesuwa się do przodu
+  return wallMs < currentAt + current.toMs - current.fromMs ? current.fromMs : current.toMs;
 }
 
 interface TimezoneContext {
   ianaCache: Map<string, Intl.DateTimeFormat | null>;
-  vtzById: Map<string, ICAL.Component>;
-  safeVtzCache: Map<string, ICAL.Timezone | null>;
+  zones: Map<string, ICAL.Component>;
 }
 
 function buildTimezoneContext(calendar: ICAL.Component): TimezoneContext {
-  const vtzById = new Map<string, ICAL.Component>();
-  for (const vtz of calendar.getAllSubcomponents("vtimezone")) {
-    const tzid = vtz.getFirstPropertyValue("tzid");
-    if (typeof tzid === "string" && tzid.trim() && !vtzById.has(tzid.trim())) {
-      vtzById.set(tzid.trim(), vtz);
-    }
+  const zones = new Map<string, ICAL.Component>();
+  for (const zone of calendar.getAllSubcomponents("vtimezone")) {
+    const tzid = zone.getFirstPropertyValue("tzid");
+    if (typeof tzid === "string" && !zones.has(tzid.trim())) zones.set(tzid.trim(), zone);
   }
-  return { ianaCache: new Map(), vtzById, safeVtzCache: new Map() };
+  return { ianaCache: new Map(), zones };
 }
 
-function resolveVTimezoneTime(raw: RawDateTime, wallMs: number, tzid: string, ctx: TimezoneContext): number | null {
-  let zone = ctx.safeVtzCache.get(tzid);
-  if (zone === undefined) {
-    const comp = ctx.vtzById.get(tzid);
-    if (!comp || !isSafeVTimezone(comp)) {
-      zone = null;
-    } else {
-      try {
-        zone = new ICAL.Timezone(comp);
-      } catch {
-        zone = null;
-      }
-    }
-    ctx.safeVtzCache.set(tzid, zone);
-  }
-  if (!zone) return null;
-
-  try {
-    const floating = ICAL.Time.fromData({
-      year: raw.year,
-      month: raw.month,
-      day: raw.day,
-      hour: raw.hour,
-      minute: raw.minute,
-      second: raw.second,
-      isDate: false,
-    });
-    const offsetSeconds = zone.utcOffset(floating);
-    if (!Number.isFinite(offsetSeconds) || Math.abs(offsetSeconds) > 18 * 3600) return null;
-    return wallMs - offsetSeconds * 1000;
-  } catch {
-    return null;
-  }
+/** Czas w strefie opisanej w pliku (`VTIMEZONE`), np. „Central European Standard Time” z Outlooka. */
+function resolveVTimezoneTime(wallMs: number, tzid: string, { zones }: TimezoneContext): number | null {
+  const zone = zones.get(tzid);
+  const changes = zone ? readZoneChanges(zone) : null;
+  return changes ? wallMs - zoneOffsetMs(changes, wallMs) : null;
 }
 
 function resolveDateTime(raw: RawDateTime, ctx: TimezoneContext): ResolvedDateTime {
@@ -393,7 +441,7 @@ function resolveDateTime(raw: RawDateTime, ctx: TimezoneContext): ResolvedDateTi
     if (ianaMs !== null) {
       return { kind: "moment", ms: ianaMs, value: new Date(ianaMs).toISOString() };
     }
-    const vtzMs = resolveVTimezoneTime(raw, wallMs, raw.tzid, ctx);
+    const vtzMs = resolveVTimezoneTime(wallMs, raw.tzid, ctx);
     if (vtzMs !== null) {
       return { kind: "moment", ms: vtzMs, value: new Date(vtzMs).toISOString() };
     }
@@ -467,7 +515,7 @@ function resolvedFromMs(start: ResolvedDateTime, endMs: number): ResolvedDateTim
 }
 
 function resolveEnd(event: ICAL.Component, start: ResolvedDateTime, tzCtx: TimezoneContext): ResolvedDateTime | null {
-  const dtendRaw = readRawDateTime(event.getFirstProperty("dtend"), MIN_YEAR, MAX_YEAR);
+  const dtendRaw = readRawDateTime(event.getFirstProperty("dtend"));
   if (dtendRaw) {
     const end = resolveDateTime(dtendRaw, tzCtx);
     if (start.kind === "date" && end.kind === "date") return end.dayMs > start.dayMs ? end : null;
@@ -625,13 +673,13 @@ export function parseInvitation(
     const uid = readUid(chosen);
     if (!uid) return undefined;
 
-    const rawDtStart = readRawDateTime(chosen.getFirstProperty("dtstart"), MIN_YEAR, MAX_YEAR);
+    const rawDtStart = readRawDateTime(chosen.getFirstProperty("dtstart"));
     if (!rawDtStart) return undefined;
 
     const tzCtx = buildTimezoneContext(calendar);
     const rawStart = resolveDateTime(rawDtStart, tzCtx);
     const rawEnd = resolveEnd(chosen, rawStart, tzCtx);
-    const rawRecurrence = readRawDateTime(chosen.getFirstProperty("recurrence-id"), MIN_YEAR, MAX_YEAR);
+    const rawRecurrence = readRawDateTime(chosen.getFirstProperty("recurrence-id"));
     const recurrenceId = rawRecurrence ? resolveDateTime(rawRecurrence, tzCtx) : null;
 
     const allDay = rawStart.kind === "date";

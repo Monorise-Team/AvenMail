@@ -172,6 +172,83 @@ describe("odczyt zaproszeń na spotkania", () => {
     expect(summer?.end).toBe("2026-07-15T09:30:00.000Z");
   });
 
+  it("liczy strefę z pliku tak samo jak zegar systemu przez cały rok", () => {
+    const zone = (tzid: string, winter: string[], summer: string[]) => [
+      "BEGIN:VTIMEZONE",
+      `TZID:${tzid}`,
+      "BEGIN:STANDARD",
+      ...winter,
+      "END:STANDARD",
+      "BEGIN:DAYLIGHT",
+      ...summer,
+      "END:DAYLIGHT",
+      "END:VTIMEZONE",
+    ];
+    const zones = [
+      { iana: "Europe/Warsaw", file: OUTLOOK_VTIMEZONE, tzid: "Central European Standard Time" },
+      {
+        iana: "America/New_York",
+        tzid: "Eastern",
+        // Drugi niedzielny termin zapisany dniami miesiąca, a jesienny z regułą zakończoną i zaczętą od nowa
+        file: zone(
+          "Eastern",
+          [
+            "DTSTART:20071104T020000",
+            "TZOFFSETFROM:-0400",
+            "TZOFFSETTO:-0500",
+            "RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU",
+          ],
+          [
+            "DTSTART:20070311T020000",
+            "TZOFFSETFROM:-0500",
+            "TZOFFSETTO:-0400",
+            "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=SU;BYMONTHDAY=8,9,10,11,12,13,14",
+          ],
+        ),
+      },
+      {
+        iana: "Europe/Warsaw",
+        tzid: "Daty",
+        // Same daty zmian, bez reguły
+        file: zone(
+          "Daty",
+          [
+            "DTSTART:20251026T030000",
+            "TZOFFSETFROM:+0200",
+            "TZOFFSETTO:+0100",
+            "RDATE:20261025T030000,20271031T030000",
+          ],
+          ["DTSTART:20260329T020000", "TZOFFSETFROM:+0100", "TZOFFSETTO:+0200", "RDATE:20270328T020000"],
+        ),
+      },
+    ];
+    for (const { iana, tzid, file } of zones) {
+      const start = (name: string, wall: string, lines: string[]) =>
+        readInvitation(
+          [
+            icsPart([
+              "BEGIN:VCALENDAR",
+              ...lines,
+              "BEGIN:VEVENT",
+              "UID:a",
+              `DTSTART;TZID=${name}:${wall}`,
+              "END:VEVENT",
+              "END:VCALENDAR",
+            ]),
+          ],
+          baseContext,
+        )?.start;
+      for (let at = Date.UTC(2026, 0, 1); at < Date.UTC(2027, 0, 1); at += 3 * 3_600_000 + 60_000) {
+        const wall = new Date(at).toISOString().slice(0, 19).replace(/[-:]/g, "");
+        expect(start(tzid, wall, file), `${tzid} ${wall}`).toBe(start(iana, wall, []));
+      }
+      // Godzina, której nie ma, i godzina, która jest dwa razy
+      for (const wall of ["20260329T023000", "20261025T023000", "20260308T023000", "20261101T013000"]) {
+        expect(start(tzid, wall, file), `${tzid} ${wall}`).toBe(start(iana, wall, []));
+      }
+    }
+  });
+
   it("obsługuje spotkania całodniowe, czas pływający i nieznaną strefę", () => {
     const oneDay = readInvitation(
       [
@@ -493,6 +570,17 @@ describe("odczyt zaproszeń na spotkania", () => {
       "END:VCALENDAR",
     ];
 
+    // Dużo stref z regułami, które `ical.js` rozwijałby od 1601 roku kilkanaście sekund
+    const crowdedZone = (rrule: string) => {
+      const lines = withBadZone(rrule);
+      const part = lines.slice(lines.indexOf("BEGIN:STANDARD"), lines.indexOf("END:STANDARD") + 1);
+      return lines.flatMap((line) => (line === "END:VTIMEZONE" ? [...Array(500).fill(part).flat(), line] : [line]));
+    };
+    expect(timed("każda niedziela", crowdedZone("FREQ=YEARLY;BYDAY=SU"))?.start).toBe("2026-12-29T10:00:00");
+    expect(timed("7 dni", crowdedZone("FREQ=YEARLY;BYMONTHDAY=1,2,3,4,5,6,7"))?.start).toBe("2026-12-29T09:00:00.000Z");
+    expect(timed("30 lutego", crowdedZone("FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30"))?.start).toBe(
+      "2026-12-29T09:00:00.000Z",
+    );
     expect(timed("FREQ=HOURLY", withBadZone("FREQ=HOURLY"))?.start).toBe("2026-12-29T10:00:00");
     expect(timed("FREQ=SECONDLY", withBadZone("FREQ=SECONDLY"))?.start).toBe("2026-12-29T10:00:00");
     expect(
