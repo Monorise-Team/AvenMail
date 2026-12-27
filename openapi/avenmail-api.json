@@ -3018,6 +3018,172 @@
         }
       }
     },
+    "/api/v1/accounts/{id}/messages/{uid}/invitation": {
+      "post": {
+        "tags": [
+          "Mail"
+        ],
+        "operationId": "answerInvitation",
+        "summary": "Odpowiedź na zaproszenie na spotkanie",
+        "description": "Wysyła odpowiedź na zaproszenie (iMIP `REPLY`, RFC 6047 i RFC 5546) wyłącznie do organizatora odczytanego z pliku kalendarza wiadomości i oznacza wiadomość słowem kluczowym `$Aven*`. Żadne dane spotkania nie pochodzą z żądania. Dopisuje kopię do folderu Wysłane, gdy serwer nie robi tego sam. Wymaga uprawnień `avenmail.mail.read` i `avenmail.mail.send`.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Identyfikator podłączonej skrzynki pocztowej (UUID).",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "Numer UID wiadomości w folderze IMAP.",
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "folder",
+            "in": "query",
+            "required": true,
+            "description": "Ścieżka folderu IMAP (np. `INBOX`).",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Wybrana odpowiedź: `accepted`, `tentative` albo `declined`.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationAnswerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Odpowiedź została wysłana.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationAnswerResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Brak albo nieważny token dostępu albo wygasła sesja (UNAUTHENTICATED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Brak dostępu do produktu albo brak uprawnienia (PRODUCT_ACCESS_REQUIRED, PERMISSION_DENIED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nie znaleziono zasobu (NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Błędne dane wejściowe lub odrzucone przez serwer poczty (VALIDATION_FAILED, MAIL_AUTH_FAILED, MAIL_HOST_NOT_ALLOWED, MAIL_REJECTED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Przekroczony limit zapytań (RATE_LIMITED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Wewnętrzny błąd serwera (INTERNAL_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Nie udało się połączyć z serwerem poczty (MAIL_CONNECTION_FAILED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Usługa zależna (MonoriseCore) chwilowo niedostępna (INTERNAL_ERROR).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Przekroczony czas oczekiwania na odpowiedź serwera poczty (MAIL_TIMEOUT).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/accounts/{id}/messages/{uid}/move": {
       "post": {
         "tags": [
@@ -5136,6 +5302,220 @@
           "error"
         ]
       },
+      "Invitation": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "request",
+              "cancel",
+              "reply",
+              "event"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string"
+          },
+          "end": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "allDay": {
+            "type": "boolean"
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "repeats": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InvitationRepeat"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated": {
+            "type": "boolean"
+          },
+          "organizer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Address"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attendees": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InvitationAttendee"
+            }
+          },
+          "attendeeCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InvitationAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "canAnswer": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "start",
+          "end",
+          "allDay",
+          "location",
+          "repeats",
+          "link",
+          "updated",
+          "organizer",
+          "attendees",
+          "attendeeCount",
+          "answer",
+          "canAnswer"
+        ]
+      },
+      "InvitationAnswer": {
+        "type": "string",
+        "enum": [
+          "accepted",
+          "tentative",
+          "declined"
+        ]
+      },
+      "InvitationAnswerRequest": {
+        "type": "object",
+        "properties": {
+          "answer": {
+            "$ref": "#/components/schemas/InvitationAnswer"
+          }
+        },
+        "required": [
+          "answer"
+        ]
+      },
+      "InvitationAnswerResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/InvitationAnswerResult"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ApiMeta"
+          },
+          "error": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "data",
+          "meta",
+          "error"
+        ]
+      },
+      "InvitationAnswerResult": {
+        "type": "object",
+        "properties": {
+          "answer": {
+            "$ref": "#/components/schemas/InvitationAnswer"
+          },
+          "savedToSent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "answer",
+          "savedToSent"
+        ]
+      },
+      "InvitationAttendee": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "address": {
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InvitationAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "self": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "address",
+          "status",
+          "self"
+        ]
+      },
+      "InvitationRepeat": {
+        "type": "object",
+        "properties": {
+          "every": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "year"
+            ]
+          },
+          "interval": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "every",
+          "interval"
+        ]
+      },
       "MailAccount": {
         "type": "object",
         "properties": {
@@ -5580,6 +5960,9 @@
                 }
               ]
             }
+          },
+          "invitation": {
+            "$ref": "#/components/schemas/Invitation"
           }
         },
         "required": [

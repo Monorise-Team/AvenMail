@@ -23,6 +23,8 @@ import {
   type FolderMessagesRequest,
   type FolderRef,
   type Health,
+  type InvitationAnswer,
+  type InvitationAnswerResult,
   type MailAccount,
   type MailAccountInput,
   type MailAccountUpdate,
@@ -199,6 +201,13 @@ export function createClient({ baseUrl = "", getToken, mobileVersion, fetch: fet
       /** Prośba o wypisanie z listy mailingowej, gdy wiadomość ma sposób `request`. */
       unsubscribe: (id: string, folder: string, uid: number) =>
         request<null>("POST", `${account(id)}/messages/${uid}/unsubscribe?folder=${encodeURIComponent(folder)}`),
+      /** Odpowiedź na zaproszenie na spotkanie (iMIP `REPLY`). */
+      answerInvitation: (id: string, folder: string, uid: number, answer: InvitationAnswer) =>
+        request<InvitationAnswerResult>(
+          "POST",
+          `${account(id)}/messages/${uid}/invitation?folder=${encodeURIComponent(folder)}`,
+          { answer },
+        ),
       /** Jedno działanie na wielu wiadomościach z folderu; najwyżej `MAX_BATCH` naraz. */
       change: (id: string, input: BatchRequest) => request<BatchResult>("POST", `${account(id)}/messages/batch`, input),
       setFlags: (id: string, folder: string, uid: number, flags: FlagsRequest) =>
@@ -240,6 +249,11 @@ export type {
   DraftRequest,
   DraftResult,
   Folder,
+  Invitation,
+  InvitationAnswer,
+  InvitationAnswerRequest,
+  InvitationAnswerResult,
+  InvitationAttendee,
   MailAccount,
   MailAccountInput,
   MailAccountUpdate,

@@ -218,6 +218,20 @@ describe("klient API", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("wysyła odpowiedź na zaproszenie na spotkanie", async () => {
+    const seen: { url?: string; init?: RequestInit } = {};
+    const client = createClient({
+      fetch: fakeFetch(200, { data: { answer: "accepted", savedToSent: true }, meta: {}, error: null }, seen),
+    });
+    expect(await client.mail.answerInvitation("acc_1", "INBOX/Spotkania", 42, "accepted")).toEqual({
+      answer: "accepted",
+      savedToSent: true,
+    });
+    expect(seen.url).toBe("/api/v1/accounts/acc_1/messages/42/invitation?folder=INBOX%2FSpotkania");
+    expect(seen.init?.method).toBe("POST");
+    expect(JSON.parse(seen.init?.body as string)).toEqual({ answer: "accepted" });
+  });
+
   it("zwraca INTERNAL_ERROR przy błędzie sieci lub nie-JSON z serwera", async () => {
     const networkClient = createClient({
       fetch: (async () => {

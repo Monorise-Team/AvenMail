@@ -129,6 +129,11 @@ await defineProductContractTests({
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1/details?folder=INBOX` },
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1/source?folder=INBOX` },
     { method: "POST", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1/unsubscribe?folder=INBOX` },
+    {
+      method: "POST",
+      path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1/invitation?folder=INBOX`,
+      body: { answer: "accepted" },
+    },
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/messages/1/thread?folder=INBOX` },
     { method: "GET", path: `/api/v1/accounts/${DUMMY_UUID_1}/folders` },
     { method: "POST", path: `/api/v1/accounts/${DUMMY_UUID_1}/folders`, body: { name: "Klienci", parent: null } },

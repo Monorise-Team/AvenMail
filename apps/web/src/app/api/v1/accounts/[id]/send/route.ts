@@ -1,16 +1,14 @@
 import { AVENMAIL_PERMISSIONS } from "@aven/contracts";
-import { appendToSent, deleteDraft, sendMessage } from "@aven/mail-engine";
+import { deleteDraft, sendMessage } from "@aven/mail-engine";
 import { route } from "@/server/api";
 import { assertAttachmentsSize, readSendRequest, storedAttachments } from "@/server/attachments";
 import { requireUser } from "@/server/auth";
 import { policy, withConnectedMailbox } from "@/server/mailboxes";
 import { assertPermission } from "@/server/permissions";
 import { rateLimit } from "@/server/rate-limit";
+import { saveToSent } from "@/server/sent";
 
 export const dynamic = "force-dynamic";
-
-/** Serwery, które same zapisują wysłaną wiadomość w folderze Wysłane. */
-const SAVES_SENT_ITSELF = [/(^|\.)gmail\.com$/, /(^|\.)googlemail\.com$/];
 
 /** Wiadomość jako JSON albo, z nowymi plikami, jako `multipart/form-data`. Pliki są tylko w pamięci. */
 export const POST = route<{ id: string }>(async ({ request, params }) => {
@@ -26,9 +24,7 @@ export const POST = route<{ id: string }>(async ({ request, params }) => {
     const attachments = [...(await storedAttachments(mailbox, message.attachments)), ...files];
     assertAttachmentsSize(attachments);
     const { messageId, raw } = await sendMessage(mailbox, policy(), message, attachments);
-    const savedToSent = SAVES_SENT_ITSELF.some((pattern) => pattern.test(mailbox.smtp.host))
-      ? true
-      : await appendToSent(mailbox, policy(), raw).catch(() => false);
+    const savedToSent = await saveToSent(mailbox, raw);
     // Nieudane usunięcie szkicu nie może zmienić wysłanej wiadomości w błąd
     if (message.draft) await deleteDraft(mailbox, policy(), message.draft).catch(() => undefined);
     return { messageId, savedToSent };
