@@ -67,6 +67,7 @@ import { useLayoutEffect, useRef, useState, type RefObject, type SyntheticEvent 
 import type { MessageActions } from "../lib/message-actions.js";
 import { startMessageDrag } from "../lib/message-drag.js";
 import type { ReadingPane } from "../lib/preferences.js";
+import { shortcutHint, type ShortcutKeys } from "../lib/shortcuts.js";
 import { MessageMenuItems, MoveMenuItems, type WriteActions } from "./MessageMenu.js";
 import { SearchHints } from "./SearchHints.js";
 
@@ -110,6 +111,7 @@ export interface MessageListProps {
   actions: MessageActions;
   /** Brak, gdy rola nie pozwala wysyłać wiadomości. */
   write?: WriteActions;
+  shortcuts: ShortcutKeys;
   /** Otwarte menu z folderami dla zaznaczonych wiadomości. */
   moving: boolean;
   onMovingChange: (open: boolean) => void;
@@ -136,13 +138,14 @@ function CheckedBar({
   folders,
   actions,
   write,
+  shortcuts,
   moving,
   onMovingChange,
   onCheckAll,
   onUncheckAll,
 }: Pick<
   MessageListProps,
-  "threads" | "folder" | "actions" | "write" | "moving" | "onMovingChange" | "onCheckAll" | "onUncheckAll"
+  "threads" | "folder" | "actions" | "write" | "shortcuts" | "moving" | "onMovingChange" | "onCheckAll" | "onUncheckAll"
 > & { checkedCount: number; folders: readonly Folder[] }) {
   const uids = threads.flatMap((thread) => thread.messages.map(({ uid }) => uid));
   const { archive } = actions;
@@ -160,7 +163,7 @@ function CheckedBar({
       </div>
       <div className="flex shrink-0 items-center" role="toolbar" aria-label="Działania na zaznaczonych">
         {archive ? (
-          <Tooltip content="Archiwizuj" shortcut="E">
+          <Tooltip content="Archiwizuj" shortcut={shortcutHint(shortcuts.archive)}>
             <Button iconOnly variant="ghost" aria-label="Archiwizuj zaznaczone" onClick={() => archive(uids)}>
               <Archive />
             </Button>
@@ -168,7 +171,7 @@ function CheckedBar({
         ) : null}
         {moveTargets(folders, folder).length ? (
           <Menu open={moving} onOpenChange={onMovingChange}>
-            <Tooltip content="Przenieś do folderu" shortcut="V">
+            <Tooltip content="Przenieś do folderu" shortcut={shortcutHint(shortcuts.move)}>
               <MenuTrigger asChild>
                 <Button iconOnly variant="ghost" aria-label="Przenieś zaznaczone do folderu">
                   <FolderInput />
@@ -185,7 +188,7 @@ function CheckedBar({
             </MenuContent>
           </Menu>
         ) : null}
-        <Tooltip content="Usuń" shortcut="#">
+        <Tooltip content="Usuń" shortcut={shortcutHint(shortcuts.remove)}>
           <Button iconOnly variant="ghost" aria-label="Usuń zaznaczone" onClick={() => actions.remove(uids)}>
             <Trash2 />
           </Button>
@@ -208,6 +211,7 @@ function CheckedBar({
               folders={folders}
               actions={actions}
               write={write}
+              keys={shortcuts}
             />
           </MenuContent>
         </Menu>
@@ -252,6 +256,7 @@ export function MessageList({
   onSearchClear,
   actions,
   write,
+  shortcuts,
   moving,
   onMovingChange,
   onSelect,
@@ -425,6 +430,7 @@ export function MessageList({
             folders={foldersOf(checkedThreads)}
             actions={actions}
             write={write}
+            shortcuts={shortcuts}
             moving={moving}
             onMovingChange={onMovingChange}
             onCheckAll={onCheckAll}
@@ -481,6 +487,7 @@ export function MessageList({
               inputRef={searchRef}
               value={searchInput}
               placeholder={searchPlaceholder}
+              shortcut={shortcutHint(shortcuts.search)}
               onChange={(next) => {
                 onSearchInputChange(next);
                 if (next.trim() === "") onSearchClear();
@@ -634,6 +641,7 @@ export function MessageList({
                 folders={foldersOf(menuThreads)}
                 actions={actions}
                 write={write}
+                keys={shortcuts}
               />
             </ContextMenuContent>
           ) : null}

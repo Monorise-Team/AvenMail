@@ -9,7 +9,7 @@ import {
   type ListGrouping,
   type UndoSeconds,
 } from "@aven/client/display";
-import { useSyncExternalStore } from "react";
+import { createDeviceStorage } from "./device-storage.js";
 
 /** Położenie okienka czytania względem listy wiadomości. */
 export const READING_PANES = ["right", "bottom", "hidden"] as const;
@@ -78,49 +78,20 @@ function parse(raw: string | null): Preferences {
   }
 }
 
-/** Przeglądarka może blokować pamięć strony; wtedy ustawienia działają do zamknięcia karty. */
-function readStorage(): string | null {
-  try {
-    return window.localStorage.getItem(STORAGE_KEY);
-  } catch {
-    return cached.raw;
-  }
-}
+const store = createDeviceStorage<Preferences>({
+  key: STORAGE_KEY,
+  fallback: DEFAULT_PREFERENCES,
+  parse,
+});
 
-let cached: { raw: string | null; value: Preferences } = { raw: null, value: DEFAULT_PREFERENCES };
-const listeners = new Set<() => void>();
-
-export function readPreferences(): Preferences {
-  const raw = readStorage();
-  if (raw !== cached.raw) cached = { raw, value: parse(raw) };
-  return cached.value;
-}
+export const readPreferences: () => Preferences = store.read;
 
 export function changePreferences(change: Partial<Preferences>): void {
   const next: Partial<Preferences> = {};
   for (const [key, value] of Object.entries(change) as [keyof Preferences, unknown][]) {
     if (value !== undefined) Object.assign(next, { [key]: value });
   }
-  const value = { ...readPreferences(), ...next };
-  const raw = JSON.stringify(value);
-  cached = { raw, value };
-  try {
-    window.localStorage.setItem(STORAGE_KEY, raw);
-  } catch {
-    // Zostają w pamięci tej karty
-  }
-  for (const listener of listeners) listener();
+  store.write({ ...readPreferences(), ...next });
 }
 
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  // Zmiana w innej karcie
-  window.addEventListener("storage", listener);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener("storage", listener);
-  };
-}
-
-export const usePreferences = (): Preferences =>
-  useSyncExternalStore(subscribe, readPreferences, () => DEFAULT_PREFERENCES);
+export const usePreferences: () => Preferences = store.use;

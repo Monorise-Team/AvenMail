@@ -37,6 +37,7 @@ import {
 } from "lucide-react";
 import { useRef, useState, type Ref } from "react";
 import type { DefaultReply, ReadingPane } from "../lib/preferences.js";
+import { shortcutHint, type ShortcutKeys } from "../lib/shortcuts.js";
 import { Conversation, type ConversationWriteActions } from "./Conversation.js";
 import { MessageDetailsDialog } from "./MessageDetailsDialog.js";
 import { MoveMenuItems } from "./MessageMenu.js";
@@ -91,6 +92,7 @@ export function Reader({
   onShowRemoteImages,
   actions,
   write,
+  shortcuts,
   composeSlot,
 }: {
   open: boolean;
@@ -108,6 +110,7 @@ export function Reader({
   onShowRemoteImages?: () => void;
   actions: ReaderActions;
   write?: ConversationWriteActions;
+  shortcuts: ShortcutKeys;
   /** Miejsce pod wiadomością na zaczętą odpowiedź. */
   composeSlot?: Ref<HTMLDivElement>;
 }) {
@@ -150,7 +153,12 @@ export function Reader({
         <EmptyState
           icon={<MailOpen />}
           title={error ? "Nie udało się otworzyć wiadomości" : "Wybierz wiadomość"}
-          description={error ?? "Kliknij wiadomość na liście albo użyj klawiszy J i K."}
+          description={
+            error ??
+            (shortcuts.next && shortcuts.previous
+              ? `Kliknij wiadomość na liście albo użyj klawiszy ${formatShortcut(shortcuts.next)} i ${formatShortcut(shortcuts.previous)}.`
+              : "Kliknij wiadomość na liście.")
+          }
           action={
             open ? (
               <Button
@@ -185,7 +193,10 @@ export function Reader({
             ) : null
           ) : (
             <>
-              <Tooltip content={replyAllFirst ? "Odpowiedz wszystkim" : "Odpowiedz"} shortcut="R">
+              <Tooltip
+                content={replyAllFirst ? "Odpowiedz wszystkim" : "Odpowiedz"}
+                shortcut={shortcutHint(shortcuts.reply)}
+              >
                 <Button
                   iconOnly
                   variant="ghost"
@@ -197,7 +208,7 @@ export function Reader({
               </Tooltip>
               <Tooltip
                 content={replyAllFirst ? "Odpowiedz" : "Odpowiedz wszystkim"}
-                shortcut={replyAllFirst ? undefined : "A"}
+                shortcut={replyAllFirst ? undefined : shortcutHint(shortcuts.replyAll)}
               >
                 <Button
                   iconOnly
@@ -209,7 +220,7 @@ export function Reader({
                   {replyAllFirst ? <Reply /> : <ReplyAll />}
                 </Button>
               </Tooltip>
-              <Tooltip content="Przekaż dalej" shortcut="F">
+              <Tooltip content="Przekaż dalej" shortcut={shortcutHint(shortcuts.forward)}>
                 <Button
                   iconOnly
                   variant="ghost"
@@ -223,7 +234,10 @@ export function Reader({
             </>
           )}
           <Separator vertical />
-          <Tooltip content={message.flagged ? "Usuń gwiazdkę" : "Oznacz gwiazdką"} shortcut="S">
+          <Tooltip
+            content={message.flagged ? "Usuń gwiazdkę" : "Oznacz gwiazdką"}
+            shortcut={shortcutHint(shortcuts.star)}
+          >
             <Button
               iconOnly
               variant="ghost"
@@ -234,21 +248,21 @@ export function Reader({
               <Star className={message.flagged ? "fill-warning text-warning" : undefined} />
             </Button>
           </Tooltip>
-          <Tooltip content={seenLabel} shortcut="U">
+          <Tooltip content={seenLabel} shortcut={shortcutHint(shortcuts.seen)}>
             <Button iconOnly variant="ghost" aria-label={seenLabel} className={WIDE} onClick={actions.onToggleSeen}>
               {seenIcon}
             </Button>
           </Tooltip>
           <Separator vertical />
           {actions.onArchive ? (
-            <Tooltip content="Archiwizuj" shortcut="E">
+            <Tooltip content="Archiwizuj" shortcut={shortcutHint(shortcuts.archive)}>
               <Button iconOnly variant="ghost" aria-label="Archiwizuj" onClick={actions.onArchive}>
                 <Archive />
               </Button>
             </Tooltip>
           ) : null}
           <Menu open={actions.moving} onOpenChange={actions.onMovingChange}>
-            <Tooltip content="Przenieś do folderu" shortcut="V">
+            <Tooltip content="Przenieś do folderu" shortcut={shortcutHint(shortcuts.move)}>
               <MenuTrigger asChild>
                 <Button iconOnly variant="ghost" aria-label="Przenieś do folderu">
                   <FolderInput />
@@ -259,7 +273,7 @@ export function Reader({
               <MoveMenuItems kind="dropdown" folder={folder} folders={folders} onMove={actions.onMove} />
             </MenuContent>
           </Menu>
-          <Tooltip content="Usuń" shortcut="#">
+          <Tooltip content="Usuń" shortcut={shortcutHint(shortcuts.remove)}>
             <Button iconOnly variant="ghost" aria-label="Usuń" onClick={actions.onDelete}>
               <Trash2 />
             </Button>

@@ -11,7 +11,7 @@ import {
   normalizeSearch,
   type Thread,
 } from "@aven/client/display";
-import type { Folder, MailAccount } from "@aven/contracts";
+import type { Folder, FolderRole, MailAccount } from "@aven/contracts";
 import { CommandPalette, type CommandPaletteGroup, type CommandPaletteItem } from "@monorise-team/ui";
 import {
   FolderInput,
@@ -30,7 +30,15 @@ import {
   Users,
 } from "lucide-react";
 import type { MessageActions } from "../lib/message-actions.js";
-import { APPEARANCE_SECTION, MAIL_SECTION, MAILBOXES_SECTION, openHash, VIEW_HASHES } from "../lib/views.js";
+import { FIXED_SHORTCUTS, type ShortcutActionId, type ShortcutKeys } from "../lib/shortcuts.js";
+import {
+  APPEARANCE_SECTION,
+  MAIL_SECTION,
+  MAILBOXES_SECTION,
+  openHash,
+  SHORTCUTS_SECTION,
+  VIEW_HASHES,
+} from "../lib/views.js";
 import { FOLDER_ICONS } from "./FolderIcon.js";
 import { messageEntries, type WriteActions } from "./MessageMenu.js";
 
@@ -50,6 +58,7 @@ export interface MailCommandsProps {
   hasChecked?: boolean;
   actions: MessageActions;
   write?: WriteActions;
+  shortcuts: ShortcutKeys;
   /** Drukowanie otwartej wiadomości (brak w aplikacji na komputer i gdy nie ma otwartej wiadomości). */
   onPrint?: () => void;
   /** Brak, gdy rola nie pozwala wysyłać wiadomości. */
@@ -111,6 +120,13 @@ export function MailCommands({ open, onOpenChange, ...props }: MailCommandsProps
   );
 }
 
+const FOLDER_ROLE_SHORTCUT: Partial<Record<FolderRole, ShortcutActionId>> = {
+  inbox: "goInbox",
+  sent: "goSent",
+  drafts: "goDrafts",
+  archive: "goArchive",
+};
+
 function commandGroups({
   accounts,
   accountId,
@@ -122,6 +138,7 @@ function commandGroups({
   hasChecked,
   actions,
   write,
+  shortcuts,
   onPrint,
   onCompose,
   onSearch,
@@ -145,6 +162,7 @@ function commandGroups({
       folders: threadFolders,
       actions,
       write,
+      keys: shortcuts,
     });
     const heading =
       messages.length === 1
@@ -157,7 +175,7 @@ function commandGroups({
         id: `message-${label}`,
         label,
         icon,
-        shortcut: shortcut?.toLowerCase(),
+        shortcut,
         onSelect,
       }),
     );
@@ -179,7 +197,7 @@ function commandGroups({
       id: "compose",
       label: "Nowa wiadomość",
       icon: <PenSquare aria-hidden />,
-      shortcut: "c",
+      shortcut: shortcuts.compose || undefined,
       keywords: ["napisz", "mail"],
       onSelect: onCompose,
     });
@@ -190,7 +208,7 @@ function commandGroups({
         id: "search",
         label: all ? ALL_MAILBOXES_SEARCH : "Szukaj w folderze",
         icon: <Search aria-hidden />,
-        shortcut: "/",
+        shortcut: shortcuts.search || undefined,
         onSelect: () => onSearch(),
       },
       {
@@ -204,6 +222,7 @@ function commandGroups({
         id: "files",
         label: FILES_LABEL,
         icon: <Paperclip aria-hidden />,
+        shortcut: shortcuts.goFiles || undefined,
         keywords: ["pliki", "zdjęcia", "dokumenty"],
         onSelect: () => openHash(VIEW_HASHES.files),
       },
@@ -211,6 +230,7 @@ function commandGroups({
         id: "newsletters",
         label: NEWSLETTERS_LABEL,
         icon: <Newspaper aria-hidden />,
+        shortcut: shortcuts.goNewsletters || undefined,
         keywords: ["wypisz się", "subskrypcje", "reklamy"],
         onSelect: () => openHash(VIEW_HASHES.newsletters),
       },
@@ -230,12 +250,16 @@ function commandGroups({
   add(
     "folders",
     "Przejdź do folderu",
-    folderNodes(all ? [] : folders).map(({ folder: { path, role }, pathLabel }) => ({
-      id: `folder-${path}`,
-      label: pathLabel,
-      icon: FOLDER_ICONS[role ?? "own"],
-      onSelect: () => onOpenFolder(path),
-    })),
+    folderNodes(all ? [] : folders).map(({ folder: { path, role }, pathLabel }) => {
+      const actionId = role ? FOLDER_ROLE_SHORTCUT[role] : undefined;
+      return {
+        id: `folder-${path}`,
+        label: pathLabel,
+        icon: FOLDER_ICONS[role ?? "own"],
+        shortcut: actionId ? shortcuts[actionId] || undefined : undefined,
+        onSelect: () => onOpenFolder(path),
+      };
+    }),
   );
   if (messages.length) {
     const uids = messages.map(({ uid }) => uid);
@@ -274,7 +298,7 @@ function commandGroups({
       id: "appearance",
       label: "Wygląd",
       icon: <Palette aria-hidden />,
-      shortcut: "g w",
+      shortcut: FIXED_SHORTCUTS.appearance,
       keywords: ["ustawienia", "motyw", "ciemny", "jasny"],
       onSelect: () => openHash(APPEARANCE_SECTION.href),
     },
@@ -284,6 +308,13 @@ function commandGroups({
       icon: <Settings aria-hidden />,
       keywords: ["powiadomienia", "cofanie wysyłki"],
       onSelect: () => openHash(MAIL_SECTION.href),
+    },
+    {
+      id: "shortcuts-settings",
+      label: "Ustawienia skrótów",
+      icon: <Keyboard aria-hidden />,
+      keywords: ["klawisze", "ustawienia"],
+      onSelect: () => openHash(SHORTCUTS_SECTION.href),
     },
     {
       id: "mailbox-settings",

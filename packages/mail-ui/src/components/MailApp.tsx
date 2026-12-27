@@ -46,6 +46,7 @@ import {
   Card,
   cn,
   ConfirmDialog,
+  createSequenceTracker,
   EmptyState,
   ShortcutsHelp,
   TitleBar,
@@ -53,6 +54,7 @@ import {
   TooltipProvider,
   useCommandPalette,
   useToast,
+  type SequenceTracker,
 } from "@monorise-team/ui";
 import {
   QueryClient,
@@ -70,6 +72,7 @@ import { ALL_MAILBOXES, allMailboxesQuery, INBOX_PATH } from "../lib/all-mailbox
 import { MailContext, useMailClient, type MailContextValue, type Platform } from "../lib/context.js";
 import { downloadInBrowser } from "../lib/files.js";
 import { useFolderActions } from "../lib/folder-actions.js";
+import { takeMailLink } from "../lib/mail-links.js";
 import { refreshFiles } from "../lib/mailbox-files.js";
 import { refreshNewsletters } from "../lib/newsletters.js";
 import { useMessageActions } from "../lib/message-actions.js";
@@ -85,12 +88,17 @@ import { useOutbox, type ArchiveSource, type ReplyOrigin, type ReturnedMessage }
 import { changePreferences, readPreferences, usePreferences } from "../lib/preferences.js";
 import { printMessage } from "../lib/print.js";
 import { richDraft, richForward, richNew, richReply } from "../lib/rich-drafts.js";
-import { shortcutsFor } from "../lib/shortcuts.js";
+import {
+  FIXED_SHORTCUTS,
+  SHORTCUT_ACTIONS,
+  shortcutsFor,
+  useShortcuts,
+  type ShortcutActionId,
+} from "../lib/shortcuts.js";
 import { threadQuery } from "../lib/thread-query.js";
-import { openHash, parseView, useHash, VIEW_HASHES } from "../lib/views.js";
+import { APPEARANCE_SECTION, openHash, parseView, SHORTCUTS_SECTION, useHash, VIEW_HASHES } from "../lib/views.js";
 import { useWriting, type Reading } from "../lib/writing.js";
 import { AccountDialog } from "./AccountDialog.js";
-import { useSettingsHotkeys } from "./AppSidebar.js";
 import { ComposerDock } from "./ComposerDock.js";
 import { ContactCardProvider } from "./ContactCard.js";
 import { FilesView } from "./FilesView.js";
@@ -103,6 +111,7 @@ import type { WriteActions } from "./MessageMenu.js";
 import { DEFAULT_NEWSLETTERS_CHOICE, NewslettersView } from "./NewslettersView.js";
 import { Reader } from "./Reader.js";
 import { MailboxSettings, SettingsView } from "./SettingsView.js";
+import { ShortcutSettings } from "./ShortcutSettings.js";
 import { LoadErrorView, LoadingView, NoAccessView, SignIn, SupportEndedView } from "./SignIn.js";
 import { SupportView } from "./SupportView.js";
 
@@ -219,6 +228,7 @@ interface Selection {
 }
 
 const INBOX: Selection = { folder: INBOX_PATH, uid: null };
+type HotkeyTarget = ShortcutActionId | "settings" | "appearance";
 /** Otwarte okna, które zasłaniają pocztę; okno pisania stoi obok niej, więc nie ma `data-state`. */
 const MODAL = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]';
 const NO_FOLDERS: readonly Folder[] = [];
@@ -240,6 +250,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
 
   const accounts = useAccounts();
   const preferences = usePreferences();
+  const shortcuts = useShortcuts();
   const [accountId, setAccountId] = useState<string | null>(() =>
     typeof window === "undefined" ? null : readAccountParam(window.location.search),
   );
@@ -566,6 +577,14 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
   const startNew = (start?: Partial<Draft>) => {
     if (account) openWriting({ accountId: account.id, draft: richNew(account, start) });
   };
+  // Adres e-mail kliknięty na innej stronie (`lib/mail-links.ts`)
+  const openMailLink = useEffectEvent(() => {
+    const href = takeMailLink();
+    if (href && allowSend) startNew(draftFromMailto(href));
+  });
+  useEffect(() => {
+    if (accounts.isSuccess) openMailLink();
+  }, [accounts.isSuccess, hash]);
 
   const replyArchiveSource = (from: string, folder: string, uid: number): ArchiveSource | undefined => {
     const role = foldersIn(from).find(({ path }) => path === folder)?.role;
@@ -737,8 +756,6 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     setSelection((current) => ({ ...current, uid: null }));
   }, []);
 
-  useSettingsHotkeys();
-
   /** Otwarta rozmowa jako wiersz listy, także gdy samej listy z nią jeszcze nie ma. */
   const unlisted = opened && openRow !== null ? { ...opened, uid: openRow } : undefined;
   const openedRow: Thread | undefined =
@@ -757,81 +774,139 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
     searchRef.current?.select();
   };
 
-  /** Wykonuje skrót i mówi, czy klawisz był skrótem. */
-  const runShortcut = (key: string): boolean => {
+  const hotkeyCandidates = useMemo(() => {
+    const candidates: { id: HotkeyTarget; shortcut: string }[] = [
+      { id: "settings", shortcut: FIXED_SHORTCUTS.settings },
+      { id: "appearance", shortcut: FIXED_SHORTCUTS.appearance },
+    ];
+    for (const action of SHORTCUT_ACTIONS) {
+      const shortcut = shortcuts.keys[action.id];
+      if (!shortcut) continue;
+      if (view === "mail" || action.category === "Przechodzenie") {
+        candidates.push({ id: action.id, shortcut });
+      }
+    }
+    if (view === "mail" && shortcuts.keys.remove) {
+      candidates.push({ id: "remove", shortcut: "Delete" });
+    }
+    return candidates;
+  }, [shortcuts.keys, view]);
+
+  /** Wykonuje skrót i mówi, czy działanie zostało uruchomione. */
+  const runShortcut = (id: HotkeyTarget): boolean => {
+    if (id === "settings") {
+      openHash(VIEW_HASHES.settings);
+      return true;
+    }
+    if (id === "appearance") {
+      openHash(APPEARANCE_SECTION.href);
+      return true;
+    }
+    if (id === "goInbox") {
+      if (!allowRead || !account) return false;
+      if (all) chooseAll();
+      else openFolder(folders.data?.find(({ role }) => role === "inbox")?.path ?? INBOX_PATH);
+      return true;
+    }
+    if (id === "goSent" || id === "goDrafts" || id === "goArchive") {
+      if (!allowRead || !account) return false;
+      const role = id === "goSent" ? "sent" : id === "goDrafts" ? "drafts" : "archive";
+      const target = folders.data?.find((folder) => folder.role === role);
+      if (!target) return false;
+      openFolder(target.path);
+      return true;
+    }
+    if (id === "goFiles" || id === "goNewsletters") {
+      if (!allowRead || !account || (!all && !folders.data)) return false;
+      openHash(id === "goFiles" ? VIEW_HASHES.files : VIEW_HASHES.newsletters);
+      return true;
+    }
+
     const targets = allowRead ? shortcutTargets() : [];
     const uids = targets.flatMap((row) => row.messages.map(({ uid }) => uid));
     const { archive } = actions;
     const targetFolders = foldersOf(targets);
     const junk = targetFolders.find(({ role }) => role === "junk");
-    switch (key) {
-      case "j":
-      case "k":
-        if (allowRead) step(key === "j" ? 1 : -1);
+    switch (id) {
+      case "next":
+      case "previous":
+        if (allowRead) step(id === "next" ? 1 : -1);
         return allowRead;
-      case "c":
+      case "compose":
         if (allowSend) startNew();
         return allowSend;
-      case "r":
-      case "a":
-      case "f":
+      case "reply":
+      case "replyAll":
+      case "forward":
         if (!write || !opened || openRow === null || opened.draft) return false;
-        (key === "r"
+        (id === "reply"
           ? preferences.defaultReply === "all"
             ? write.onReplyAll
             : write.onReply
-          : key === "a"
+          : id === "replyAll"
             ? write.onReplyAll
             : write.onForward)(openRow);
         return true;
-      case "s": {
+      case "star": {
         const allStarred = targets.every((row) => row.messages.some(({ flagged }) => flagged));
         actions.setFlags(allStarred ? uids : targets.map(({ latest }) => latest.uid), { flagged: !allStarred });
         return uids.length > 0;
       }
-      case "u":
+      case "seen":
         setFlags(uids, { seen: targets.every((row) => row.messages.every(({ seen }) => !seen)) });
         return uids.length > 0;
-      case "x": {
+      case "select": {
         const uid = messageAt(document.activeElement) ?? selectedRowUid;
         if (allowRead && uid) check(uid);
         return Boolean(allowRead && uid);
       }
-      case "e":
+      case "archive":
         archive?.(uids);
         return Boolean(archive && uids.length);
-      case "v":
+      case "move":
         if (!(checkedRows.length || opened) || !moveTargets(targetFolders, selection.folder).length) return false;
         setMoving(true);
         return true;
-      case "!":
+      case "junk":
         if (junk) actions.move(uids, junk.path);
         return Boolean(junk && uids.length);
-      case "#":
-      case "Delete":
+      case "remove":
         actions.remove(uids);
         return uids.length > 0;
-      case "/":
+      case "search":
         if (!allowRead || !activeId) return false;
         focusSearch();
         return true;
-      case "Escape":
-        if (checkedRows.length) setChecked(NOTHING_CHECKED);
-        else closeMessage();
-        return true;
-      default:
-        return false;
     }
   };
 
-  // Skróty klawiszowe jak w desktopowym Aven; w „Ustawieniach” nie zmieniają niewidocznej poczty
-  const onKey = useEffectEvent((event: KeyboardEvent) => {
+  // Jeden tracker dla poczty i stałych skrótów `g o` / `g w`, żeby sekwencja nie uruchamiała też skrótu z drugiego klawisza
+  const onKey = useEffectEvent((event: KeyboardEvent, tracker: SequenceTracker) => {
     const target = event.target instanceof HTMLElement ? event.target : null;
     // Escape, który właśnie zamknął okno, np. podgląd pliku, nie zamyka też wiadomości pod nim
-    if (event.defaultPrevented || view !== "mail" || moving || document.querySelector(MODAL)) return;
-    if (target?.closest("[data-composer]")) return;
-    if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+    if (event.defaultPrevented || event.isComposing || moving || document.querySelector(MODAL)) {
+      tracker.reset();
+      return;
+    }
+    if (target?.closest("[data-composer]")) {
+      tracker.reset();
+      return;
+    }
+    if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) {
+      tracker.reset();
+      return;
+    }
+    if (event.key === "Escape") {
+      tracker.reset();
+      if (view !== "mail") return;
+      if (checkedRows.length) setChecked(NOTHING_CHECKED);
+      else closeMessage();
+      event.preventDefault();
+      return;
+    }
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key === "a") {
+      tracker.reset();
+      if (view !== "mail") return;
       // Przy otwartej wiadomości Ctrl+A zaznacza jej tekst, chyba że osoba jest na liście
       if (!allowRead || !visibleRows.length || (openUid && messageAt(target) === null)) return;
       setChecked(visibleRows.flatMap((row) => row.messages.map(({ uid }) => uid)));
@@ -839,17 +914,35 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
       return;
     }
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "p") {
-      if (platform !== "web" || !opened) return;
+      tracker.reset();
+      if (view !== "mail" || platform !== "web" || !opened) return;
       event.preventDefault();
       void printMessage(opened, { remoteImages: openedRemoteImages });
       return;
     }
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (runShortcut(event.key)) event.preventDefault();
+    if (event.repeat && tracker.hasPending()) return;
+    const result = tracker.match(event, hotkeyCandidates);
+    if (result.status === "pending") {
+      event.preventDefault();
+      return;
+    }
+    if (result.status === "matched") {
+      const { id } = result.item;
+      if (event.repeat && id !== "next" && id !== "previous") return;
+      if (runShortcut(id)) event.preventDefault();
+    }
   });
   useEffect(() => {
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const tracker = createSequenceTracker();
+    const onKeyDown = (event: KeyboardEvent) => onKey(event, tracker);
+    const onBlur = () => tracker.reset();
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      tracker.reset();
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("blur", onBlur);
+    };
   }, []);
 
   const refreshView = () =>
@@ -858,7 +951,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
       : view === "newsletters"
         ? refreshNewsletters(queryClient)
         : refreshLists());
-  const shortcuts = useMemo(() => shortcutsFor(platform), [platform]);
+  const helpCategories = useMemo(() => shortcutsFor(platform, shortcuts.keys), [platform, shortcuts.keys]);
   const compose = allowSend ? () => startNew() : undefined;
   const titleBar =
     platform === "desktop" ? (
@@ -888,7 +981,8 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
       <SettingsView
         hash={hash}
         own={{
-          mail: <MailPreferences onShowShortcuts={() => setHelpOpen(true)} />,
+          mail: <MailPreferences />,
+          shortcuts: <ShortcutSettings onShowShortcuts={() => setHelpOpen(true)} />,
           mailboxes: (
             <MailboxSettings
               userName={userName}
@@ -1052,6 +1146,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
             onSearchClear={clearSearch}
             actions={menuActions}
             write={write}
+            shortcuts={shortcuts.keys}
             moving={moving && checkedRows.length > 0}
             onMovingChange={setMoving}
             onSelect={(number) => {
@@ -1105,6 +1200,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
               onPrint: printOpened,
               onMailto: allowSend ? (href) => startNew(draftFromMailto(href)) : undefined,
             }}
+            shortcuts={shortcuts.keys}
             composeSlot={setComposeSlot}
           />
         </div>
@@ -1179,6 +1275,7 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
         hasChecked={checkedRows.length > 0}
         actions={menuActions}
         write={write}
+        shortcuts={shortcuts.keys}
         onPrint={printOpened}
         onCompose={account && compose}
         onSearch={(query) => {
@@ -1198,7 +1295,29 @@ function Mailbox({ me, busy, onSignOut }: { me: Me; busy: boolean; onSignOut: ()
         onShowShortcuts={() => setHelpOpen(true)}
       />
       <FolderDialogs folders={folders.data ?? NO_FOLDERS} actions={folderActions} />
-      <ShortcutsHelp open={helpOpen} onOpenChange={setHelpOpen} categories={shortcuts} bindShortcut />
+      <ShortcutsHelp
+        open={helpOpen}
+        onOpenChange={setHelpOpen}
+        categories={helpCategories}
+        description={
+          <>
+            Klawisze zmienisz w „Ustawieniach”, w sekcji{" "}
+            <a
+              href={SHORTCUTS_SECTION.href}
+              className="font-medium text-accent-strong underline-offset-2 hover:underline"
+              onClick={(event) => {
+                event.preventDefault();
+                setHelpOpen(false);
+                openHash(SHORTCUTS_SECTION.href);
+              }}
+            >
+              „Skróty”
+            </a>
+            .
+          </>
+        }
+        bindShortcut
+      />
       <ConfirmDialog
         open={actions.asked !== null}
         onOpenChange={(open) => {
