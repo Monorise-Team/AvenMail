@@ -1,5 +1,5 @@
 /** Wspólne teksty, daty i zasady karty zaproszenia na spotkanie (przeglądarka, komputer i telefon). */
-import type { Invitation, InvitationAnswer } from "@aven/contracts";
+import type { Invitation, InvitationAnswer, Message } from "@aven/contracts";
 import { displayName, polishPlural } from "./format.js";
 
 export const INVITATION_ANSWER_LABELS: Readonly<Record<InvitationAnswer, string>> = {
@@ -200,6 +200,14 @@ export function invitationNote(invitation: Invitation, now = new Date()): string
     return "Zaproszenie przyszło na inny adres. Odpowiedz zwykłą wiadomością.";
   }
   return "Nie odpowiesz na to zaproszenie, bo jest w spamie albo ktoś podszywa się pod nadawcę.";
+}
+
+/** Ta sama wiadomość z zapisaną odpowiedzią tej osoby, więc karta pokazuje ją od razu po wysłaniu. */
+export function withInvitationAnswer(message: Message, answer: InvitationAnswer): Message {
+  const { invitation } = message;
+  if (!invitation) return message;
+  const attendees = invitation.attendees.map((person) => (person.self ? { ...person, status: answer } : person));
+  return { ...message, invitation: { ...invitation, answer, attendees } };
 }
 
 /** Krótka nazwa hosta linku do spotkania online. */

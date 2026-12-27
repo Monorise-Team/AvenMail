@@ -55,6 +55,7 @@ import { ConversationBar } from "../parts/ConversationBar";
 import { ConversationRows } from "../parts/ConversationRows";
 import { FolderOptions } from "../parts/FolderOptions";
 import { HtmlMessage } from "../parts/HtmlMessage";
+import { InvitationCard } from "../parts/InvitationCard";
 import { ListSkeleton } from "../parts/ListStatus";
 import { MessageDetails } from "../parts/MessageDetails";
 import { MessageText } from "../parts/MessageText";
@@ -152,17 +153,30 @@ interface MessageContentProps {
 
 function MessageContent({ message, messageRef, originalColors, onWriteTo, onOpenContact }: MessageContentProps) {
   const files = useMemo(() => messageFiles(message, messageRef.folder), [message, messageRef.folder]);
+  const canSend = onWriteTo !== undefined;
+  const attachments = <Attachments accountId={messageRef.accountId} files={files} inset={16} />;
+  // Przy zaproszeniu pliki przewijają się z treścią, bo kafelek `invite.ics` zasłaniałby odpowiedzi
+  const scrolledFiles = message.invitation !== undefined;
   const head = (
-    <MessageHead message={message} onOpenContact={onOpenContact}>
-      <Unsubscribe message={message} messageRef={messageRef} canSend={onWriteTo !== undefined} />
-    </MessageHead>
+    <>
+      <MessageHead message={message} onOpenContact={onOpenContact}>
+        <Unsubscribe message={message} messageRef={messageRef} canSend={canSend} />
+      </MessageHead>
+      {message.invitation ? (
+        <InvitationCard invitation={message.invitation} messageRef={messageRef} canSend={canSend} />
+      ) : null}
+    </>
   );
   if (message.html) {
     // Strona z treścią przewija się sama, więc długi temat i lista odbiorców nie mogą zabrać jej całego ekranu
     return (
       <>
-        <ScrollView style={styles.htmlHead} alwaysBounceVertical={false}>
+        <ScrollView
+          style={[styles.htmlHead, message.invitation ? styles.htmlHeadTall : null]}
+          alwaysBounceVertical={false}
+        >
           {head}
+          {scrolledFiles ? attachments : null}
         </ScrollView>
         <HtmlMessage
           html={message.html}
@@ -170,7 +184,7 @@ function MessageContent({ message, messageRef, originalColors, onWriteTo, onOpen
           foldHistory={!isForwarded(message.subject)}
           onWriteTo={onWriteTo}
         />
-        <Attachments accountId={messageRef.accountId} files={files} inset={16} />
+        {scrolledFiles ? null : attachments}
       </>
     );
   }
@@ -185,8 +199,9 @@ function MessageContent({ message, messageRef, originalColors, onWriteTo, onOpen
             Ta wiadomość nie ma treści.
           </AppText>
         )}
+        {scrolledFiles ? attachments : null}
       </ScrollView>
-      <Attachments accountId={messageRef.accountId} files={files} inset={16} />
+      {scrolledFiles ? null : attachments}
     </>
   );
 }
@@ -408,5 +423,7 @@ const styles = StyleSheet.create({
   senderMeta: { paddingLeft: 52, gap: 1 },
   senderName: { fontWeight: "600" },
   htmlHead: { flexGrow: 0, maxHeight: "50%" },
+  // Odpowiedź na zaproszenie ma być widoczna bez przewijania
+  htmlHeadTall: { maxHeight: "70%" },
   text: { paddingHorizontal: 16, paddingBottom: 16, fontSize: 15, lineHeight: 23 },
 });
