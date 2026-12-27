@@ -6,6 +6,17 @@ const MAX_SEARCH_WORDS = 8;
 /** IMAP nie ma osobnego kryterium załączników; wiadomość z plikami ma prawie zawsze ten typ. */
 export const HAS_FILES: SearchObject = { header: { "Content-Type": "multipart/mixed" } };
 
+/** Dłuższej listy numerów w jednym poleceniu część serwerów nie przyjmuje. */
+const UIDS_PER_COMMAND = 1_000;
+
+/** Najwyżej `limit` ostatnio dodanych wiadomości, w częściach na jedno polecenie. */
+export function newestInParts(uids: readonly number[], limit: number): number[][] {
+  const newest = [...uids].sort((a, b) => b - a).slice(0, limit);
+  return Array.from({ length: Math.ceil(newest.length / UIDS_PER_COMMAND) }, (_, part) =>
+    newest.slice(part * UIDS_PER_COMMAND, (part + 1) * UIDS_PER_COMMAND),
+  );
+}
+
 type HeaderMap = Record<string, boolean | string>;
 
 interface SearchToken {

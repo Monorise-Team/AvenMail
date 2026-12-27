@@ -20,6 +20,7 @@ import {
   listFiles,
   listFolders,
   listMessages,
+  listNewsletters,
   MailError,
   saveDraft,
   searchMessages,
@@ -330,6 +331,53 @@ describe.skipIf(!host)("silnik na serwerze GreenMail", () => {
     const [content] = await getAttachments(mailbox, policy, { folder, uid, ids: [listed[0]!.id] });
     expect(content).toMatchObject({ filename: "Umowa żółta.pdf", contentType: "application/pdf" });
     expect(content!.content).toHaveLength(5_700);
+  });
+
+  it("zbiera nadawców newsletterów z samych nagłówków", { timeout: 60_000 }, async () => {
+    const mailbox = { ...config, email: `newslettery-${randomUUID().slice(0, 8)}@acme.test` };
+    const day = (value: number) => new Date(Date.UTC(2026, 11, value, 9));
+    const LEAVE = "List-Unsubscribe: <https://sklep.test/u>, <mailto:wypisz@sklep.test>";
+    const raw = (from: string, subject: string, date: Date, ...headers: string[]) =>
+      Buffer.from(
+        [`From: ${from}`, "To: anna@acme.test", `Subject: ${subject}`, `Date: ${date.toUTCString()}`, ...headers]
+          .concat("", "Treść")
+          .join("\r\n"),
+      );
+    await withImap(mailbox, policy, async (client) => {
+      const add = (folder: string, message: Buffer, date: Date, flags: string[] = []) =>
+        client.append(folder, message, flags, date);
+      await client.mailboxCreate("Spam").catch(() => undefined);
+      await add("INBOX", raw("Sklep <News@sklep.test>", "Stara oferta", day(1), LEAVE), day(1), ["\\Seen"]);
+      await add(
+        "INBOX",
+        raw("Portal <info@portal.test>", "Artykuly", day(4), "List-Unsubscribe: <https://portal.test/u>"),
+        day(4),
+      );
+      await add("INBOX", raw("Sklep Acme <news@sklep.test>", "Nowa oferta", day(8), LEAVE), day(8));
+      await add("INBOX", raw("Sklep Acme <news@sklep.test>", "Twoje zamówienie", day(9)), day(9));
+      await add("INBOX", raw("Ewa <ewa@acme.test>", "Spotkanie", day(10)), day(10));
+      await add("Spam", raw("Loteria <x@loteria.test>", "Wygrana", day(10), LEAVE), day(10));
+    });
+
+    const { newsletters } = await listNewsletters(mailbox, policy, { folder: "INBOX" });
+    expect(newsletters).toMatchObject([
+      {
+        from: { name: "Sklep Acme", address: "news@sklep.test" },
+        subject: "Nowa oferta",
+        date: day(8).toISOString(),
+        unread: 1,
+        unsubscribe: [{ type: "mail" }, { type: "page", host: "sklep.test" }],
+      },
+      { from: { address: "info@portal.test" }, subject: "Artykuly", unread: 1 },
+    ]);
+    const { messages } = await listMessages(mailbox, policy, { folder: "INBOX", page: 1, pageSize: 20 });
+    const subjects = newsletters[0]!.uids.map((uid) => messages.find((message) => message.uid === uid)?.subject);
+    expect(subjects).toEqual(["Nowa oferta", "Stara oferta"]);
+
+    const recent = await listNewsletters(mailbox, policy, { folder: "INBOX", since: "2026-12-03" });
+    expect(recent.newsletters.map(({ uids }) => uids.length)).toEqual([1, 1]);
+    expect(await listNewsletters(mailbox, policy, { folder: "Spam" })).toEqual({ newsletters: [] });
+    await expect(listNewsletters(mailbox, policy, { folder: "Nie ma takiego" })).rejects.toBeInstanceOf(MailError);
   });
 
   it(

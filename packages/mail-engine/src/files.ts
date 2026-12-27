@@ -4,13 +4,11 @@ import { MailError } from "./errors.js";
 import type { HostPolicy } from "./hosts.js";
 import { addresses, firstDate, withImap } from "./imap.js";
 import { folderRoles } from "./roles.js";
-import { HAS_FILES } from "./search.js";
+import { HAS_FILES, newestInParts } from "./search.js";
 import type { MailboxConfig } from "./types.js";
 
 /** Najwyżej tyle ostatnio dodanych wiadomości z plikami bierzemy z jednego folderu. */
 const MAX_FOUND = 5_000;
-/** Dłuższej listy numerów w jednym poleceniu część serwerów nie przyjmuje. */
-const UIDS_PER_COMMAND = 1_000;
 
 const RFC822 = "message/rfc822";
 
@@ -71,11 +69,9 @@ async function findInFolder(client: ImapFlow, folder: string, since: Date | unde
   try {
     const uids = await client.search({ ...HAS_FILES, ...(since ? { since } : {}) }, { uid: true });
     if (!uids) throw new MailError("MAIL_REJECTED", "IMAP: serwer odrzucił wyszukiwanie");
-    const newest = [...uids].sort((a, b) => b - a).slice(0, MAX_FOUND);
     const found: FoundMessage[] = [];
-    for (let start = 0; start < newest.length; start += UIDS_PER_COMMAND) {
-      const range = newest.slice(start, start + UIDS_PER_COMMAND);
-      for await (const { uid, internalDate } of client.fetch(range, { uid: true, internalDate: true }, { uid: true })) {
+    for (const part of newestInParts(uids, MAX_FOUND)) {
+      for await (const { uid, internalDate } of client.fetch(part, { uid: true, internalDate: true }, { uid: true })) {
         found.push({ folder, uid, receivedAt: firstDate(internalDate).getTime() });
       }
     }

@@ -19,6 +19,7 @@ import {
   DraftResult,
   EmptyResult,
   FilesPage,
+  NewsletterList,
   FlagsRequest,
   FolderMessagesRequest,
   FolderRef,
@@ -670,6 +671,54 @@ export const ROUTES = {
     dataSchema: FilesPage,
     responseSchemaName: "FilesPageResponse",
     responseDescription: "Strona spisu plików.",
+    errors: {
+      401: ["UNAUTHENTICATED"],
+      403: ["PRODUCT_ACCESS_REQUIRED", "PERMISSION_DENIED"],
+      404: ["NOT_FOUND"],
+      422: ["VALIDATION_FAILED", "MAIL_AUTH_FAILED", "MAIL_HOST_NOT_ALLOWED", "MAIL_REJECTED"],
+      429: ["RATE_LIMITED"],
+      500: ["INTERNAL_ERROR"],
+      502: ["MAIL_CONNECTION_FAILED"],
+      503: ["INTERNAL_ERROR"],
+      504: ["MAIL_TIMEOUT"],
+    },
+  },
+  listNewsletters: {
+    method: "GET",
+    path: `${API_PREFIX}/accounts/{id}/newsletters`,
+    operationId: "listNewsletters",
+    tag: "Mail",
+    summary: "Nadawcy newsletterów",
+    description:
+      "Zwraca nadawców, z których listy da się wypisać (nagłówek `List-Unsubscribe`), od tego, który napisał ostatnio: " +
+      "temat i data najnowszej wiadomości, sposoby wypisania się z niej i numery wszystkich jego newsletterów. Czyta same " +
+      "nagłówki najwyżej 3000 ostatnich newsletterów w folderze i niczego nie zapisuje. Folder ze spamem zawsze jest " +
+      "pusty, tak samo jak lista bez wiadomości, w których serwer poczty wykrył podszywanie się. Wymaga uprawnienia " +
+      "`avenmail.mail.read`.",
+    auth: "user",
+    successStatus: 200,
+    envelope: true,
+    parameters: [
+      ACCOUNT_ID_PARAM,
+      {
+        name: "folder",
+        in: "query",
+        required: false,
+        description: "Ścieżka folderu IMAP (domyślnie `INBOX`).",
+        schema: FolderPathSchema,
+      },
+      {
+        name: "since",
+        in: "query",
+        required: false,
+        description: "Tylko wiadomości przyjęte od tego dnia, np. `2026-01-01`.",
+        schema: z.iso.date(),
+      },
+    ],
+    dataSchemaName: "NewsletterList",
+    dataSchema: NewsletterList,
+    responseSchemaName: "NewsletterListResponse",
+    responseDescription: "Nadawcy newsletterów.",
     errors: {
       401: ["UNAUTHENTICATED"],
       403: ["PRODUCT_ACCESS_REQUIRED", "PERMISSION_DENIED"],
