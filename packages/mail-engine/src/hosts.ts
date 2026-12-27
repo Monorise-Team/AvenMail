@@ -75,7 +75,8 @@ export async function resolveMailHost(
   }
   let addresses: { address: string }[];
   try {
-    addresses = isIP(host) ? [{ address: host }] : await lookup(host, { all: true, verbatim: true });
+    // Najpierw IPv4, bo z serwera bez IPv6 skrzynka z oboma adresami byłaby nieosiągalna
+    addresses = isIP(host) ? [{ address: host }] : await lookup(host, { all: true, order: "ipv4first" });
   } catch (error) {
     throw new MailError("MAIL_CONNECTION_FAILED", `Nie znaleziono serwera ${host}`, { cause: error });
   }

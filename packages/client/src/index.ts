@@ -17,6 +17,7 @@ import {
   type DraftResult,
   type ErrorCode,
   type FilesPage,
+  type NewsletterList,
   type FlagsRequest,
   type Folder,
   type FolderMessagesRequest,
@@ -173,6 +174,11 @@ export function createClient({ baseUrl = "", getToken, mobileVersion, fetch: fet
       files: (id: string, { folder, since, page = 1 }: { folder?: string; since?: string; page?: number } = {}) => {
         const query = new URLSearchParams({ page: String(page), ...(folder && { folder }), ...(since && { since }) });
         return request<FilesPage>("GET", `${account(id)}/attachments?${query.toString()}`);
+      },
+      /** Nadawcy newsletterów z folderu, z wiadomości od podanego dnia; bez treści wiadomości. */
+      newsletters: (id: string, { folder, since }: { folder: string; since?: string }) => {
+        const query = new URLSearchParams({ folder, ...(since && { since }) });
+        return request<NewsletterList>("GET", `${account(id)}/newsletters?${query.toString()}`);
       },
       message: (id: string, folder: string, uid: number) => request<Message>("GET", message(id, folder, uid)),
       /** Wiadomości tej samej rozmowy ze skrzynki, od najstarszej do najnowszej. */

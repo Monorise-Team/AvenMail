@@ -59,11 +59,12 @@ import {
   ShieldAlert,
   TriangleAlert,
 } from "lucide-react";
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { savedLabel, useDownload, useSeen } from "../lib/attachments.js";
 import { useMailClient } from "../lib/context.js";
 import { mailboxFilesQuery, refreshFiles, useThumbnail } from "../lib/mailbox-files.js";
 import { changePreferences, usePreferences } from "../lib/preferences.js";
+import { useSavedScroll } from "../lib/saved-scroll.js";
 import { AttachmentPreview } from "./AttachmentPreview.js";
 import { FILE_CORNER, FILE_GRID, FileCover, FileTile } from "./Attachments.js";
 import { FileIcon } from "./FileIcon.js";
@@ -130,16 +131,7 @@ export function FilesView({
         toast({ tone: "danger", title: "Nie udało się pobrać pliku", description: errorMessage(reason) }),
     });
 
-  const scroller = useRef<HTMLDivElement>(null);
-  const restoreScroll = useEffectEvent(() => {
-    if (scroller.current) scroller.current.scrollTop = savedScroll;
-  });
-  const leave = useEffectEvent((scroll: number) => onLeave(scroll));
-  useLayoutEffect(() => {
-    const element = scroller.current;
-    restoreScroll();
-    return () => leave(element?.scrollTop ?? 0);
-  }, []);
+  const scroller = useSavedScroll(savedScroll, onLeave);
 
   /** Koniec spisu: gdy go widać, doczytuje się następna strona. */
   const end = useRef<HTMLDivElement>(null);
@@ -155,7 +147,7 @@ export function FilesView({
     );
     observer.observe(end.current);
     return () => observer.disconnect();
-  }, [automatic, fetchNextPage, loaded]);
+  }, [automatic, fetchNextPage, loaded, scroller]);
 
   const folderName = (path: string) => {
     const found = folders.find((item) => item.path === path);
