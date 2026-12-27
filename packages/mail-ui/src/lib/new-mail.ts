@@ -192,11 +192,13 @@ export function useNewMail({
 export const unreadInInbox = (folders: readonly Folder[] | undefined): number => inboxOf(folders)?.unread ?? 0;
 
 /** Liczba nieprzeczytanych w tytule karty przeglądarki, np. „(3) AvenMail”. */
-export function useUnreadTitle(unread: number): void {
+export const unreadTitle = (unread: number): string => (unread ? `(${unread}) ${TITLE}` : TITLE);
+
+export function useDocumentTitle(title: string): void {
   useEffect(() => {
-    document.title = unread ? `(${unread}) ${TITLE}` : TITLE;
+    document.title = title;
     return () => {
       document.title = TITLE;
     };
-  }, [unread]);
+  }, [title]);
 }

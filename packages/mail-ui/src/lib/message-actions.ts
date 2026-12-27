@@ -26,6 +26,7 @@ import { useState } from "react";
 import { ALL_MAILBOXES } from "./all-mailboxes.js";
 import { useMailClient } from "./context.js";
 import { forgetFiles } from "./mailbox-files.js";
+import { announceMailChange } from "./window-sync.js";
 
 export interface ArchiveTarget {
   accountId: string;
@@ -69,6 +70,8 @@ export interface MessageActions {
   asked: readonly number[] | null;
   confirmRemoval: () => void;
   cancelRemoval: () => void;
+  /** Wiadomość w osobnym oknie przeglądarki; brak w aplikacji na komputer. */
+  openWindow?: (row: number) => void;
 }
 
 export interface MessageActionsOptions {
@@ -211,6 +214,7 @@ export function useMessageActions({
       }
     },
     onSettled: async (_, error, { accountId: targetAccountId, action }) => {
+      announceMailChange(targetAccountId);
       // Odświeżenie w trakcie następnego działania na chwilę cofnęłoby jego skutek na liście
       if (changesInProgress(queryClient, targetAccountId) > 1) return;
       const flagsOnly = action.type === "flags" && !error;

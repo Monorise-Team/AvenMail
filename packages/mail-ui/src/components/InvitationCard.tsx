@@ -22,6 +22,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Calendar, Check, Clock, MapPin, UserRound, Users, Video } from "lucide-react";
 import { useState } from "react";
 import { useMailClient } from "../lib/context.js";
+import { announceMailChange } from "../lib/window-sync.js";
 
 /**
  * Karta zaproszenia na spotkanie nad treścią wiadomości (wspólna dla otwartej wiadomości i rozmowy).
@@ -56,6 +57,7 @@ export function InvitationCard({
       );
       // Kopia odpowiedzi trafia do folderu Wysłane
       void queryClient.invalidateQueries({ queryKey: ["messages", accountId] });
+      announceMailChange(accountId);
       toast({
         tone: "success",
         title: "Wysłano odpowiedź",

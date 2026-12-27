@@ -156,7 +156,7 @@ function commandGroups({
 
   const messages = threads.flatMap((thread) => thread.messages);
   if (messages.length) {
-    const { writing, marking, taking, removing } = messageEntries({
+    const { opening, writing, marking, taking, removing } = messageEntries({
       threads,
       folder,
       folders: threadFolders,
@@ -170,7 +170,7 @@ function commandGroups({
         : !hasChecked && threads.length === 1
           ? "Ta rozmowa"
           : `Zaznaczone wiadomości: ${messages.length}`;
-    const items: CommandPaletteItem[] = [...writing, ...marking, ...taking, removing].map(
+    const items: CommandPaletteItem[] = [...writing, ...marking, ...taking, ...opening, removing].map(
       ({ label, icon, shortcut, onSelect }) => ({
         id: `message-${label}`,
         label,
